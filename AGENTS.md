@@ -34,6 +34,7 @@ They create a campaign: pick one of their posts/reels, a trigger keyword, a repl
 - Before writing code on money, credentials, or webhook verification, produce a short plan and wait for approval if required by the human.
 - After a phase, summarize what changed and why.
 - Do not add v1 non-goals: story triggers, DM-keyword triggers, broadcasts, multi-account per user, team seats.
+- **Architectural Deviation Note (Phase 3):** To support tying an Instagram account to a user in Phase 3 (OAuth), we brought forward the implementation of basic Supabase Auth (Magic Link login, middleware, and minimal dashboard structure) from Phase 6 to Phase 3. This avoids needing a dummy user ID and sets up the correct database schema relationship early.
 
 # REFERENCE
 
