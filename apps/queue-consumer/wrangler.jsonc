@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "autodm-queue-consumer",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-07-31",
+  "compatibility_flags": ["nodejs_compat"],
+  "queues": {
+    "consumers": [
+      {
+        "queue": "autodm-send-queue",
+        "max_batch_size": 10,
+        "max_retries": 5,
+        "dead_letter_queue": "autodm-send-dlq"
+      }
+    ]
+  }
+}
