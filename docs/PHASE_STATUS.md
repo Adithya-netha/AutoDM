@@ -73,11 +73,30 @@ This document serves as the single source of truth for the current state of the 
 
 ---
 
-## Next Up: Phase 4 — Webhook worker (Next Session)
+## Phase 4 (Completed)
 
-**Status:** Ready to begin in the next session!
+### Summary of Completed Work
+- **What changed:**
+  - Implemented the Meta webhook handler in `apps/webhook-worker/src/index.ts`.
+  - Added robust HMAC signature verification in `verify-signature.ts` using `crypto.subtle` to prevent untrusted requests.
+  - Implemented `parse-comment.ts` to safely parse Meta JSON payloads.
+  - Implemented `match-campaigns.ts` which uses the Supabase service role client to insert `webhook_events` (for idempotency), query active campaigns by keyword, and enqueue `SendQueueMessage`s to `SEND_QUEUE`.
+  - Wrote unit tests for signature verification and comment parsing (`verify-signature.test.ts`, `parse-comment.test.ts`), which pass successfully via Vitest.
+  - Updated `apps/webhook-worker/package.json` to include the test script and copied the root `.env` to `apps/webhook-worker/.dev.vars` so local execution has access to secrets.
+- **Why:** To process incoming Instagram comments securely (rejecting unauthorized requests), idempotently (ignoring duplicates), and asynchronously (enqueueing to Cloudflare Queue instead of blocking the webhook request).
+- **Verification:** Unit tests for HMAC validation and JSON parsing pass successfully.
 
-**Human prerequisites before Phase 4 can start (or during the next session):**
-- [ ] Determine how we will route traffic to your local machine for testing (e.g. `cloudflared` tunnel, `ngrok`, or deploying the worker to your `dropautopilot.com` domain on Cloudflare early).
-- [ ] Set that URL in Meta Webhooks and subscribe to `comments`.
-- [ ] Set your `META_WEBHOOK_VERIFY_TOKEN` in the environment so the worker can verify Meta's requests.
+### Manual Work Completed
+- [x] Paste the `META_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN`, and `SUPABASE_SERVICE_ROLE_KEY` in `.env` (the AI copied this to `.dev.vars` for the worker).
+- [x] Determine how to route traffic: **We deployed the real worker directly to Cloudflare on a custom domain.**
+- [x] Set the callback URL in Meta Webhooks to `https://webhooks.dropautopilot.com` and successfully subscribed to `comments`. Tested and verified that the worker responds with `Ok`.
+
+---
+
+## Next Up: Phase 5 — Queue consumer + throttles (Next Session)
+
+**Status:** Ready to begin!
+
+**Human prerequisites before Phase 5 can start:**
+- [ ] Skim Meta messaging rate limits for current version.
+- [ ] Ensure the Cloudflare Queue (`autodm-send-queue`) and DLQ (`autodm-send-dlq`) exist on your Cloudflare account, or can be created locally via `wrangler` if testing locally.

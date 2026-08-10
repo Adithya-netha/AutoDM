@@ -4,9 +4,16 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-07-31",
   "compatibility_flags": ["nodejs_compat"],
+  "route": {
+    "pattern": "webhooks.dropautopilot.com",
+    "custom_domain": true
+  },
   "queues": {
     "producers": [
       { "binding": "SEND_QUEUE", "queue": "autodm-send-queue" }
     ]
+  },
+  "vars": {
+    "NEXT_PUBLIC_SUPABASE_URL": "https://dvgbtsijkrohfzguazan.supabase.co"
   }
 }

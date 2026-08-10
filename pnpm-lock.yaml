@@ -100,6 +100,9 @@ importers:
       '@AutoDM/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@supabase/supabase-js':
+        specifier: ^2.0.0
+        version: 2.112.2
     devDependencies:
       '@cloudflare/workers-types':
         specifier: ^4.20240725.0
