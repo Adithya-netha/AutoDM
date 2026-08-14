@@ -64,6 +64,13 @@ export async function GET(request: Request) {
     // 3. Fetch IG business profile
     const profile = await igClient.getInstagramBusinessProfile(longLivedToken);
 
+    // 3.5. Explicitly subscribe this Instagram account to Webhooks
+    try {
+      await igClient.subscribeAppToWebhooks(longLivedToken, profile.igBusinessAccountId);
+    } catch (subErr) {
+      console.warn('Note on subscribing app to webhooks:', subErr);
+    }
+
     // 4. Upsert into database using service client
     const supabaseService = createServiceClient();
     
@@ -72,7 +79,6 @@ export async function GET(request: Request) {
       .upsert({
         user_id: user.id,
         ig_business_account_id: profile.igBusinessAccountId,
-        ig_page_id: profile.pageId,
         access_token: longLivedToken,
         token_expires_at: expiresAt?.toISOString() || null,
         connection_status: 'connected',
@@ -88,13 +94,14 @@ export async function GET(request: Request) {
 
     return NextResponse.redirect(`${origin}/dashboard?success=instagram_connected`);
 
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('Instagram OAuth Error:', err);
     
     // Map known errors to specific query params
-    if (err.message?.includes('No Facebook Pages linked')) {
+    const errorMessage = err instanceof Error ? err.message : String(err);
+    if (errorMessage.includes('No Facebook Pages linked')) {
       return NextResponse.redirect(`${origin}/dashboard?error=no_page_linked`);
-    } else if (err.message?.includes('No Instagram Professional account')) {
+    } else if (errorMessage.includes('No Instagram Professional account')) {
       return NextResponse.redirect(`${origin}/dashboard?error=not_professional`);
     }
 

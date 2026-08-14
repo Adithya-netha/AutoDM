@@ -11,6 +11,8 @@ export interface Env {
   NEXT_PUBLIC_SUPABASE_URL?: string;
   SUPABASE_SERVICE_ROLE_KEY: string;
   SEND_QUEUE: any; // Queue binding
+  DEBUG_LOGS?: string;
+  DEBUG?: string;
 }
 
 /**
@@ -23,7 +25,7 @@ export async function matchAndEnqueueComments(
 ): Promise<void> {
   if (comments.length === 0) return;
 
-  const supabaseUrl = env.NEXT_PUBLIC_SUPABASE_URL || env.SUPABASE_URL;
+  const supabaseUrl = env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
 
   if (!supabaseUrl || !serviceKey) {
@@ -49,12 +51,10 @@ export async function matchAndEnqueueComments(
       if (insertError) {
         // Unique violation means we already processed this comment.
         if (insertError.code === "23505" || insertError.message.includes("duplicate key")) {
-          console.log(`Comment ${comment.comment_id} already processed. Skipping.`);
+          // Log removed to prevent noisy webhook logs on retries
           continue;
         }
-        // Log other errors but continue processing best-effort or fail fast?
-        // Spec says: "If unique violation → already processed → continue to next...
-        // Return 200 overall."
+        // Log other errors but continue processing best-effort
         console.error("Error inserting webhook_event:", insertError);
         continue;
       }
@@ -88,7 +88,10 @@ export async function matchAndEnqueueComments(
             };
 
             await env.SEND_QUEUE.send(message);
-            console.log(`Enqueued message for campaign ${campaign.id}, comment ${comment.comment_id}`);
+            const isDebug = env.DEBUG_LOGS === "true" || env.DEBUG === "true";
+            if (isDebug) {
+              console.log(`Enqueued message for campaign ${campaign.id}, comment ${comment.comment_id}`);
+            }
             matchedAny = true;
           }
         }

@@ -62,7 +62,7 @@ export function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
  * const valid = await verifyHmacSha256(rawBody, META_APP_SECRET, hex);
  */
 export async function verifyHmacSha256(
-  body: string | ArrayBuffer,
+  body: string | BufferSource,
   secret: string,
   expectedHex: string,
 ): Promise<boolean> {

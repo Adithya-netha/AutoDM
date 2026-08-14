@@ -7,15 +7,20 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test": "vitest run"
   },
   "dependencies": {
+    "@AutoDM/db": "workspace:*",
     "@AutoDM/shared": "workspace:*",
-    "@AutoDM/db": "workspace:*"
+    "@supabase/supabase-js": "^2.0.0",
+    "@upstash/ratelimit": "^2.0.8",
+    "@upstash/redis": "^1.38.2"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20240725.0",
     "typescript": "^5.5.0",
+    "vitest": "^3.0.0",
     "wrangler": "^3.60.0"
   }
 }

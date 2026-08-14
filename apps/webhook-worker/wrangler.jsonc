@@ -14,6 +14,7 @@
     ]
   },
   "vars": {
-    "NEXT_PUBLIC_SUPABASE_URL": "https://dvgbtsijkrohfzguazan.supabase.co"
+    "NEXT_PUBLIC_SUPABASE_URL": "https://dvgbtsijkrohfzguazan.supabase.co",
+    "DEBUG_LOGS": "true"
   }
 }

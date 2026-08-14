@@ -1,4 +1,4 @@
-﻿export type Json =
+export type Json =
   | string
   | number
   | boolean
@@ -130,7 +130,6 @@ export type Database = {
           connection_status: string
           id: string
           ig_business_account_id: string
-          ig_page_id: string
           token_expires_at: string | null
           updated_at: string
           user_id: string
@@ -141,7 +140,6 @@ export type Database = {
           connection_status?: string
           id?: string
           ig_business_account_id: string
-          ig_page_id: string
           token_expires_at?: string | null
           updated_at?: string
           user_id: string
@@ -152,7 +150,6 @@ export type Database = {
           connection_status?: string
           id?: string
           ig_business_account_id?: string
-          ig_page_id?: string
           token_expires_at?: string | null
           updated_at?: string
           user_id?: string

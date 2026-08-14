@@ -6,8 +6,10 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint",
-    "typecheck": "tsc --noEmit"
+    "lint": "eslint src",
+    "typecheck": "tsc --noEmit",
+    "build:worker": "cloudflare",
+    "deploy": "pnpm run build:worker && wrangler pages deploy .open-next/cloudflare-pages --project-name autodm-web"
   },
   "dependencies": {
     "@AutoDM/db": "workspace:*",

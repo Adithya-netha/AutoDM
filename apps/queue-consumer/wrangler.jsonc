@@ -9,9 +9,22 @@
       {
         "queue": "autodm-send-queue",
         "max_batch_size": 10,
+        "max_batch_timeout": 0,
         "max_retries": 5,
         "dead_letter_queue": "autodm-send-dlq"
+      },
+      {
+        "queue": "autodm-send-dlq",
+        "max_batch_size": 10,
+        "max_batch_timeout": 5,
+        "max_retries": 1
       }
     ]
+  },
+  "vars": {
+    "NEXT_PUBLIC_SUPABASE_URL": "https://dvgbtsijkrohfzguazan.supabase.co",
+    "UPSTASH_REDIS_REST_URL": "https://square-mutt-200885.upstash.io",
+    "INSTAGRAM_API_VERSION": "v26.0",
+    "META_APP_ID": "1039392002028619"
   }
 }

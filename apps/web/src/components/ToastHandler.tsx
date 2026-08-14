@@ -1,0 +1,110 @@
+'use client';
+
+import { useSearchParams, useRouter, usePathname } from 'next/navigation';
+import { useEffect, useState } from 'react';
+import { CheckCircle2Icon, AlertTriangleIcon, XIcon } from './icons';
+
+interface Toast {
+  type: 'success' | 'error' | 'info';
+  message: string;
+}
+
+export default function ToastHandler() {
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const [toast, setToast] = useState<Toast | null>(null);
+
+  useEffect(() => {
+    const success = searchParams.get('success');
+    const error = searchParams.get('error');
+    const checkout = searchParams.get('checkout');
+
+    if (checkout === 'success') {
+      setToast({
+        type: 'success',
+        message: '🎉 Pro Subscription activated! You now have unlimited campaigns and DM sends.',
+      });
+    } else if (checkout === 'cancelled') {
+      setToast({
+        type: 'info',
+        message: 'Checkout was cancelled. Your plan remains unchanged.',
+      });
+    } else if (success === 'campaign_created') {
+      setToast({
+        type: 'success',
+        message: '🚀 Campaign created successfully and is now active!',
+      });
+    } else if (success === 'instagram_connected') {
+      setToast({
+        type: 'success',
+        message: '✨ Instagram account connected successfully!',
+      });
+    } else if (error) {
+      const errorMap: Record<string, string> = {
+        denied: 'Instagram connection was cancelled.',
+        not_professional: 'Please connect a Professional Instagram account (Business or Creator).',
+        no_page_linked: 'Please link a Facebook Page to your Instagram account first.',
+        missing_params: 'Invalid response from Meta. Please try again.',
+        invalid_state: 'Security state verification failed. Please try again.',
+        db_save_failed: 'Failed to save account details.',
+        oauth_failed: 'Instagram connection failed. Please try again.',
+        campaign_limit: 'Free tier campaign limit reached. Upgrade to Pro for unlimited campaigns.',
+        unauthorized: 'Please sign in to continue.',
+      };
+      setToast({
+        type: 'error',
+        message: errorMap[error] || error,
+      });
+    }
+
+    // Auto-clear params after 5 seconds if a toast was triggered
+    if (success || error || checkout) {
+      const timer = setTimeout(() => {
+        setToast(null);
+        // Clean URL without refresh
+        router.replace(pathname);
+      }, 6000);
+      return () => clearTimeout(timer);
+    }
+  }, [searchParams, pathname, router]);
+
+  if (!toast) return null;
+
+  return (
+    <div className="fixed bottom-6 right-6 z-50 max-w-md w-full animate-in fade-in slide-in-from-bottom-4 duration-300">
+      <div
+        className={`p-4 rounded-xl border shadow-2xl backdrop-blur-xl flex items-start gap-3 text-sm font-medium ${
+          toast.type === 'success'
+            ? 'bg-emerald-950/90 border-emerald-500/30 text-emerald-200'
+            : toast.type === 'error'
+            ? 'bg-rose-950/90 border-rose-500/30 text-rose-200'
+            : 'bg-slate-900/90 border-slate-700/50 text-slate-200'
+        }`}
+      >
+        <div className="mt-0.5 shrink-0">
+          {toast.type === 'success' ? (
+            <CheckCircle2Icon className="w-5 h-5 text-emerald-400" />
+          ) : toast.type === 'error' ? (
+            <AlertTriangleIcon className="w-5 h-5 text-rose-400" />
+          ) : (
+            <div className="w-5 h-5 rounded-full bg-indigo-500/20 text-indigo-400 flex items-center justify-center text-xs">
+              i
+            </div>
+          )}
+        </div>
+        <div className="flex-1 leading-snug">{toast.message}</div>
+        <button
+          onClick={() => {
+            setToast(null);
+            router.replace(pathname);
+          }}
+          className="text-slate-400 hover:text-white transition-colors p-1"
+          aria-label="Close notification"
+        >
+          <XIcon className="w-4 h-4" />
+        </button>
+      </div>
+    </div>
+  );
+}

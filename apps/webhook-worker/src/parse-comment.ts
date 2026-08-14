@@ -16,7 +16,7 @@ export interface ParsedComment {
 export function extractCommentsFromPayload(payload: any): ParsedComment[] {
   const comments: ParsedComment[] = [];
 
-  if (!payload || payload.object !== "instagram" || !Array.isArray(payload.entry)) {
+  if (!payload || !Array.isArray(payload.entry)) {
     return comments;
   }
 
@@ -24,24 +24,21 @@ export function extractCommentsFromPayload(payload: any): ParsedComment[] {
     if (!Array.isArray(entry.changes)) continue;
 
     for (const change of entry.changes) {
-      if (change.field === "comments" && change.value) {
+      if ((change.field === "comments" || change.field === "comment") && change.value) {
         const val = change.value;
-        
-        // Basic validation: ensure required fields exist
-        if (
-          typeof val.id === "string" &&
-          typeof val.text === "string" &&
-          val.from &&
-          typeof val.from.id === "string" &&
-          val.media &&
-          typeof val.media.id === "string"
-        ) {
+        const commentId = String(val.id || val.comment_id || "");
+        const text = String(val.text || val.message || "");
+        const mediaId = String(val.media?.id || val.media_id || val.post_id || "");
+        const commenterId = String(val.from?.id || val.user?.id || val.sender_id || "");
+        const username = val.from?.username || val.user?.username;
+
+        if (commentId && text && mediaId) {
           comments.push({
-            comment_id: val.id,
-            media_id: val.media.id,
-            commenter_ig_scoped_id: val.from.id,
-            commenter_username: val.from.username,
-            text: val.text,
+            comment_id: commentId,
+            media_id: mediaId,
+            commenter_ig_scoped_id: commenterId,
+            commenter_username: username,
+            text: text,
           });
         }
       }
