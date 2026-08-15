@@ -1,7 +1,21 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "autodm-web",
+  "main": ".worker-next/index.mjs",
   "compatibility_date": "2026-07-31",
   "compatibility_flags": ["nodejs_compat"],
-  "pages_build_output_dir": ".open-next/cloudflare-pages"
+  "assets": {
+    "directory": ".worker-next/assets",
+    "binding": "ASSETS"
+  },
+  "routes": [
+    { "pattern": "dropautopilot.com", "custom_domain": true },
+    { "pattern": "www.dropautopilot.com", "custom_domain": true }
+  ],
+  "vars": {
+    "NEXT_PUBLIC_APP_URL": "https://dropautopilot.com",
+    "NEXT_PUBLIC_SUPABASE_URL": "https://dvgbtsijkrohfzguazan.supabase.co",
+    "INSTAGRAM_API_VERSION": "v26.0",
+    "META_APP_ID": "1039392002028619"
+  }
 }

@@ -9,7 +9,7 @@
     "lint": "eslint src",
     "typecheck": "tsc --noEmit",
     "build:worker": "cloudflare",
-    "deploy": "pnpm run build:worker && wrangler pages deploy .open-next/cloudflare-pages --project-name autodm-web"
+    "deploy": "pnpm run build:worker && wrangler deploy"
   },
   "dependencies": {
     "@AutoDM/db": "workspace:*",
