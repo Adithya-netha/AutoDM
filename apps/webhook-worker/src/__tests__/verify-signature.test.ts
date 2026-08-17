@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { verifyMetaSignature } from "../verify-signature";
-import { verifyHmacSha256, bytesToHex } from "@AutoDM/shared/src/crypto-compare";
+import { verifyHmacSha256, bytesToHex } from "@AutoDM/shared";
 
 describe("verifyMetaSignature", () => {
   const secret = "my_super_secret";

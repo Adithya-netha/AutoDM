@@ -24,7 +24,7 @@ export default async function DashboardPage() {
   const startOfMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
 
   // Fetch all dashboard data concurrently
-  const [accountRes, subRes, campaignsRes, monthlySendsRes, messageLogsRes] = await Promise.all([
+  const [accountRes, subRes, campaignsRes] = await Promise.all([
     (supabase as any)
       .from('instagram_accounts')
       .select('id, ig_business_account_id, connection_status, token_expires_at')
@@ -38,17 +38,6 @@ export default async function DashboardPage() {
       .select('*')
       .eq('user_id', user.id)
       .order('created_at', { ascending: false }),
-    (supabase as any)
-      .from('message_log')
-      .select('id', { count: 'exact', head: true })
-      .eq('user_id', user.id)
-      .eq('status', 'sent')
-      .gte('sent_at', startOfMonth),
-    (supabase as any)
-      .from('message_log')
-      .select('campaign_id')
-      .eq('user_id', user.id)
-      .eq('status', 'sent'),
   ]);
 
   const account = accountRes.data;
@@ -74,13 +63,7 @@ export default async function DashboardPage() {
     status: string;
     created_at: string;
   }>;
-  const monthlySendsCount = monthlySendsRes.count || 0;
-
-  // Build a map of sent counts per campaign_id
-  const sentCountMap: Record<string, number> = {};
-  ((messageLogsRes.data || []) as Array<{ campaign_id: string }>).forEach((log) => {
-    sentCountMap[log.campaign_id] = (sentCountMap[log.campaign_id] || 0) + 1;
-  });
+  const monthlySendsCount = subscription?.dms_sent_this_month || 0;
 
   const campaignsWithStats: CampaignWithStats[] = campaigns.map((c) => ({
     id: c.id,
@@ -92,7 +75,7 @@ export default async function DashboardPage() {
     reply_link: c.reply_link,
     status: c.status,
     created_at: c.created_at,
-    sent_count: sentCountMap[c.id] || 0,
+    sent_count: (c as any).dms_sent_count || 0,
   }));
 
   const canCreateMore = isPro || campaigns.length < effectivePlan.maxCampaigns;

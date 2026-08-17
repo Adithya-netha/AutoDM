@@ -33,7 +33,7 @@ export interface SendPrivateReplyResult {
   ok: boolean;
   id?: string;
   error?: string;
-  code?: number;
+  code?: number | string;
 }
 
 export interface InstagramClient {
@@ -51,16 +51,57 @@ export function createInstagramClient(env: InstagramClientEnv): InstagramClient 
   const apiBaseUrl = `https://api.instagram.com`;
 
   async function fetchApi<T>(url: string, options?: RequestInit): Promise<T> {
-    const response = await fetch(url, options);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 25000); // 25s timeout to prevent BullMQ lock expiration (30s)
     
-    if (!response.ok) {
-      const errorBody = await response.json().catch(() => ({})) as any;
-      const errorMsg = errorBody.error?.message || errorBody.error_message || `HTTP ${response.status} ${response.statusText}`;
-      const code = errorBody.error?.code || errorBody.code;
-      throw new Error(`Graph API Error: ${errorMsg} (Code: ${code})`);
+    try {
+      const response = await fetch(url, { ...options, signal: controller.signal });
+      
+      const appUsageHeader = response.headers.get("x-app-usage");
+      const pageUsageHeader = response.headers.get("x-business-use-case-usage");
+
+      if (appUsageHeader) {
+        try {
+          const usage = JSON.parse(appUsageHeader);
+          if (usage.call_count >= 90 || usage.total_time >= 90 || usage.total_cputime >= 90) {
+            throw new Error(`Graph API App Limit Warning: Global app usage reached ${usage.call_count}% (Code: APP_LIMIT_90)`);
+          }
+        } catch(e) {
+          if (e instanceof Error && e.message.includes("APP_LIMIT_90")) throw e;
+        }
+      }
+
+      if (pageUsageHeader) {
+        try {
+           const usageMap = JSON.parse(pageUsageHeader);
+           let maxCallCount = 0;
+           const values = Object.values(usageMap);
+           for (const val of values) {
+              if (Array.isArray(val)) {
+                 for (const item of val) {
+                    if (item.call_count > maxCallCount) maxCallCount = item.call_count;
+                 }
+              }
+           }
+           if (maxCallCount >= 90) {
+              throw new Error(`Graph API Page Limit Warning: Account usage reached ${maxCallCount}% (Code: PAGE_LIMIT_90)`);
+           }
+        } catch(e) {
+           if (e instanceof Error && e.message.includes("PAGE_LIMIT_90")) throw e;
+        }
+      }
+
+      if (!response.ok) {
+        const errorBody = await response.json().catch(() => ({})) as any;
+        const errorMsg = errorBody.error?.message || errorBody.error_message || `HTTP ${response.status} ${response.statusText}`;
+        const code = errorBody.error?.code || errorBody.code;
+        throw new Error(`Graph API Error: ${errorMsg} (Code: ${code})`);
+      }
+      
+      return response.json() as Promise<T>;
+    } finally {
+      clearTimeout(timeout);
     }
-    
-    return response.json() as Promise<T>;
   }
 
   return {
@@ -137,10 +178,11 @@ export function createInstagramClient(env: InstagramClientEnv): InstagramClient 
         let errorMsg = error.message;
         let code;
         
-        const match = error.message.match(/Graph API Error: (.*) \(Code: (.*)\)/);
+        const match = error.message.match(/Graph API (?:Error|App Limit Warning|Page Limit Warning): (.*) \(Code: (.*)\)/);
         if (match) {
            errorMsg = match[1];
-           code = parseInt(match[2], 10);
+           const parsedCode = parseInt(match[2], 10);
+           code = isNaN(parsedCode) ? match[2] : parsedCode;
         }
 
         // If Meta says the comment already has a reply, treat as idempotent success

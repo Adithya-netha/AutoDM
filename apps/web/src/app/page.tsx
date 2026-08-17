@@ -133,7 +133,7 @@ export default function Home() {
             <div className="text-xs font-bold uppercase tracking-wider text-amber-400">Step 3</div>
             <h3 className="text-xl font-bold text-white">Auto-DM on Autopilot</h3>
             <p className="text-sm text-slate-400 leading-relaxed">
-              When followers comment, our Cloudflare queue sends your Private Reply DM instantly with your links and templates.
+              When followers comment, our automated pipeline sends your Private Reply DM instantly with your links and templates.
             </p>
           </div>
         </div>

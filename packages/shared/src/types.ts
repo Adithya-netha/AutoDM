@@ -27,7 +27,7 @@ export type InstagramConnectionStatus =
   | "expired";
 
 // ============================================================
-// Queue message contract — Cloudflare Queue SEND_QUEUE
+// Queue message contract — BullMQ SEND_QUEUE
 // Spec reference: §5.4
 // RULES:
 //   - Never put access tokens in the queue message.

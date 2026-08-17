@@ -42,6 +42,7 @@ export type Database = {
       campaigns: {
         Row: {
           created_at: string
+          dms_sent_count: number | null
           id: string
           ig_account_id: string
           reply_link: string | null
@@ -56,6 +57,7 @@ export type Database = {
         }
         Insert: {
           created_at?: string
+          dms_sent_count?: number | null
           id?: string
           ig_account_id: string
           reply_link?: string | null
@@ -70,6 +72,7 @@ export type Database = {
         }
         Update: {
           created_at?: string
+          dms_sent_count?: number | null
           id?: string
           ig_account_id?: string
           reply_link?: string | null
@@ -215,6 +218,7 @@ export type Database = {
       subscriptions: {
         Row: {
           created_at: string
+          dms_sent_this_month: number | null
           dodo_customer_id: string | null
           dodo_subscription_id: string | null
           id: string
@@ -227,6 +231,7 @@ export type Database = {
         }
         Insert: {
           created_at?: string
+          dms_sent_this_month?: number | null
           dodo_customer_id?: string | null
           dodo_subscription_id?: string | null
           id?: string
@@ -239,6 +244,7 @@ export type Database = {
         }
         Update: {
           created_at?: string
+          dms_sent_this_month?: number | null
           dodo_customer_id?: string | null
           dodo_subscription_id?: string | null
           id?: string
@@ -309,7 +315,18 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      bulk_update_campaign_stats: {
+        Args: {
+          campaign_updates: Json
+        }
+        Returns: undefined
+      }
+      bulk_update_subscription_stats: {
+        Args: {
+          subscription_updates: Json
+        }
+        Returns: undefined
+      }
     }
     Enums: {
       [_ in never]: never

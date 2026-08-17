@@ -7,9 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint src",
-    "typecheck": "tsc --noEmit",
-    "build:worker": "cloudflare",
-    "deploy": "pnpm run build:worker && wrangler pages deploy .open-next/cloudflare-pages --project-name autodm-web"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@AutoDM/db": "workspace:*",
@@ -21,14 +19,12 @@
     "react-dom": "^18.3.0"
   },
   "devDependencies": {
-    "@opennextjs/cloudflare": "^0.2.0",
     "@types/node": "^22.0.0",
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",
     "autoprefixer": "^10.5.4",
     "postcss": "^8.4.38",
     "tailwindcss": "^3.4.4",
-    "typescript": "^5.5.0",
-    "wrangler": "^3.60.0"
+    "typescript": "^5.5.0"
   }
 }

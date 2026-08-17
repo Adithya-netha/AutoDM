@@ -2,9 +2,8 @@
 // Constant-time HMAC comparison helper.
 // Spec reference: §10 (security non-negotiable #5).
 //
-// Uses crypto.subtle which is available in:
-//   - Cloudflare Workers (workerd runtime)
-//   - Node.js 18+ (Web Crypto API)
+// Uses crypto.subtle (Web Crypto API) which is available in:
+//   - Node.js 18+ (globalThis.crypto)
 //   - Next.js Route Handlers (Edge + Node)
 //
 // Never use a regular string === comparison for HMAC values — it leaks

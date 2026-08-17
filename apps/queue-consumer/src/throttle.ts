@@ -1,49 +1,44 @@
-import { Ratelimit } from "@upstash/ratelimit";
-import { Redis } from "@upstash/redis/cloudflare";
-
-// Cache for ratelimiters (since workers are stateful per isolate)
-const cache = new Map();
+import Redis from "ioredis";
 
 export interface ThrottleConfig {
-  upstashRestUrl: string;
-  upstashRestToken: string;
+  redisClient: Redis;
   commenterWindowSeconds?: number; // default 86400 (24h)
   accountPerHour?: number; // default 100
 }
 
 export function createThrottles(config: ThrottleConfig) {
-  const redis = new Redis({
-    url: config.upstashRestUrl,
-    token: config.upstashRestToken,
-  });
+  const redis = config.redisClient;
 
-  // Limit 1: Per commenter per campaign. Default 1 per 24h
   const commenterWindow = config.commenterWindowSeconds || 86400;
-  const commenterRatelimit = new Ratelimit({
-    redis,
-    limiter: Ratelimit.slidingWindow(1, `${commenterWindow} s`),
-    ephemeralCache: cache,
-    analytics: false,
-  });
+  const accountPerHour = config.accountPerHour || 750;
 
-  // Limit 2: Per IG account global. Default 100 per 1h
-  const accountPerHour = config.accountPerHour || 100;
-  const accountRatelimit = new Ratelimit({
-    redis,
-    limiter: Ratelimit.slidingWindow(accountPerHour, "3600 s"),
-    ephemeralCache: cache,
-    analytics: false,
-  });
+  async function checkLimit(key: string, limit: number, windowSecs: number) {
+    const now = Date.now();
+    const windowStart = now - windowSecs * 1000;
+    
+    // Redis transaction
+    const pipeline = redis.pipeline();
+    pipeline.zremrangebyscore(key, 0, windowStart);
+    pipeline.zadd(key, now, `${now}-${Math.random()}`);
+    pipeline.zcard(key);
+    pipeline.expire(key, windowSecs);
+    
+    const results = await pipeline.exec();
+    if (!results) return { success: false };
+    
+    const count = results[2][1] as number;
+    return { success: count <= limit };
+  }
 
   return {
     async checkCommenterLimit(campaignId: string, commenterId: string) {
       const key = `rl:commenter:${campaignId}:${commenterId}`;
-      return commenterRatelimit.limit(key);
+      return checkLimit(key, 1, commenterWindow);
     },
     
     async checkAccountLimit(igAccountId: string) {
       const key = `rl:account:${igAccountId}:hour`;
-      return accountRatelimit.limit(key);
+      return checkLimit(key, accountPerHour, 3600);
     }
   };
 }

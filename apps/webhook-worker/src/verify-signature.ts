@@ -1,4 +1,4 @@
-import { verifyHmacSha256 } from "@AutoDM/shared/src/crypto-compare";
+import { verifyHmacSha256 } from "@AutoDM/shared";
 
 /**
  * Verifies the X-Hub-Signature-256 header from Meta webhooks.

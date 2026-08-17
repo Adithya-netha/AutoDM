@@ -7,7 +7,7 @@ export default function PrivacyPolicy() {
         <h1 className="text-3xl font-bold mb-6 text-gray-900">Privacy Policy</h1>
         
         <p className="mb-4 text-gray-600">
-          Last updated: {new Date().toLocaleDateString()}
+          Last updated: August 17, 2026
         </p>
 
         <section className="mb-8">
@@ -48,7 +48,7 @@ export default function PrivacyPolicy() {
           <h2 className="text-2xl font-semibold mb-4 text-gray-800">4. Sharing Your Information</h2>
           <p className="text-gray-600 mb-4">
             We do not sell, trade, or rent your personal identification information to others. 
-            We only share your information with trusted third-party service providers (such as Supabase for database hosting, Cloudflare for infrastructure, and Dodo Payments for billing) strictly for the purpose of operating our service.
+            We only share your information with trusted third-party service providers (such as Supabase for database hosting, and Dodo Payments for billing) strictly for the purpose of operating our service.
           </p>
         </section>
 

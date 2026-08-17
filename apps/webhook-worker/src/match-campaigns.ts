@@ -1,27 +1,21 @@
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@AutoDM/db";
-import { commentMatchesKeyword } from "@AutoDM/shared/src/keyword";
+import { commentMatchesKeyword } from "@AutoDM/shared";
 import type { ParsedComment } from "./parse-comment";
-import type { SendQueueMessage } from "@AutoDM/shared/src/types";
-
-export interface Env {
-  META_APP_SECRET: string;
-  META_WEBHOOK_VERIFY_TOKEN: string;
-  SUPABASE_URL?: string;
-  NEXT_PUBLIC_SUPABASE_URL?: string;
-  SUPABASE_SERVICE_ROLE_KEY: string;
-  SEND_QUEUE: any; // Queue binding
-  DEBUG_LOGS?: string;
-  DEBUG?: string;
-}
+import type { SendQueueMessage } from "@AutoDM/shared";
+import { Queue } from "bullmq";
+import type Redis from "ioredis";
 
 /**
- * Idempotently processes comments by checking webhook_events,
- * finding matching active campaigns, and enqueueing to SEND_QUEUE.
+ * Idempotently processes comments by checking Redis in-memory deduplication,
+ * finding matching active campaigns, and enqueueing to SEND_QUEUE via BullMQ.
+ * Eliminates all DB writes for duplicate webhook deliveries.
  */
 export async function matchAndEnqueueComments(
   comments: ParsedComment[],
-  env: Env
+  sendQueue: Queue,
+  redis: Redis,
+  env: NodeJS.ProcessEnv
 ): Promise<void> {
   if (comments.length === 0) return;
 
@@ -40,38 +34,42 @@ export async function matchAndEnqueueComments(
 
   for (const comment of comments) {
     try {
-      // 1. Idempotency check via webhook_events
-      const { error: insertError } = await supabase
-        .from("webhook_events")
-        .insert({
-          source: "meta",
-          external_id: comment.comment_id,
-        });
+      // 1. Fast in-memory deduplication via Redis (24-hour TTL) - 0 DB writes!
+      const isNew = await redis.set(`seen:comment:${comment.comment_id}`, "1", "EX", 86400, "NX");
+      if (!isNew) {
+        // Already processed this comment within 24 hours
+        continue;
+      }
 
-      if (insertError) {
-        // Unique violation means we already processed this comment.
-        if (insertError.code === "23505" || insertError.message.includes("duplicate key")) {
-          // Log removed to prevent noisy webhook logs on retries
+      // 2. Query active campaigns for this media_id with Redis Cache-Aside
+      const cacheKey = `cache:campaigns:${comment.media_id}`;
+      let campaigns: any[] = [];
+
+      const cached = await redis.get(cacheKey);
+      if (cached !== null) {
+        try {
+          campaigns = JSON.parse(cached);
+        } catch {
+          campaigns = [];
+        }
+      } else {
+        // Cache miss: Query Supabase once
+        const { data, error: campaignsError } = await supabase
+          .from("campaigns")
+          .select("*")
+          .eq("trigger_post_id", comment.media_id)
+          .eq("status", "active");
+
+        if (campaignsError) {
+          console.error("Error fetching campaigns:", campaignsError);
           continue;
         }
-        // Log other errors but continue processing best-effort
-        console.error("Error inserting webhook_event:", insertError);
-        continue;
+
+        campaigns = data || [];
+        // Cache active campaigns for 5 minutes (300s), or empty results for 60s
+        const ttl = campaigns.length > 0 ? 300 : 60;
+        await redis.set(cacheKey, JSON.stringify(campaigns), "EX", ttl);
       }
-
-      // 2. Query active campaigns for this media_id
-      const { data: campaigns, error: campaignsError } = await supabase
-        .from("campaigns")
-        .select("*")
-        .eq("trigger_post_id", comment.media_id)
-        .eq("status", "active");
-
-      if (campaignsError) {
-        console.error("Error fetching campaigns:", campaignsError);
-        continue;
-      }
-
-      let matchedAny = false;
 
       // 3. Match keyword
       if (campaigns && campaigns.length > 0) {
@@ -87,26 +85,22 @@ export async function matchAndEnqueueComments(
               enqueued_at: new Date().toISOString()
             };
 
-            await env.SEND_QUEUE.send(message);
+            await sendQueue.add("send-reply", message, {
+              jobId: `comment-${comment.comment_id}`, // Further BullMQ level idempotency
+              removeOnComplete: true,
+              removeOnFail: 1000 // Keep last 1000 failed jobs for inspection
+            });
+            
             const isDebug = env.DEBUG_LOGS === "true" || env.DEBUG === "true";
             if (isDebug) {
               console.log(`Enqueued message for campaign ${campaign.id}, comment ${comment.comment_id}`);
             }
-            matchedAny = true;
           }
         }
       }
 
-      // 5. Mark processed (optional per spec, but good for completeness)
-      await supabase
-        .from("webhook_events")
-        .update({ processed_at: new Date().toISOString() })
-        .eq("source", "meta")
-        .eq("external_id", comment.comment_id);
-
     } catch (err) {
       console.error(`Unexpected error processing comment ${comment.comment_id}:`, err);
-      // continue to next comment
     }
   }
 }

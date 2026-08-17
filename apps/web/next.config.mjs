@@ -1,5 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  output: 'standalone',
   transpilePackages: ['@AutoDM/db', '@AutoDM/shared'],
   webpack: (config) => {
     config.resolve.extensionAlias = {
