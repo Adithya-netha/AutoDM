@@ -40,6 +40,11 @@ export type InstagramAccountUpdate = TablesUpdate<"instagram_accounts">;
 /** Safe public projection — never exposes access_token to client code */
 export type InstagramAccountPublic = Omit<InstagramAccountRow, "access_token">;
 
+export type InstagramTokenRow    = Tables<"instagram_tokens">;
+export type InstagramTokenInsert = TablesInsert<"instagram_tokens">;
+export type InstagramTokenUpdate = TablesUpdate<"instagram_tokens">;
+
+
 export type CampaignRow    = Tables<"campaigns">;
 export type CampaignInsert = TablesInsert<"campaigns">;
 export type CampaignUpdate = TablesUpdate<"campaigns">;

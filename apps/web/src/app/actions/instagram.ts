@@ -15,34 +15,46 @@ export async function startInstagramConnect() {
   }
 
   const clientId = process.env.META_APP_ID;
-  const apiVersion = process.env.INSTAGRAM_API_VERSION || 'v26.0';
+  const appSecret = process.env.META_APP_SECRET;
   const appUrl = process.env.NEXT_PUBLIC_APP_URL;
 
-  if (!clientId || !appUrl) {
-    throw new Error('META_APP_ID or NEXT_PUBLIC_APP_URL is not configured');
+  if (!clientId || !appSecret || !appUrl) {
+    throw new Error('META_APP_ID, META_APP_SECRET, or NEXT_PUBLIC_APP_URL is not configured');
   }
 
-  // Generate a random state string for CSRF protection
-  const state = crypto.randomBytes(16).toString('hex');
+  // 1. Generate an HMAC-signed state payload bound to user.id and timestamp
+  const statePayload = {
+    userId: user.id,
+    nonce: crypto.randomBytes(16).toString('hex'),
+    iat: Date.now(),
+  };
+
+  const payloadBase64 = Buffer.from(JSON.stringify(statePayload)).toString('base64url');
+  const hmacSig = crypto.createHmac('sha256', appSecret).update(payloadBase64).digest('base64url');
+  const signedState = `${payloadBase64}.${hmacSig}`;
   
-  // Store the state in an HttpOnly cookie to verify it in the callback
-  cookieStore.set('ig_oauth_state', state, {
+  // 2. Store the signed state in an HttpOnly cookie to verify in callback
+  const isHttps = process.env.NODE_ENV === 'production' || appUrl.startsWith('https://');
+
+  cookieStore.set('ig_oauth_state', signedState, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    secure: isHttps,
     sameSite: 'lax',
+    path: '/',
     maxAge: 60 * 10, // 10 minutes expiry
   });
 
   const redirectUri = `${appUrl}/api/auth/instagram/callback`;
+
+  // 3. Least-privilege OAuth scopes strictly needed for Comment-to-DM SaaS
   const scopes = [
     'instagram_business_basic',
     'instagram_business_manage_messages',
     'instagram_business_manage_comments',
-    'instagram_business_content_publish',
-    'instagram_business_manage_insights'
   ].join(',');
 
-  const authUrl = `https://www.instagram.com/oauth/authorize?force_reauth=true&client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&state=${state}&scope=${encodeURIComponent(scopes)}&response_type=code`;
+  const authUrl = `https://www.instagram.com/oauth/authorize?force_reauth=true&client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&state=${signedState}&scope=${encodeURIComponent(scopes)}&response_type=code`;
 
   redirect(authUrl);
 }
+

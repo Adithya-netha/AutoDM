@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import { createNextServerClient } from '@AutoDM/db';
 import { getEffectivePlan, isProActive, PLANS } from '@AutoDM/shared';
 import { cookies } from 'next/headers';
@@ -5,9 +6,13 @@ import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import InstagramConnection from './components/InstagramConnection';
 import CampaignList, { type CampaignWithStats } from './components/CampaignList';
-import { SparklesIcon, SendIcon, LayersIcon, ZapIcon, PlusIcon } from '../../components/icons';
+import { SparklesIcon, SendIcon, LayersIcon, ZapIcon, PlusIcon, XIcon, CheckCircle2Icon } from '../../components/icons';
 
-export default async function DashboardPage() {
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams?: { upgrade?: string };
+}) {
   const cookieStore = await cookies();
   const supabase = createNextServerClient(cookieStore);
 
@@ -18,11 +23,6 @@ export default async function DashboardPage() {
   if (!user) {
     redirect('/login');
   }
-
-  // Calculate start of current UTC month for quota check
-  const now = new Date();
-  const startOfMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
-
   // Fetch all dashboard data concurrently
   const [accountRes, subRes, campaignsRes] = await Promise.all([
     (supabase as any)
@@ -260,6 +260,76 @@ export default async function DashboardPage() {
         canCreateMore={canCreateMore}
         isIgConnected={isIgConnected}
       />
+
+      {/* Pro Plan Upgrade Modal */}
+      {searchParams?.upgrade === 'pro' && !isPro && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="w-full max-w-lg rounded-3xl bg-slate-900 border border-slate-800 p-8 shadow-2xl space-y-6 relative overflow-hidden">
+            {/* Background Glow */}
+            <div className="absolute -top-20 -right-20 w-48 h-48 bg-gradient-to-br from-amber-500/20 via-rose-500/20 to-fuchsia-600/20 rounded-full blur-3xl pointer-events-none" />
+
+            <div className="flex items-start justify-between">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-400 via-rose-500 to-fuchsia-600 flex items-center justify-center text-slate-950 shadow-xl shadow-amber-500/20">
+                <SparklesIcon className="w-6 h-6 text-slate-950" />
+              </div>
+              <Link
+                href="/dashboard"
+                className="p-2 rounded-xl text-slate-400 hover:text-white bg-slate-800/80 hover:bg-slate-800 transition-colors"
+                title="Close"
+              >
+                <XIcon className="w-5 h-5" />
+              </Link>
+            </div>
+
+            <div className="space-y-2">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                <ZapIcon className="w-3.5 h-3.5 fill-amber-300 text-amber-300" />
+                AutoDM Pro Creator
+              </div>
+              <h2 className="text-2xl font-black text-white">Upgrade to Pro ($9/mo)</h2>
+              <p className="text-sm text-slate-300 leading-relaxed">
+                Supercharge your Instagram engagement with unlimited comment automation on all your reels, posts, and product launches.
+              </p>
+            </div>
+
+            {/* Feature List */}
+            <div className="space-y-3 p-4 rounded-2xl bg-slate-950/80 border border-slate-800 text-xs">
+              <div className="flex items-center gap-3 text-slate-200">
+                <CheckCircle2Icon className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span><strong>Unlimited Active Campaigns</strong> (Free tier is limited to 1)</span>
+              </div>
+              <div className="flex items-center gap-3 text-slate-200">
+                <CheckCircle2Icon className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span><strong>Unlimited Automated DMs</strong> (Free tier is limited to 100/mo)</span>
+              </div>
+              <div className="flex items-center gap-3 text-slate-200">
+                <CheckCircle2Icon className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span><strong>Priority Queue Dispatch</strong> & Advanced Meta Rate Limit Safety</span>
+              </div>
+              <div className="flex items-center gap-3 text-slate-200">
+                <CheckCircle2Icon className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span><strong>Automated Post & Reel Resolution</strong> with Instant Link Delivery</span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 pt-2">
+              <Link
+                href="/dashboard"
+                className="px-5 py-2.5 rounded-xl font-semibold text-sm text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-750 transition-colors"
+              >
+                Maybe Later
+              </Link>
+              <Link
+                href="/dashboard"
+                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl font-bold text-sm text-slate-950 bg-gradient-to-r from-amber-300 via-amber-200 to-amber-400 hover:from-amber-200 hover:to-amber-300 shadow-xl shadow-amber-500/25 hover:scale-105 transition-all"
+              >
+                <ZapIcon className="w-4 h-4 fill-slate-950 text-slate-950" />
+                Continue ($9/mo)
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

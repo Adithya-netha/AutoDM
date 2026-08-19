@@ -34,10 +34,12 @@ export default function InstagramConnection({
     }
   }, [searchParams]);
 
-  // Check if token expires in less than 7 days
-  const isExpiringSoon = expiresAt
-    ? new Date(expiresAt).getTime() - Date.now() < 7 * 24 * 60 * 60 * 1000
-    : false;
+  // Check if token expires in less than 7 days (safe check for null/invalid date)
+  const expiresTimestamp = expiresAt ? new Date(expiresAt).getTime() : NaN;
+  const isExpiringSoon =
+    Number.isFinite(expiresTimestamp) &&
+    expiresTimestamp - Date.now() < 7 * 24 * 60 * 60 * 1000;
+
 
   const handleConnect = async () => {
     setIsConnecting(true);

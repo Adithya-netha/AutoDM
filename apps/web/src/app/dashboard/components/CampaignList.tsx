@@ -200,6 +200,10 @@ export default function CampaignList({
                           src={campaign.trigger_post_thumbnail_url}
                           alt="Post thumbnail"
                           className="w-full h-full object-cover"
+                          onError={(e) => {
+                            // Hide broken image and fallback to background icon
+                            (e.target as HTMLElement).style.display = 'none';
+                          }}
                         />
                       </div>
                     ) : (
@@ -207,6 +211,7 @@ export default function CampaignList({
                         <MessageCircleIcon className="w-6 h-6" />
                       </div>
                     )}
+
 
                     <div className="flex-1 min-w-0">
                       <div className="text-xs text-slate-400 mb-1">Trigger Keyword</div>

@@ -4,6 +4,35 @@ import { createNextServerClient, createServiceClient } from '@AutoDM/db';
 import { createInstagramClient, getEffectivePlan, type CreateCampaignInput, type MediaItem } from '@AutoDM/shared';
 import { cookies } from 'next/headers';
 import { revalidatePath } from 'next/cache';
+import IORedis from 'ioredis';
+
+let webRedisClient: IORedis | null = null;
+function getWebRedis(): IORedis | null {
+  const url = process.env.REDIS_URL;
+  if (!url) return null;
+  if (!webRedisClient) {
+    webRedisClient = new IORedis(url, { maxRetriesPerRequest: 1, lazyConnect: true });
+  }
+  return webRedisClient;
+}
+
+async function invalidateCampaignCache(campaignId: string, mediaId?: string) {
+  try {
+    const redis = getWebRedis();
+    if (!redis) return;
+    if (redis.status === 'wait') {
+      await redis.connect().catch(() => {});
+    }
+    const keys = [`cache:campaign_by_id:${campaignId}`];
+    if (mediaId) {
+      keys.push(`cache:campaigns:${mediaId}`);
+    }
+    await redis.del(...keys);
+  } catch (err) {
+    console.error('Failed to invalidate campaign Redis cache:', err);
+  }
+}
+
 
 /**
  * Loads recent media from Instagram for the authenticated user's connected account.
@@ -21,11 +50,11 @@ export async function getRecentMedia(limit: number = 24): Promise<{ media?: Medi
     return { error: 'Unauthorized. Please sign in.' };
   }
 
-  // Fetch IG account details with access token via service role
+  // Fetch IG account details
   const serviceClient = createServiceClient();
   const { data: account, error: accountError } = await (serviceClient as any)
     .from('instagram_accounts')
-    .select('ig_business_account_id, access_token, connection_status, token_expires_at')
+    .select('id, ig_business_account_id, access_token, connection_status, token_expires_at')
     .eq('user_id', user.id)
     .order('connected_at', { ascending: false })
     .limit(1)
@@ -35,8 +64,39 @@ export async function getRecentMedia(limit: number = 24): Promise<{ media?: Medi
     return { error: 'No connected Instagram account found. Please connect your account first.' };
   }
 
-  if (account.connection_status !== 'connected' || !account.access_token) {
+  if (account.connection_status !== 'connected') {
     return { error: 'Instagram connection needs reconnecting.' };
+  }
+
+  // Read access token from isolated tokens table with fallback to accounts table
+  let accessToken = account.access_token;
+  const { data: tokenRow } = await (serviceClient as any)
+    .from('instagram_tokens')
+    .select('access_token')
+    .eq('account_id', account.id)
+    .maybeSingle();
+
+  if (tokenRow?.access_token) {
+    accessToken = tokenRow.access_token;
+  }
+
+  if (!accessToken) {
+    return { error: 'Instagram connection needs reconnecting.' };
+  }
+
+  // Check Redis cache for recent media (120s TTL)
+  const redis = getWebRedis();
+  const cacheKey = `cache:ig_media:${account.ig_business_account_id}`;
+  if (redis) {
+    try {
+      if (redis.status === 'wait') await redis.connect().catch(() => {});
+      const cached = await redis.get(cacheKey);
+      if (cached) {
+        return { media: JSON.parse(cached) };
+      }
+    } catch {
+      // Ignore cache error, continue to fetch from Graph API
+    }
   }
 
   try {
@@ -47,7 +107,11 @@ export async function getRecentMedia(limit: number = 24): Promise<{ media?: Medi
     };
 
     const igClient = createInstagramClient(env);
-    const media = await igClient.listRecentMedia(account.access_token, account.ig_business_account_id, limit);
+    const media = await igClient.listRecentMedia(accessToken, account.ig_business_account_id, limit);
+
+    if (redis && media && media.length > 0) {
+      await redis.set(cacheKey, JSON.stringify(media), 'EX', 120).catch(() => {});
+    }
 
     return { media };
   } catch (err: any) {
@@ -84,7 +148,7 @@ export async function resolveInstagramPost(urlOrInput: string): Promise<{ media?
   const serviceClient = createServiceClient();
   const { data: account, error: accountError } = await (serviceClient as any)
     .from('instagram_accounts')
-    .select('ig_business_account_id, access_token, connection_status')
+    .select('id, ig_business_account_id, access_token, connection_status')
     .eq('user_id', user.id)
     .order('connected_at', { ascending: false })
     .limit(1)
@@ -92,6 +156,36 @@ export async function resolveInstagramPost(urlOrInput: string): Promise<{ media?
 
   if (accountError || !account || account.connection_status !== 'connected') {
     return { error: 'Please connect your Instagram account first.' };
+  }
+
+  let accessToken = account.access_token;
+  const { data: tokenRow } = await (serviceClient as any)
+    .from('instagram_tokens')
+    .select('access_token')
+    .eq('account_id', account.id)
+    .maybeSingle();
+
+  if (tokenRow?.access_token) {
+    accessToken = tokenRow.access_token;
+  }
+
+  if (!accessToken) {
+    return { error: 'Please connect your Instagram account first.' };
+  }
+
+  // Check Redis cache for resolved post (300s TTL)
+  const redis = getWebRedis();
+  const cacheKey = `cache:ig_post:${targetShortcode}`;
+  if (redis) {
+    try {
+      if (redis.status === 'wait') await redis.connect().catch(() => {});
+      const cached = await redis.get(cacheKey);
+      if (cached) {
+        return { media: JSON.parse(cached) };
+      }
+    } catch {
+      // Continue to resolve from API
+    }
   }
 
   try {
@@ -103,7 +197,7 @@ export async function resolveInstagramPost(urlOrInput: string): Promise<{ media?
 
     const igClient = createInstagramClient(env);
     // Fetch up to 100 recent posts to locate the matching post
-    const mediaList = await igClient.listRecentMedia(account.access_token, account.ig_business_account_id, 100);
+    const mediaList = await igClient.listRecentMedia(accessToken, account.ig_business_account_id, 100);
 
     const match = mediaList.find((item) => {
       if (item.id === input) return true;
@@ -115,6 +209,9 @@ export async function resolveInstagramPost(urlOrInput: string): Promise<{ media?
     });
 
     if (match) {
+      if (redis) {
+        await redis.set(cacheKey, JSON.stringify(match), 'EX', 300).catch(() => {});
+      }
       return { media: match };
     }
 
@@ -126,6 +223,7 @@ export async function resolveInstagramPost(urlOrInput: string): Promise<{ media?
     return { error: err.message || 'Failed to locate post from Instagram.' };
   }
 }
+
 
 /**
  * Creates a new AutoDM campaign.
@@ -153,8 +251,8 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
     return { error: 'Please select a post or reel for this campaign.' };
   }
 
-  if (!triggerKeyword || triggerKeyword.length === 0 || triggerKeyword.length > 64) {
-    return { error: 'Trigger keyword is required (between 1 and 64 characters).' };
+  if (!triggerKeyword || triggerKeyword.length < 2 || triggerKeyword.length > 64) {
+    return { error: 'Trigger keyword must be between 2 and 64 characters.' };
   }
 
   if (!replyMessage || replyMessage.length === 0 || replyMessage.length > 1000) {
@@ -163,11 +261,15 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
 
   if (replyLink) {
     try {
-      new URL(replyLink);
+      const parsed = new URL(replyLink);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return { error: 'Reply link must use http or https protocol.' };
+      }
     } catch {
       return { error: 'Reply link must be a valid URL (e.g., https://example.com).' };
     }
   }
+
 
   // 2. Fetch user's subscription & active campaigns count for plan cap enforcement
   const [subRes, campaignsCountRes, igAccountRes] = await Promise.all([
@@ -189,30 +291,32 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
     };
   }
 
-  // 3. Insert the campaign
-  const { data: newCampaign, error: insertError } = await (supabase as any)
-    .from('campaigns')
-    .insert({
-      user_id: user.id,
-      ig_account_id: igAccountRes.data.id,
-      trigger_post_id: triggerPostId,
-      trigger_post_permalink: input.trigger_post_permalink || null,
-      trigger_post_thumbnail_url: input.trigger_post_thumbnail_url || null,
-      trigger_keyword: triggerKeyword,
-      reply_message: replyMessage,
-      reply_link: replyLink,
-      status: 'active',
-    })
-    .select('id')
-    .single();
+  // 3. Atomically insert the campaign via RPC (prevents race condition / TOCTOU bypass)
+  const { data: campaignId, error: rpcError } = await (supabase as any).rpc('create_campaign_atomic', {
+    p_user_id: user.id,
+    p_ig_account_id: igAccountRes.data.id,
+    p_trigger_post_id: triggerPostId,
+    p_trigger_post_permalink: input.trigger_post_permalink || null,
+    p_trigger_post_thumbnail_url: input.trigger_post_thumbnail_url || null,
+    p_trigger_keyword: triggerKeyword,
+    p_reply_message: replyMessage,
+    p_reply_link: replyLink,
+  });
 
-  if (insertError) {
-    console.error('Failed to create campaign:', insertError);
+  if (rpcError) {
+    if (rpcError.message?.includes('PLAN_LIMIT_REACHED')) {
+      return {
+        error: `You have reached the Free plan limit of 1 campaign. Upgrade to Pro for unlimited campaigns!`,
+      };
+    }
+    console.error('Failed to create campaign:', rpcError);
     return { error: 'Failed to create campaign in database. Please try again.' };
   }
 
+  await invalidateCampaignCache(campaignId, triggerPostId);
   revalidatePath('/dashboard');
-  return { success: true, campaignId: newCampaign.id };
+  return { success: true, campaignId };
+
 }
 
 /**
@@ -232,17 +336,20 @@ export async function toggleCampaignStatus(campaignId: string, currentStatus: st
 
   const nextStatus = currentStatus === 'active' ? 'paused' : 'active';
 
-  const { error } = await (supabase as any)
+  const { data: updated, error } = await (supabase as any)
     .from('campaigns')
     .update({ status: nextStatus, updated_at: new Date().toISOString() })
     .eq('id', campaignId)
-    .eq('user_id', user.id);
+    .eq('user_id', user.id)
+    .select('trigger_post_id')
+    .maybeSingle();
 
   if (error) {
     console.error('Failed to toggle campaign status:', error);
     return { error: 'Failed to update campaign status.' };
   }
 
+  await invalidateCampaignCache(campaignId, updated?.trigger_post_id);
   revalidatePath('/dashboard');
   return { success: true };
 }
@@ -262,17 +369,21 @@ export async function deleteCampaign(campaignId: string): Promise<{ success?: bo
     return { error: 'Unauthorized' };
   }
 
-  const { error } = await (supabase as any)
+  const { data: deleted, error } = await (supabase as any)
     .from('campaigns')
     .delete()
     .eq('id', campaignId)
-    .eq('user_id', user.id);
+    .eq('user_id', user.id)
+    .select('trigger_post_id')
+    .maybeSingle();
 
   if (error) {
     console.error('Failed to delete campaign:', error);
     return { error: 'Failed to delete campaign.' };
   }
 
+  await invalidateCampaignCache(campaignId, deleted?.trigger_post_id);
   revalidatePath('/dashboard');
   return { success: true };
 }
+

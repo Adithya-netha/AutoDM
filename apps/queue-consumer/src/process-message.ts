@@ -1,86 +1,167 @@
-import { createClient } from "@supabase/supabase-js";
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import type { createClient } from "@supabase/supabase-js";
 import type { Database } from "@AutoDM/db";
 import {
-  SendQueueMessage,
+  type SendQueueMessage,
   getEffectivePlan,
   createInstagramClient,
+  type InstagramClient,
 } from "@AutoDM/shared";
-import { createThrottles } from "./throttle";
-import { Job, DelayedError } from "bullmq";
+import type { createThrottles } from "./throttle";
+import { type Job, DelayedError } from "bullmq";
+import type Redis from "ioredis";
+
+// Module-level singleton Instagram client
+let cachedIgClient: InstagramClient | null = null;
+function getIgClient(env: any): InstagramClient {
+  if (!cachedIgClient) {
+    cachedIgClient = createInstagramClient({
+      META_APP_ID: env.META_APP_ID,
+      META_APP_SECRET: env.META_APP_SECRET,
+      INSTAGRAM_API_VERSION: env.INSTAGRAM_API_VERSION || "v26.0",
+    });
+  }
+  return cachedIgClient;
+}
+
+export async function invalidateCampaignCache(redis: Redis, campaignId: string, mediaId?: string): Promise<void> {
+  const keys = [`cache:campaign_by_id:${campaignId}`];
+  if (mediaId) {
+    keys.push(`cache:campaigns:${mediaId}`);
+  }
+  await redis.del(...keys).catch(() => {});
+}
+
+export async function invalidateAccountCache(redis: Redis, igAccountId: string): Promise<void> {
+  await redis.del(`cache:ig_account:${igAccountId}`).catch(() => {});
+}
+
+export async function invalidateSubscriptionCache(redis: Redis, userId: string): Promise<void> {
+  await redis.del(`cache:subscription:${userId}`).catch(() => {});
+}
 
 export async function processMessage(
   job: Job<SendQueueMessage>,
   env: any,
   supabase: ReturnType<typeof createClient<Database>>,
   throttles: ReturnType<typeof createThrottles>,
-  redis: any
+  redis: Redis
 ): Promise<void> {
-
   const payload = job.data;
 
-  // 1. Idempotency check (No longer using message_log for successes)
-  // Meta's API handles idempotency natively ("already has a reply"). 
-  // We still check message_log just in case a failure was manually logged, but success idempotency is on Meta now.
-  const { data: existingLog } = await supabase
-    .from("message_log")
-    .select("id")
-    .eq("comment_id", payload.comment_id)
-    .maybeSingle();
+  // 1. Load campaign via Cache-Aside (TTL 300s)
+  const campaignCacheKey = `cache:campaign_by_id:${payload.campaign_id}`;
+  let campaign: any = null;
+  const cachedCampaign = await redis.get(campaignCacheKey);
 
-  if (existingLog) {
-    console.log(`[Queue] Message for comment ${payload.comment_id} already exists in failure log. Acking.`);
-    return; // BullMQ acks by successful return
+  if (cachedCampaign) {
+    try {
+      campaign = JSON.parse(cachedCampaign);
+    } catch {
+      campaign = null;
+    }
   }
 
-  // 2. Load campaign
-  const { data: campaign } = await supabase
-    .from("campaigns")
-    .select("*")
-    .eq("id", payload.campaign_id)
-    .maybeSingle();
+  if (!campaign) {
+    const { data: dbCampaign, error: campaignErr } = await supabase
+      .from("campaigns")
+      .select("*")
+      .eq("id", payload.campaign_id)
+      .maybeSingle();
 
-  if (!campaign || campaign.status !== "active") {
-    console.log(`[Queue] Campaign missing or paused for comment ${payload.comment_id}.`);
-    await logFailed(supabase, payload, "campaign_paused_or_missing", env, campaign?.user_id);
-    return;
+    if (campaignErr || !dbCampaign) {
+      console.log(`[Queue] Campaign missing for comment ${payload.comment_id}.`);
+      await logFailed(supabase, payload, "campaign_missing", env);
+      return;
+    }
+
+    campaign = dbCampaign;
+    await redis.set(campaignCacheKey, JSON.stringify(campaign), "EX", 300);
   }
 
-  // 3. Load IG Account
-  const { data: igAccount } = await supabase
-    .from("instagram_accounts")
-    .select("*")
-    .eq("id", campaign.ig_account_id)
-    .maybeSingle();
+  if (campaign.status !== "active") {
+    console.log(`[Queue] Campaign paused for comment ${payload.comment_id}.`);
+    return; // BullMQ acks
+  }
 
-  if (!igAccount || igAccount.connection_status === "needs_reconnect") {
+  // 2. Load IG Account metadata via Cache-Aside (TTL 300s - NEVER store access token in cache!)
+  const accountCacheKey = `cache:ig_account:${campaign.ig_account_id}`;
+  let igAccountMeta: any = null;
+  const cachedAccount = await redis.get(accountCacheKey);
+
+  if (cachedAccount) {
+    try {
+      igAccountMeta = JSON.parse(cachedAccount);
+    } catch {
+      igAccountMeta = null;
+    }
+  }
+
+  if (!igAccountMeta) {
+    const { data: dbAccount, error: accErr } = await supabase
+      .from("instagram_accounts")
+      .select("id, user_id, ig_business_account_id, connection_status, token_expires_at")
+      .eq("id", campaign.ig_account_id)
+      .maybeSingle();
+
+    if (accErr || !dbAccount) {
+      console.log(`[Queue] IG account missing for campaign ${campaign.id}.`);
+      await logFailed(supabase, payload, "ig_account_missing", env, campaign.user_id);
+      return;
+    }
+
+    igAccountMeta = dbAccount;
+    await redis.set(accountCacheKey, JSON.stringify(igAccountMeta), "EX", 300);
+  }
+
+  if (igAccountMeta.connection_status === "needs_reconnect" || igAccountMeta.connection_status === "expired") {
     console.log(`[Queue] IG account disconnected for campaign ${campaign.id}.`);
     await logFailed(supabase, payload, "ig_needs_reconnect", env, campaign.user_id);
     return;
   }
 
-  // 4. Enforce monthly free cap
-  const { data: subscription } = await supabase
-    .from("subscriptions")
-    .select("plan, status, dms_sent_this_month")
-    .eq("user_id", campaign.user_id)
-    .maybeSingle();
+  // 3. Load Subscription via Cache-Aside (TTL 300s)
+  const subCacheKey = `cache:subscription:${campaign.user_id}`;
+  let subscription: any = null;
+  const cachedSub = await redis.get(subCacheKey);
+
+  if (cachedSub) {
+    try {
+      subscription = JSON.parse(cachedSub);
+    } catch {
+      subscription = null;
+    }
+  }
+
+  if (!subscription) {
+    const { data: dbSub } = await supabase
+      .from("subscriptions")
+      .select("plan, status, dms_sent_this_month")
+      .eq("user_id", campaign.user_id)
+      .maybeSingle();
+
+    subscription = dbSub || { plan: "free", status: "inactive", dms_sent_this_month: 0 };
+    await redis.set(subCacheKey, JSON.stringify(subscription), "EX", 300);
+  }
 
   const plan = getEffectivePlan(subscription);
+  const startOfMonth = new Date();
+  startOfMonth.setUTCDate(1);
+  startOfMonth.setUTCHours(0, 0, 0, 0);
+  const monthKey = `stats:user_month_dms:${campaign.user_id}:${startOfMonth.getUTCFullYear()}_${startOfMonth.getUTCMonth() + 1}`;
+  let preIncremented = false;
 
+  // 4. Enforce monthly free cap with ATOMIC PRE-INCREMENT before Meta send
   if (plan.id === "free") {
-    const startOfMonth = new Date();
-    startOfMonth.setUTCDate(1);
-    startOfMonth.setUTCHours(0, 0, 0, 0);
-    const monthKey = `${startOfMonth.getUTCFullYear()}_${startOfMonth.getUTCMonth() + 1}`;
+    const currentCount = await redis.incr(monthKey);
+    preIncremented = true;
+    // Set 35-day expiry on first touch
+    await redis.expire(monthKey, 86400 * 35, "NX");
 
-    // Read from DB (previously synced) + Redis (unsynced)
-    const dbCount = subscription?.dms_sent_this_month || 0;
-    const redisCountStr = await redis.get(`stats:user_month_dms:${campaign.user_id}:${monthKey}`);
-    const redisCount = redisCountStr ? parseInt(redisCountStr, 10) : 0;
-    const totalCount = dbCount + redisCount;
-
-    if (totalCount >= plan.maxSendsPerMonth) {
-      console.log(`[Queue] Free cap exceeded for user ${campaign.user_id}.`);
+    if (currentCount > plan.maxSendsPerMonth) {
+      console.log(`[Queue] Free monthly cap exceeded for user ${campaign.user_id}.`);
+      await redis.decr(monthKey);
+      preIncremented = false;
       await logRateLimited(supabase, payload, "free_tier_monthly_cap", env, campaign.user_id);
       return;
     }
@@ -89,86 +170,120 @@ export async function processMessage(
   // 5. Redis rate limits
   const commenterCheck = await throttles.checkCommenterLimit(campaign.id, payload.recipient_ig_scoped_id);
   if (!commenterCheck.success) {
-    console.log(`[Queue] Commenter limit hit for ${payload.recipient_ig_scoped_id}. Dropping request (0 DB writes).`);
-    return; // Dropped instantly in RAM — 0 DB writes!
+    console.log(`[Queue] Commenter limit hit for ${payload.recipient_ig_scoped_id}. Dropping.`);
+    if (preIncremented) await redis.decr(monthKey);
+    return;
   }
 
-  const accountCheck = await throttles.checkAccountLimit(igAccount.id);
+  const accountCheck = await throttles.checkAccountLimit(igAccountMeta.id);
   if (!accountCheck.success) {
-    console.log(`[Queue] Account limit hit for ${igAccount.id}. Pausing 1 minute.`);
+    const retryDelay = accountCheck.retryDelayMs || 60000;
+    console.log(`[Queue] Account hourly limit hit for ${igAccountMeta.id}. Delaying job by ${Math.round(retryDelay / 1000)}s.`);
+    if (preIncremented) await redis.decr(monthKey);
+
     if (job.attemptsMade >= 30) {
       await logRateLimited(supabase, payload, "account_limit_exceeded", env, campaign.user_id);
       return;
     }
-    await job.moveToDelayed(Date.now() + 60000, job.token!); // Re-check every 60s
+    await job.moveToDelayed(Date.now() + retryDelay, job.token!);
     throw new DelayedError();
   }
 
-  // 6. Send message
-  const igClient = createInstagramClient({
-    META_APP_ID: env.META_APP_ID,
-    META_APP_SECRET: env.META_APP_SECRET,
-    INSTAGRAM_API_VERSION: env.INSTAGRAM_API_VERSION,
-  });
+  // 6. Fetch access token securely (Phase 2 token isolation compatible)
+  let accessToken: string | null = null;
+  // Try instagram_tokens first, fallback to instagram_accounts
+  const { data: tokenRow } = await (supabase as any)
+    .from("instagram_tokens")
+    .select("access_token")
+    .eq("account_id", igAccountMeta.id)
+    .maybeSingle();
 
+  if (tokenRow?.access_token) {
+    accessToken = tokenRow.access_token;
+  } else {
+    const { data: directAcc } = await (supabase as any)
+      .from("instagram_accounts")
+      .select("access_token")
+      .eq("id", igAccountMeta.id)
+      .maybeSingle();
+    accessToken = directAcc?.access_token || null;
+  }
+
+  if (!accessToken) {
+    console.error(`[Queue] Missing access token for account ${igAccountMeta.id}.`);
+    if (preIncremented) await redis.decr(monthKey);
+    await logFailed(supabase, payload, "missing_access_token", env, campaign.user_id);
+    return;
+  }
+
+  // 7. Send message via Singleton IG client
+  const igClient = getIgClient(env);
   const replyText = campaign.reply_link
     ? `${campaign.reply_message}\n${campaign.reply_link}`
     : campaign.reply_message;
 
   const result = await igClient.sendPrivateReply({
-    accessToken: igAccount.access_token,
+    accessToken,
     commentId: payload.comment_id,
     message: replyText,
   });
 
   if (result.ok) {
-    // 7. Success (Zero DB writes!)
-    // Increment Campaign Total
+    // 8. Success: Update dirty sets for batch flush
     await redis.incr(`stats:campaign_dms:${campaign.id}`);
-    
-    // Increment User Monthly Total
-    const startOfMonth = new Date();
-    startOfMonth.setUTCDate(1);
-    startOfMonth.setUTCHours(0, 0, 0, 0);
-    const monthKey = `${startOfMonth.getUTCFullYear()}_${startOfMonth.getUTCMonth() + 1}`;
-    await redis.incr(`stats:user_month_dms:${campaign.user_id}:${monthKey}`);
+    await redis.sadd("dirty:campaigns", campaign.id);
 
-    console.log(`[Queue] Message sent for comment ${payload.comment_id}. Updated Redis counters.`);
+    // If Pro, increment user month counter (Free was already pre-incremented)
+    if (!preIncremented) {
+      await redis.incr(monthKey);
+      await redis.expire(monthKey, 86400 * 35, "NX");
+    }
+    const monthId = `${campaign.user_id}:${startOfMonth.getUTCFullYear()}_${startOfMonth.getUTCMonth() + 1}`;
+    await redis.sadd("dirty:users", monthId);
+
+    console.log(`[Queue] DM sent for comment ${payload.comment_id}.`);
     return;
   } else {
-    // 8. Error handling
-    
-    // 8a. Dynamic Meta Headers (Application & Page limits)
+    // 9. Error handling: rollback Free pre-increment
+    if (preIncremented) {
+      await redis.decr(monthKey);
+    }
+
+    // Dynamic Meta Headers (App & Page usage limits)
     if (result.code === "APP_LIMIT_90" || result.code === 4) {
-       const backoff = Math.pow(2, job.attemptsMade) * 60000 * 2; // 2m, 4m, 8m, 16m
-       console.error(`[Queue] CRITICAL: Global App Quota reached! Delaying job by ${backoff/60000}m.`);
-       await job.moveToDelayed(Date.now() + backoff, job.token!);
-       throw new DelayedError();
+      const backoff = Math.pow(2, job.attemptsMade) * 60000 * 2;
+      console.error(`[Queue] Global App Quota reached! Delaying job by ${backoff / 60000}m.`);
+      await job.moveToDelayed(Date.now() + backoff, job.token!);
+      throw new DelayedError();
     }
 
     if (result.code === "PAGE_LIMIT_90" || result.code === 32 || result.code === 613) {
-       const backoff = Math.pow(2, job.attemptsMade) * 60000; // 1m, 2m, 4m, 8m
-       console.error(`[Queue] Page Rate Limit hit for campaign ${campaign.id}. Delaying job by ${backoff/60000}m.`);
-       await job.moveToDelayed(Date.now() + backoff, job.token!);
-       throw new DelayedError();
+      const backoff = Math.pow(2, job.attemptsMade) * 60000;
+      console.error(`[Queue] Page Rate Limit hit for campaign ${campaign.id}. Delaying job by ${backoff / 60000}m.`);
+      await job.moveToDelayed(Date.now() + backoff, job.token!);
+      throw new DelayedError();
     }
 
-    const isHardError = result.code === 190 || result.error?.toLowerCase().includes("permission") || result.error?.toLowerCase().includes("token");
-    
+    const isHardError =
+      result.code === 190 ||
+      result.error?.toLowerCase().includes("permission") ||
+      result.error?.toLowerCase().includes("token");
+
     if (isHardError) {
       console.error(`[Queue] Hard Meta error for comment ${payload.comment_id}:`, result.error);
       await supabase
         .from("instagram_accounts")
         .update({ connection_status: "needs_reconnect" })
-        .eq("id", igAccount.id);
-      
+        .eq("id", igAccountMeta.id);
+
+      await invalidateAccountCache(redis, igAccountMeta.id);
       await logFailed(supabase, payload, "meta_hard_error", env, campaign.user_id);
       return;
     } else {
       console.error(`[Queue] Soft Meta error for comment ${payload.comment_id}:`, result.error);
       if (job.attemptsMade >= 5) {
-         await logFailed(supabase, payload, "meta_soft_error_exhausted", env, campaign.user_id);
-         return;
+        await logFailed(supabase, payload, "meta_soft_error_exhausted", env, campaign.user_id);
+        return;
       }
       await job.moveToDelayed(Date.now() + 60000, job.token!);
       throw new DelayedError();
@@ -179,7 +294,7 @@ export async function processMessage(
 async function logFailed(supabase: any, payload: SendQueueMessage, reason: string, env: any, userId?: string) {
   try {
     if (!userId) {
-      console.warn(`[Queue] Cannot log failed message for comment ${payload.comment_id} without userId (likely missing campaign).`);
+      console.warn(`[Queue] Cannot log failed message for comment ${payload.comment_id} without userId.`);
       return;
     }
     await supabase.from("message_log").insert({
@@ -209,3 +324,4 @@ async function logRateLimited(supabase: any, payload: SendQueueMessage, reason: 
     console.error("[Queue] Failed to write rate_limited log", err);
   }
 }
+

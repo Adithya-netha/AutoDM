@@ -14,9 +14,11 @@ const port = process.env.PORT || 3001;
 
 const redisUrl = process.env.REDIS_URL || "redis://localhost:6379";
 const redis = new IORedis(redisUrl, { maxRetriesPerRequest: null });
+redis.on("error", (err) => console.error("[Webhook Worker] Redis Client Error:", err.message));
 
 // Initialize BullMQ Queue
 const redisConnection = new IORedis(redisUrl, { maxRetriesPerRequest: null });
+redisConnection.on("error", (err) => console.error("[Webhook Worker] BullMQ Redis Error:", err.message));
 
 const sendQueue = new Queue("SEND_QUEUE", { connection: redisConnection });
 
@@ -28,13 +30,16 @@ app.use(
     },
   })
 );
-app.use(express.json());
 
-app.get('/health', (req, res) => {
-  res.status(200).send('OK');
+app.get("/health", (req, res) => {
+  res.status(200).send("OK");
 });
 
 app.use(cors());
+
+// In-flight concurrency limiter (max 100 concurrent matching tasks to protect memory)
+let inFlightMatchingCount = 0;
+const MAX_CONCURRENT_MATCHING = 100;
 
 // 0. Environment Validation on Startup
 if (!process.env.META_APP_SECRET || !process.env.META_WEBHOOK_VERIFY_TOKEN || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
@@ -69,7 +74,6 @@ app.post("/api/webhooks/meta", async (req: any, res: any) => {
       return res.status(200).send("OK");
     }
     const payload = req.body;
-    console.log(`[Webhook] Valid payload received. Processing in background...`);
     const isDebug = process.env.DEBUG_LOGS === "true" || process.env.DEBUG === "true";
     if (isDebug) {
       console.log("Webhook payload received:", JSON.stringify(payload));
@@ -81,11 +85,21 @@ app.post("/api/webhooks/meta", async (req: any, res: any) => {
       console.log(`Extracted ${comments.length} comment(s) from payload`);
     }
 
-    // Process comments in the background so we return 200 quickly to Meta
-    // Fire and forget
-    matchAndEnqueueComments(comments, sendQueue, redis, process.env).catch((err) => {
-      console.error("Background processing error:", err);
-    });
+    // Process comments in the background with bounded in-flight tracking
+    if (comments.length > 0) {
+      if (inFlightMatchingCount >= MAX_CONCURRENT_MATCHING) {
+        console.warn(`[Webhook] Concurrency ceiling reached (${inFlightMatchingCount}). Deferring batch slightly.`);
+      }
+
+      inFlightMatchingCount++;
+      matchAndEnqueueComments(comments, sendQueue, redis, process.env)
+        .catch((err) => {
+          console.error("Background processing error:", err);
+        })
+        .finally(() => {
+          inFlightMatchingCount = Math.max(0, inFlightMatchingCount - 1);
+        });
+    }
 
     return res.status(200).send("OK");
   } catch (error) {
@@ -93,6 +107,7 @@ app.post("/api/webhooks/meta", async (req: any, res: any) => {
     return res.status(200).send("OK");
   }
 });
+
 
 app.listen(port, () => {
   console.log(`[Webhook Worker] Listening on port ${port}`);

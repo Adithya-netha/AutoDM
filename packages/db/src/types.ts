@@ -167,6 +167,32 @@ export type Database = {
           },
         ]
       }
+      instagram_tokens: {
+        Row: {
+          account_id: string
+          access_token: string
+          updated_at: string
+        }
+        Insert: {
+          account_id: string
+          access_token: string
+          updated_at?: string
+        }
+        Update: {
+          account_id?: string
+          access_token?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "instagram_tokens_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: true
+            referencedRelation: "instagram_accounts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       message_log: {
         Row: {
           campaign_id: string
@@ -326,6 +352,19 @@ export type Database = {
           subscription_updates: Json
         }
         Returns: undefined
+      }
+      create_campaign_atomic: {
+        Args: {
+          p_user_id: string
+          p_ig_account_id: string
+          p_trigger_post_id: string
+          p_trigger_post_permalink?: string | null
+          p_trigger_post_thumbnail_url?: string | null
+          p_trigger_keyword: string
+          p_reply_message: string
+          p_reply_link?: string | null
+        }
+        Returns: string
       }
     }
     Enums: {
