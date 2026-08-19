@@ -127,7 +127,7 @@ export async function matchAndEnqueueComments(
             });
 
             if (env.DEBUG_LOGS === "true" || env.DEBUG === "true") {
-              console.log(`[Webhook] Enqueued job for campaign ${campaign.id}, comment ${comment.comment_id}`);
+              console.log(`[Webhook] Enqueued job for Campaign ${campaign.id}, comment ${comment.comment_id}`);
             }
           }
         }
