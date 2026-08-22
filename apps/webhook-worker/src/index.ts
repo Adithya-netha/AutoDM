@@ -1,5 +1,4 @@
 import express from "express";
-import cors from "cors";
 import dotenv from "dotenv";
 import { Queue } from "bullmq";
 import IORedis from "ioredis";
@@ -22,9 +21,11 @@ redisConnection.on("error", (err) => console.error("[Webhook Worker] BullMQ Redi
 
 const sendQueue = new Queue("SEND_QUEUE", { connection: redisConnection });
 
-// We need raw body for HMAC verification
+// Raw body is required for HMAC verification. Cap payload size to protect memory
+// during traffic spikes (Meta webhook payloads are small; 256kb is generous).
 app.use(
   express.json({
+    limit: "256kb",
     verify: (req: any, res, buf) => {
       req.rawBody = buf;
     },
@@ -34,8 +35,6 @@ app.use(
 app.get("/health", (req, res) => {
   res.status(200).send("OK");
 });
-
-app.use(cors());
 
 // In-flight concurrency limiter (max 100 concurrent matching tasks to protect memory)
 let inFlightMatchingCount = 0;
@@ -109,16 +108,25 @@ app.post("/api/webhooks/meta", async (req: any, res: any) => {
 });
 
 
-app.listen(port, () => {
+// Graceful shutdown — close every open handle (HTTP server, queue, both Redis connections)
+const server = app.listen(port, () => {
   console.log(`[Webhook Worker] Listening on port ${port}`);
 });
 
-// Graceful shutdown
+let isShuttingDown = false;
 const shutdown = async () => {
-  console.log('Shutting down webhook worker...');
-  await sendQueue.close();
-  await redisConnection.quit();
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+  console.log("Shutting down webhook worker...");
+  server.close();
+  try {
+    await sendQueue.close();
+    await redisConnection.quit();
+    await redis.quit();
+  } catch (err) {
+    console.error("[Webhook Worker] Error during shutdown:", err);
+  }
   process.exit(0);
 };
-process.on('SIGTERM', shutdown);
-process.on('SIGINT', shutdown);
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);

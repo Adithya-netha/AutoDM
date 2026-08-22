@@ -111,12 +111,19 @@ const syncStatsToSupabase = async () => {
           // Restore dirty ids on failure
           await statsConnection.sadd("dirty:campaigns", ...dirtyCampaignIds);
         } else {
-          // Lossless DECRBY by the exact synced amount
-          for (const update of campaignUpdates) {
-            await statsConnection.decrby(`stats:campaign_dms:${update.id}`, update.increment);
-          }
-          if (process.env.DEBUG_LOGS === "true") {
-            console.log(`[Sync] Synced ${campaignUpdates.length} campaign stats.`);
+          // Lossless DECRBY by the exact synced amount. If the decrement fails
+          // mid-loop, re-mark all as dirty so the next cycle retries instead of
+          // leaving counters stranded in Redis forever.
+          try {
+            for (const update of campaignUpdates) {
+              await statsConnection.decrby(`stats:campaign_dms:${update.id}`, update.increment);
+            }
+            if (process.env.DEBUG_LOGS === "true") {
+              console.log(`[Sync] Synced ${campaignUpdates.length} campaign stats.`);
+            }
+          } catch (decrErr) {
+            console.error("[Sync] DECRBY failed after RPC — re-marking dirty:", decrErr);
+            await statsConnection.sadd("dirty:campaigns", ...campaignUpdates.map((u) => u.id)).catch(() => {});
           }
         }
       }
@@ -146,12 +153,17 @@ const syncStatsToSupabase = async () => {
           // Restore dirty keys on failure
           await statsConnection.sadd("dirty:users", ...dirtyUserMonthKeys);
         } else {
-          // Lossless DECRBY by the exact synced amount
-          for (const item of subUpdates) {
-            await statsConnection.decrby(`stats:user_month_dms:${item.raw_key}`, item.increment);
-          }
-          if (process.env.DEBUG_LOGS === "true") {
-            console.log(`[Sync] Synced ${subUpdates.length} user month stats.`);
+          // Lossless DECRBY by the exact synced amount (same recovery strategy)
+          try {
+            for (const item of subUpdates) {
+              await statsConnection.decrby(`stats:user_month_dms:${item.raw_key}`, item.increment);
+            }
+            if (process.env.DEBUG_LOGS === "true") {
+              console.log(`[Sync] Synced ${subUpdates.length} user month stats.`);
+            }
+          } catch (decrErr) {
+            console.error("[Sync] DECRBY failed after RPC — re-marking dirty:", decrErr);
+            await statsConnection.sadd("dirty:users", ...subUpdates.map((s) => s.raw_key)).catch(() => {});
           }
         }
       }
@@ -165,15 +177,32 @@ const syncStatsToSupabase = async () => {
 const syncInterval = setInterval(syncStatsToSupabase, 5 * 60 * 1000);
 
 // Graceful shutdown
+let isShuttingDown = false;
 const shutdown = async () => {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
   console.log("Shutting down queue consumer...");
   clearInterval(syncInterval);
-  await worker.close();
-  await bullmqConnection.quit();
-  await statsConnection.quit();
+  try {
+    await worker.close();
+    await bullmqConnection.quit();
+    await statsConnection.quit();
+  } catch (err) {
+    console.error("[Shutdown] Error while closing connections:", err);
+  }
   process.exit(0);
 };
 
 process.on("SIGTERM", shutdown);
 process.on("SIGINT", shutdown);
+
+// Crash loudly on unrecoverable errors so the container orchestrator restarts us.
+process.on("uncaughtException", (err) => {
+  console.error("[Fatal] Uncaught exception:", err);
+  process.exit(1);
+});
+process.on("unhandledRejection", (reason) => {
+  console.error("[Fatal] Unhandled promise rejection:", reason);
+  process.exit(1);
+});
 

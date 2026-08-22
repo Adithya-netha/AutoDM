@@ -85,11 +85,11 @@ Below is the verified breakdown of every environment variable in the codebase, e
 ### 1. `NEXT_PUBLIC_APP_URL`
 - **Responsible for:** Canonical public URL of the web dashboard.
 - **Code Consumed In:**
-  - `apps/web/src/app/actions/auth.ts`: Used to construct `emailRedirectTo: \`${process.env.NEXT_PUBLIC_APP_URL}/auth/callback\`` for Supabase Magic Links.
+  - `apps/web/src/app/actions/auth.ts`: Used to construct `emailRedirectTo: \`${process.env.NEXT_PUBLIC_APP_URL}/auth/callback\`` for Supabase signup email confirmation.
   - `apps/web/src/app/actions/instagram.ts`: Used to construct the OAuth `redirect_uri` sent to Meta (`${appUrl}/api/auth/instagram/callback`).
   - `apps/web/src/app/api/auth/instagram/callback/route.ts`: Used as the redirect destination after OAuth handshake (`${appUrl}/dashboard?success=...`).
   - `apps/web/src/app/auth/callback/route.ts`: Fallback redirect host for user authentication.
-- **Impact if Misconfigured:** Instagram OAuth callback will fail with `redirect_uri_mismatch`, and Supabase magic links will redirect users to the wrong domain.
+- **Impact if Misconfigured:** Instagram OAuth callback will fail with `redirect_uri_mismatch`, and Supabase confirmation links will redirect users to the wrong domain.
 
 ### 2. `NEXT_PUBLIC_SUPABASE_URL` & `NEXT_PUBLIC_SUPABASE_ANON_KEY`
 - **Responsible for:** Supabase project endpoint and public anonymous JWT key.
@@ -152,20 +152,27 @@ Below is the verified breakdown of every environment variable in the codebase, e
 - **Code Consumed In:** `apps/queue-consumer/src/index.ts`.
 
 ### 11. `THROTTLE_ACCOUNT_PER_HOUR` & `THROTTLE_PER_COMMENTER_WINDOW_SECONDS`
-- **Responsible for:** Anti-spam and rate limiting parameters.
+- **Responsible for:** Anti-spam and rate limiting parameters for outbound DMs.
   - `THROTTLE_ACCOUNT_PER_HOUR`: Max DMs per connected IG account per hour (default: `600`, below Meta's 750/hr hard cap).
   - `THROTTLE_PER_COMMENTER_WINDOW_SECONDS`: Cooldown window before a commenter can receive another DM on the same campaign (default: `86400` = 24h).
 - **Code Consumed In:** `apps/queue-consumer/src/throttle.ts`.
 
-### 12. `DEBUG_LOGS` or `DEBUG`
+### 12. `AUTH_RATE_LIMIT_IP_MAX`, `AUTH_RATE_LIMIT_EMAIL_MAX` & `AUTH_RATE_LIMIT_WINDOW_SECONDS`
+- **Responsible for:** Configurable Redis-backed rate limiting for user authentication endpoints (login and signup):
+  - `AUTH_RATE_LIMIT_IP_MAX`: Max login/signup attempts per IP address per window (default: `10`).
+  - `AUTH_RATE_LIMIT_EMAIL_MAX`: Max login/signup attempts per email address per window (default: `5`).
+  - `AUTH_RATE_LIMIT_WINDOW_SECONDS`: Cooldown window duration in seconds (default: `900` = 15 minutes).
+- **Code Consumed In:** `apps/web/src/app/actions/auth.ts`.
+
+### 13. `DEBUG_LOGS` or `DEBUG`
 - **Responsible for:** Toggling verbose debug output for incoming webhooks and queue jobs.
 - **Code Consumed In:** `apps/webhook-worker/src/index.ts` and `apps/queue-consumer/src/index.ts`.
 
-### 13. `OUTPUT_STANDALONE`
+### 14. `OUTPUT_STANDALONE`
 - **Responsible for:** Instructing Next.js to compile a standalone distribution for Docker containers.
 - **Code Consumed In:** `apps/web/next.config.mjs`.
 
-### 14. `DODO_PAYMENTS_*`
+### 15. `DODO_PAYMENTS_*`
 - **Responsible for:** Placeholders for future subscription billing integration (API Key, Webhook Secret, Product ID, Test/Live Environment).
 - **Code Referenced In:** `packages/db` schema, `packages/shared/src/plans.ts`.
 

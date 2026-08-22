@@ -1,41 +1,34 @@
-import { createNextServerClient } from '@AutoDM/db';
-import { getEffectivePlan, isProActive } from '@AutoDM/shared';
-import { cookies } from 'next/headers';
+import { isProActive } from '@AutoDM/shared';
 import { redirect } from 'next/navigation';
 import Navbar from '../../components/Navbar';
 import ToastHandler from '../../components/ToastHandler';
+import { getDashboardUser, getDashboardSubscription, getDashboardIgAccount } from '../../lib/dashboard-queries';
 
 export default async function DashboardLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const cookieStore = await cookies();
-  const supabase = createNextServerClient(cookieStore);
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getDashboardUser();
 
   if (!user) {
     redirect('/login');
   }
 
-  // Fetch subscription & IG account status
-  const [subRes, igRes] = await Promise.all([
-    (supabase as any).from('subscriptions').select('plan, status').eq('user_id', user.id).maybeSingle(),
-    (supabase as any).from('instagram_accounts').select('connection_status').eq('user_id', user.id).order('connected_at', { ascending: false }).limit(1).maybeSingle(),
+  // Deduplicated per request — child pages reuse these results via React cache()
+  const [subscription, igAccount] = await Promise.all([
+    getDashboardSubscription(user.id),
+    getDashboardIgAccount(user.id),
   ]);
 
-  const effectivePlan = getEffectivePlan(subRes.data);
-  const isPro = isProActive(subRes.data);
-  const isIgConnected = igRes.data?.connection_status === 'connected';
+  const isPro = isProActive(subscription);
+  const isIgConnected = igAccount?.connection_status === 'connected';
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col antialiased selection:bg-rose-500/30 selection:text-rose-200">
+    <div className="min-h-screen bg-transparent text-slate-100 flex flex-col antialiased selection:bg-rose-500/30 selection:text-rose-200 relative z-0">
+      {/* Optional: Add a subtle overlay to the dashboard if needed, but transparent is fine to show global glow */}
       <Navbar
         userEmail={user.email}
-        planName={effectivePlan.name}
         isPro={isPro}
         isIgConnected={isIgConnected}
       />

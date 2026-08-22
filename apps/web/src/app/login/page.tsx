@@ -1,21 +1,54 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { signInWithMagicLink, signInWithPassword, signUpWithPassword } from '../actions/auth';
-import { SparklesIcon, SendIcon, CheckCircle2Icon, AlertTriangleIcon, LockIcon, MailIcon, UserPlusIcon } from '../../components/icons';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { signInWithPassword, signUpWithPassword } from '../actions/auth';
+import {
+  SparklesIcon,
+  CheckCircle2Icon,
+  AlertTriangleIcon,
+} from '../../components/icons';
 
-type AuthMode = 'password_login' | 'password_signup' | 'magic_link';
+type AuthMode = 'password_login' | 'password_signup';
+
+const QUERY_ERROR_MESSAGES: Record<string, string> = {
+  'auth-callback-failed': 'Sign-in link expired or invalid. Please try again.',
+  unauthorized: 'Please sign in to access your dashboard.',
+};
 
 export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="min-h-screen relative flex items-center justify-center">
+          <div className="w-5 h-5 rounded-full border-2 border-white/20 border-t-ig-pink animate-spin" />
+        </main>
+      }
+    >
+      <LoginForm />
+    </Suspense>
+  );
+}
+
+function LoginForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [mode, setMode] = useState<AuthMode>('password_login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
+
+  useEffect(() => {
+    const queryError = searchParams.get('error');
+    if (queryError) {
+      setStatus('error');
+      setErrorMessage(QUERY_ERROR_MESSAGES[queryError] || 'Something went wrong. Please try again.');
+      window.history.replaceState({}, '', '/login');
+    }
+  }, [searchParams]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -26,16 +59,7 @@ export default function LoginPage() {
     setSuccessMessage('');
 
     try {
-      if (mode === 'magic_link') {
-        const res = await signInWithMagicLink(email);
-        if (res?.error) {
-          setStatus('error');
-          setErrorMessage(res.error);
-        } else {
-          setStatus('success');
-          setSuccessMessage(`We sent a magic sign-in link to ${email}. Click the link in your email to log in.`);
-        }
-      } else if (mode === 'password_login') {
+      if (mode === 'password_login') {
         if (!password) {
           setStatus('error');
           setErrorMessage('Please enter your password.');
@@ -53,9 +77,9 @@ export default function LoginPage() {
           setErrorMessage('Failed to authenticate. Please try again.');
         }
       } else if (mode === 'password_signup') {
-        if (!password || password.length < 6) {
+        if (!password || password.length < 8) {
           setStatus('error');
-          setErrorMessage('Password must be at least 6 characters.');
+          setErrorMessage('Password must be at least 8 characters long.');
           return;
         }
         const res = await signUpWithPassword(email, password);
@@ -64,185 +88,145 @@ export default function LoginPage() {
           setErrorMessage(res.error);
         } else if (res?.success) {
           setStatus('success');
-          setSuccessMessage(`Account created! Check ${email} for a confirmation link, or log in now.`);
+          setSuccessMessage(`Account created! You can now log in with your credentials.`);
+          setMode('password_login');
         } else {
           setStatus('error');
           setErrorMessage('Failed to create account. Please try again.');
         }
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       setStatus('error');
-      setErrorMessage(err.message || 'An unexpected error occurred.');
+      setErrorMessage(err instanceof Error ? err.message : 'An unexpected error occurred.');
     }
   };
 
   return (
-    <main className="min-h-screen bg-slate-950 text-slate-100 flex flex-col items-center justify-center p-4 sm:p-6 relative selection:bg-rose-500/30 selection:text-rose-200 antialiased overflow-hidden">
-      {/* Background Glow */}
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] bg-gradient-to-tr from-fuchsia-600/20 via-rose-500/20 to-amber-500/20 blur-[120px] pointer-events-none" />
+    <main className="min-h-screen relative flex flex-col items-center justify-center p-4 sm:p-6 antialiased z-0">
+      {/* Subtle glow behind login */}
+      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full h-full max-w-lg bg-ig-glow rounded-full blur-[100px] -z-10 pointer-events-none opacity-50" />
 
-      <div className="relative z-10 w-full max-w-md">
+      <div className="w-full max-w-[420px] space-y-8 animate-fade-in-up">
         {/* Brand Header */}
-        <div className="text-center mb-8">
-          <Link href="/" className="inline-flex items-center gap-2.5 mb-4 group">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-fuchsia-600 via-rose-500 to-amber-500 flex items-center justify-center text-white shadow-xl shadow-rose-500/20 group-hover:scale-105 transition-transform">
-              <SparklesIcon className="w-6 h-6" />
-            </div>
-            <span className="text-2xl font-black tracking-tight text-white">
-              Auto<span className="bg-gradient-to-r from-fuchsia-400 via-rose-400 to-amber-300 bg-clip-text text-transparent">DM</span>
-            </span>
+        <div className="flex flex-col items-center text-center space-y-5">
+          <Link href="/" className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-gradient-to-tr from-ig-yellow via-ig-pink to-ig-purple shadow-lg hover:scale-105 transition-transform">
+            <SparklesIcon className="w-6 h-6 text-white" />
           </Link>
-          <h1 className="text-2xl font-black text-white">
-            {mode === 'password_signup' ? 'Create Your Account' : 'Welcome Back'}
-          </h1>
-          <p className="text-sm text-slate-400 mt-1">
-            {mode === 'password_signup'
-              ? 'Sign up to start automating your Instagram comments & DMs.'
-              : 'Sign in to access your AutoDM campaign studio.'}
-          </p>
+          <div>
+            <h1 className="text-xl font-semibold text-white">
+              {mode === 'password_signup' ? 'Create an account' : 'Welcome back'}
+            </h1>
+            <p className="text-sm text-slate-400 mt-1">
+              {mode === 'password_signup'
+                ? 'Enter your details below to create your account'
+                : 'Enter your details to sign in to your account'}
+            </p>
+          </div>
         </div>
 
-        {/* Card */}
-        <div className="p-8 rounded-3xl bg-slate-900/80 border border-slate-800 shadow-2xl backdrop-blur-xl">
-          {/* Navigation Tabs */}
-          <div className="flex bg-slate-950/80 p-1 rounded-xl border border-slate-800/80 mb-6 text-xs font-semibold">
+        {/* Main Auth Card */}
+        <div className="p-8 sm:p-10 rounded-3xl bg-white/5 border border-white/10 backdrop-blur-xl shadow-2xl">
+          {/* Tabs */}
+          <div className="flex bg-black/40 p-1.5 rounded-xl border border-white/10 mb-8 text-sm font-semibold">
             <button
               type="button"
-              onClick={() => { setMode('password_login'); setStatus('idle'); }}
-              className={`flex-1 py-2 rounded-lg transition-all ${
+              onClick={() => {
+                setMode('password_login');
+                setStatus('idle');
+              }}
+              className={`flex-1 py-2.5 rounded-lg transition-all ${
                 mode === 'password_login'
-                  ? 'bg-slate-800 text-white shadow-md'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-ig-gradient text-white shadow-lg'
+                  : 'text-slate-400 hover:text-white hover:bg-white/5'
               }`}
             >
               Log In
             </button>
             <button
               type="button"
-              onClick={() => { setMode('password_signup'); setStatus('idle'); }}
-              className={`flex-1 py-2 rounded-lg transition-all ${
+              onClick={() => {
+                setMode('password_signup');
+                setStatus('idle');
+              }}
+              className={`flex-1 py-2.5 rounded-lg transition-all ${
                 mode === 'password_signup'
-                  ? 'bg-slate-800 text-white shadow-md'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-ig-gradient text-white shadow-lg'
+                  : 'text-slate-400 hover:text-white hover:bg-white/5'
               }`}
             >
               Sign Up
             </button>
-            <button
-              type="button"
-              onClick={() => { setMode('magic_link'); setStatus('idle'); }}
-              className={`flex-1 py-2 rounded-lg transition-all ${
-                mode === 'magic_link'
-                  ? 'bg-slate-800 text-white shadow-md'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              Magic Link
-            </button>
           </div>
 
-          {status === 'success' ? (
-            <div className="text-center space-y-4 py-4">
-              <div className="w-14 h-14 rounded-2xl bg-emerald-950/80 border border-emerald-500/30 text-emerald-400 flex items-center justify-center mx-auto shadow-lg shadow-emerald-500/10">
-                <CheckCircle2Icon className="w-8 h-8" />
-              </div>
-              <div className="space-y-1">
-                <h2 className="text-lg font-bold text-white">Action Required</h2>
-                <p className="text-sm text-slate-300">{successMessage}</p>
-              </div>
-              <button
-                onClick={() => setStatus('idle')}
-                className="text-xs text-slate-400 hover:text-white underline pt-2"
-              >
-                Back to Authentication
-              </button>
+          {status === 'success' && (
+            <div className="mb-6 flex items-start gap-2 p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-sm">
+              <CheckCircle2Icon className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{successMessage}</span>
             </div>
-          ) : (
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label
-                  htmlFor="email"
-                  className="block text-xs font-semibold text-slate-300 mb-2 uppercase tracking-wider"
-                >
-                  Email Address
-                </label>
-                <div className="relative">
-                  <input
-                    id="email"
-                    name="email"
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full px-4 py-3 rounded-xl bg-slate-950 border border-slate-700 text-white placeholder-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-transparent transition-all"
-                    placeholder="creator@yourbrand.com"
-                    disabled={status === 'loading'}
-                  />
-                </div>
-              </div>
-
-              {mode !== 'magic_link' && (
-                <div>
-                  <label
-                    htmlFor="password"
-                    className="block text-xs font-semibold text-slate-300 mb-2 uppercase tracking-wider"
-                  >
-                    Password
-                  </label>
-                  <input
-                    id="password"
-                    name="password"
-                    type="password"
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full px-4 py-3 rounded-xl bg-slate-950 border border-slate-700 text-white placeholder-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-transparent transition-all"
-                    placeholder="••••••••"
-                    disabled={status === 'loading'}
-                  />
-                </div>
-              )}
-
-              {status === 'error' && (
-                <div className="flex items-center gap-2 p-3.5 rounded-xl bg-rose-950/70 border border-rose-500/30 text-rose-300 text-xs font-medium">
-                  <AlertTriangleIcon className="w-4 h-4 shrink-0 text-rose-400" />
-                  <span>{errorMessage}</span>
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={status === 'loading'}
-                className="w-full flex items-center justify-center gap-2 py-3.5 px-4 rounded-xl shadow-xl font-bold text-sm text-white bg-gradient-to-r from-fuchsia-600 via-rose-500 to-amber-500 hover:from-fuchsia-500 hover:via-rose-400 hover:to-amber-400 shadow-rose-500/25 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-slate-900 focus:ring-rose-500 disabled:opacity-50 disabled:cursor-not-allowed hover:scale-[1.02] transition-all mt-2"
-              >
-                {status === 'loading' ? (
-                  <span>Processing...</span>
-                ) : mode === 'password_login' ? (
-                  <>
-                    <LockIcon className="w-4 h-4" />
-                    <span>Log In</span>
-                  </>
-                ) : mode === 'password_signup' ? (
-                  <>
-                    <UserPlusIcon className="w-4 h-4" />
-                    <span>Create Account</span>
-                  </>
-                ) : (
-                  <>
-                    <SendIcon className="w-4 h-4" />
-                    <span>Send Magic Link</span>
-                  </>
-                )}
-              </button>
-            </form>
           )}
-        </div>
 
-        {/* Back Link */}
-        <div className="text-center mt-6">
-          <Link href="/" className="text-xs text-slate-400 hover:text-slate-200 transition-colors">
-            ← Back to Home
-          </Link>
+          {status === 'error' && (
+            <div className="mb-6 flex items-start gap-2 p-3 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-400 text-sm">
+              <AlertTriangleIcon className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{errorMessage}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="space-y-1">
+              <label htmlFor="email" className="block text-sm font-medium text-slate-300">
+                Email
+              </label>
+              <input
+                id="email"
+                name="email"
+                type="email"
+                required
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full px-4 py-2.5 rounded-xl bg-black/40 border border-white/10 focus:border-ig-pink focus:ring-1 focus:ring-ig-pink text-white placeholder-slate-500 text-sm transition-all"
+                placeholder="name@example.com"
+                disabled={status === 'loading'}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label htmlFor="password" className="block text-sm font-medium text-slate-300">
+                Password
+              </label>
+              <input
+                id="password"
+                name="password"
+                type="password"
+                required
+                minLength={8}
+                autoComplete={mode === 'password_signup' ? 'new-password' : 'current-password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full px-4 py-2.5 rounded-xl bg-black/40 border border-white/10 focus:border-ig-pink focus:ring-1 focus:ring-ig-pink text-white placeholder-slate-500 text-sm transition-all"
+                placeholder="••••••••"
+                disabled={status === 'loading'}
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={status === 'loading'}
+              className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl font-bold text-sm text-white bg-ig-gradient hover:opacity-90 shadow-[0_0_15px_rgba(225,48,108,0.3)] transition-all hover:scale-[1.02] disabled:opacity-50 disabled:cursor-not-allowed mt-4"
+            >
+              {status === 'loading' ? (
+                <span className="flex items-center gap-2">
+                  <span className="w-3.5 h-3.5 rounded-full border-2 border-black border-t-transparent animate-spin" />
+                  <span>Please wait...</span>
+                </span>
+              ) : mode === 'password_login' ? (
+                <span>Sign In</span>
+              ) : (
+                <span>Create Account</span>
+              )}
+            </button>
+          </form>
         </div>
       </div>
     </main>

@@ -1,0 +1,104 @@
+services:
+  redis:
+    image: redis:7-alpine
+    restart: always
+    volumes:
+      - redis_data:/data
+    command: >
+      redis-server
+      --appendonly yes
+      --appendfsync everysec
+      --no-appendfsync-on-rewrite yes
+      --maxmemory 1536mb
+      --maxmemory-policy noeviction
+      --requirepass ${REDIS_PASSWORD:-AutoDMSecurePass}
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-AutoDMSecurePass}", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 1600M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  web:
+    image: ghcr.io/${GHCR_REPO_OWNER}/autodm-web:${IMAGE_TAG:-latest}
+    restart: always
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      - NODE_ENV=production
+      - HOSTNAME=0.0.0.0
+      - NODE_OPTIONS=--max-old-space-size=384
+      - REDIS_URL=redis://:${REDIS_PASSWORD:-AutoDMSecurePass}@redis:6379
+    env_file:
+      - .env
+    depends_on:
+      redis:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  webhook-worker:
+    image: ghcr.io/${GHCR_REPO_OWNER}/autodm-webhook-worker:${IMAGE_TAG:-latest}
+    restart: always
+    ports:
+      - "127.0.0.1:3001:3001"
+    environment:
+      - NODE_ENV=production
+      - NODE_OPTIONS=--max-old-space-size=256
+      - REDIS_URL=redis://:${REDIS_PASSWORD:-AutoDMSecurePass}@redis:6379
+    env_file:
+      - .env
+    depends_on:
+      redis:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 400M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  queue-consumer:
+    image: ghcr.io/${GHCR_REPO_OWNER}/autodm-queue-consumer:${IMAGE_TAG:-latest}
+    restart: always
+    environment:
+      - NODE_ENV=production
+      - NODE_OPTIONS=--max-old-space-size=512
+      - QUEUE_CONCURRENCY=${QUEUE_CONCURRENCY:-50}
+      - REDIS_URL=redis://:${REDIS_PASSWORD:-AutoDMSecurePass}@redis:6379
+      - INSTAGRAM_API_VERSION=${INSTAGRAM_API_VERSION:-v26.0}
+    env_file:
+      - .env
+    depends_on:
+      redis:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 700M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  redis_data:

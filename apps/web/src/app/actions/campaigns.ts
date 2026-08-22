@@ -1,28 +1,23 @@
 'use server';
 
-import { createNextServerClient, createServiceClient } from '@AutoDM/db';
-import { createInstagramClient, getEffectivePlan, type CreateCampaignInput, type MediaItem } from '@AutoDM/shared';
+import { createNextServerClient } from '@AutoDM/db';
+import { getEffectivePlan, type CreateCampaignInput, type MediaItem } from '@AutoDM/shared';
 import { cookies } from 'next/headers';
 import { revalidatePath } from 'next/cache';
+import { getWebRedis, fetchRecentMedia, fetchRecentMediaDeep } from '../../lib/ig-media';
 import IORedis from 'ioredis';
 
-let webRedisClient: IORedis | null = null;
-function getWebRedis(): IORedis | null {
-  const url = process.env.REDIS_URL;
-  if (!url) return null;
-  if (!webRedisClient) {
-    webRedisClient = new IORedis(url, { maxRetriesPerRequest: 1, lazyConnect: true });
+async function ensureConnected(redis: IORedis): Promise<void> {
+  if (redis.status === 'wait') {
+    await redis.connect().catch(() => {});
   }
-  return webRedisClient;
 }
 
 async function invalidateCampaignCache(campaignId: string, mediaId?: string) {
   try {
     const redis = getWebRedis();
     if (!redis) return;
-    if (redis.status === 'wait') {
-      await redis.connect().catch(() => {});
-    }
+    await ensureConnected(redis);
     const keys = [`cache:campaign_by_id:${campaignId}`];
     if (mediaId) {
       keys.push(`cache:campaigns:${mediaId}`);
@@ -36,9 +31,11 @@ async function invalidateCampaignCache(campaignId: string, mediaId?: string) {
 
 /**
  * Loads recent media from Instagram for the authenticated user's connected account.
- * Uses service role to securely fetch the access token without exposing it to the client.
+ * Tokens are resolved server-side only (isolated tokens table); first page is Redis-cached.
  */
-export async function getRecentMedia(limit: number = 24): Promise<{ media?: MediaItem[]; error?: string }> {
+export async function getRecentMedia(
+  limit: number = 24
+): Promise<{ media?: MediaItem[]; nextCursor?: string; error?: string }> {
   const cookieStore = await cookies();
   const supabase = createNextServerClient(cookieStore);
 
@@ -50,79 +47,40 @@ export async function getRecentMedia(limit: number = 24): Promise<{ media?: Medi
     return { error: 'Unauthorized. Please sign in.' };
   }
 
-  // Fetch IG account details
-  const serviceClient = createServiceClient();
-  const { data: account, error: accountError } = await (serviceClient as any)
-    .from('instagram_accounts')
-    .select('id, ig_business_account_id, access_token, connection_status, token_expires_at')
-    .eq('user_id', user.id)
-    .order('connected_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  const res = await fetchRecentMedia(user.id, limit);
+  if (res.error) {
+    return { error: res.error };
+  }
+  return { media: res.media, nextCursor: res.nextCursor };
+}
 
-  if (accountError || !account) {
-    return { error: 'No connected Instagram account found. Please connect your account first.' };
+/**
+ * Cursor-paginated variant used by the campaign builder "Load More" control.
+ * Each call fetches only the next slice of media instead of re-querying
+ * growing limits against the Meta Graph API.
+ */
+export async function getRecentMediaPage(
+  limit: number = 24,
+  cursor?: string
+): Promise<{ media?: MediaItem[]; nextCursor?: string; error?: string }> {
+  const cookieStore = await cookies();
+  const supabase = createNextServerClient(cookieStore);
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return { error: 'Unauthorized. Please sign in.' };
   }
 
-  if (account.connection_status !== 'connected') {
-    return { error: 'Instagram connection needs reconnecting.' };
-  }
-
-  // Read access token from isolated tokens table with fallback to accounts table
-  let accessToken = account.access_token;
-  const { data: tokenRow } = await (serviceClient as any)
-    .from('instagram_tokens')
-    .select('access_token')
-    .eq('account_id', account.id)
-    .maybeSingle();
-
-  if (tokenRow?.access_token) {
-    accessToken = tokenRow.access_token;
-  }
-
-  if (!accessToken) {
-    return { error: 'Instagram connection needs reconnecting.' };
-  }
-
-  // Check Redis cache for recent media (120s TTL)
-  const redis = getWebRedis();
-  const cacheKey = `cache:ig_media:${account.ig_business_account_id}`;
-  if (redis) {
-    try {
-      if (redis.status === 'wait') await redis.connect().catch(() => {});
-      const cached = await redis.get(cacheKey);
-      if (cached) {
-        return { media: JSON.parse(cached) };
-      }
-    } catch {
-      // Ignore cache error, continue to fetch from Graph API
-    }
-  }
-
-  try {
-    const env = {
-      META_APP_ID: process.env.META_APP_ID!,
-      META_APP_SECRET: process.env.META_APP_SECRET!,
-      INSTAGRAM_API_VERSION: process.env.INSTAGRAM_API_VERSION || 'v26.0',
-    };
-
-    const igClient = createInstagramClient(env);
-    const media = await igClient.listRecentMedia(accessToken, account.ig_business_account_id, limit);
-
-    if (redis && media && media.length > 0) {
-      await redis.set(cacheKey, JSON.stringify(media), 'EX', 120).catch(() => {});
-    }
-
-    return { media };
-  } catch (err: any) {
-    console.error('Failed to fetch Instagram media:', err);
-    return { error: err.message || 'Failed to fetch recent Instagram posts.' };
-  }
+  return fetchRecentMedia(user.id, limit, cursor || undefined);
 }
 
 /**
  * Resolves an Instagram Post or Reel by URL, permalink, or shortcode.
  * Matches it against the user's recent media to retrieve the true Meta Media ID & thumbnail.
+ * Checks the Redis-cached media page first, then falls back to a live Graph API fetch.
  */
 export async function resolveInstagramPost(urlOrInput: string): Promise<{ media?: MediaItem; error?: string }> {
   const input = urlOrInput.trim();
@@ -145,83 +103,63 @@ export async function resolveInstagramPost(urlOrInput: string): Promise<{ media?
     return { error: 'Unauthorized' };
   }
 
-  const serviceClient = createServiceClient();
-  const { data: account, error: accountError } = await (serviceClient as any)
-    .from('instagram_accounts')
-    .select('id, ig_business_account_id, access_token, connection_status')
-    .eq('user_id', user.id)
-    .order('connected_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  if (accountError || !account || account.connection_status !== 'connected') {
-    return { error: 'Please connect your Instagram account first.' };
-  }
-
-  let accessToken = account.access_token;
-  const { data: tokenRow } = await (serviceClient as any)
-    .from('instagram_tokens')
-    .select('access_token')
-    .eq('account_id', account.id)
-    .maybeSingle();
-
-  if (tokenRow?.access_token) {
-    accessToken = tokenRow.access_token;
-  }
-
-  if (!accessToken) {
-    return { error: 'Please connect your Instagram account first.' };
-  }
-
-  // Check Redis cache for resolved post (300s TTL)
+  // Cache lookup for previously resolved posts (positive 300s / negative 30s)
   const redis = getWebRedis();
   const cacheKey = `cache:ig_post:${targetShortcode}`;
   if (redis) {
     try {
-      if (redis.status === 'wait') await redis.connect().catch(() => {});
+      await ensureConnected(redis);
       const cached = await redis.get(cacheKey);
       if (cached) {
-        return { media: JSON.parse(cached) };
+        const parsed = JSON.parse(cached);
+        // Negative cache entry — recently searched and not found
+        if (parsed === null) {
+          return {
+            error:
+              'Could not find this post in your recent posts/reels. Make sure it was published on your connected Instagram account.',
+          };
+        }
+        return { media: parsed };
       }
     } catch {
       // Continue to resolve from API
     }
   }
 
-  try {
-    const env = {
-      META_APP_ID: process.env.META_APP_ID!,
-      META_APP_SECRET: process.env.META_APP_SECRET!,
-      INSTAGRAM_API_VERSION: process.env.INSTAGRAM_API_VERSION || 'v26.0',
-    };
+  // Pull a deep window of recent media (cache-first, then live)
+  const mediaResult = await fetchRecentMediaDeep(user.id, 100);
 
-    const igClient = createInstagramClient(env);
-    // Fetch up to 100 recent posts to locate the matching post
-    const mediaList = await igClient.listRecentMedia(accessToken, account.ig_business_account_id, 100);
-
-    const match = mediaList.find((item) => {
-      if (item.id === input) return true;
-      if (item.permalink) {
-        if (item.permalink.includes(targetShortcode)) return true;
-        if (input.includes(item.permalink) || item.permalink.includes(input)) return true;
-      }
-      return false;
-    });
-
-    if (match) {
-      if (redis) {
-        await redis.set(cacheKey, JSON.stringify(match), 'EX', 300).catch(() => {});
-      }
-      return { media: match };
-    }
-
-    return {
-      error: `Could not find this post in your recent 100 posts/reels. Make sure it was published on the connected @${account.ig_business_account_id} Instagram account.`,
-    };
-  } catch (err: any) {
-    console.error('Error resolving post:', err);
-    return { error: err.message || 'Failed to locate post from Instagram.' };
+  if (mediaResult.error || !mediaResult.media) {
+    return { error: mediaResult.error || 'Failed to load Instagram media.' };
   }
+
+  const match = findMediaMatch(mediaResult.media, input, targetShortcode);
+
+  if (match) {
+    if (redis) {
+      await redis.set(cacheKey, JSON.stringify(match), 'EX', 300).catch(() => {});
+    }
+    return { media: match };
+  }
+
+  // Negative-cache briefly so rapid retries don't hammer the Graph API
+  if (redis) {
+    await redis.set(cacheKey, JSON.stringify(null), 'EX', 30).catch(() => {});
+  }
+
+  return {
+    error: 'Could not find this post in your recent posts/reels. Make sure it was published on your connected Instagram account.',
+  };
+}
+
+function findMediaMatch(mediaList: MediaItem[], rawInput: string, targetShortcode: string): MediaItem | undefined {
+  return mediaList.find((item) => {
+    if (item.id === rawInput) return true;
+    if (!item.permalink) return false;
+    if (targetShortcode && item.permalink.includes(targetShortcode)) return true;
+    if (rawInput.includes(item.permalink) || item.permalink.includes(rawInput)) return true;
+    return false;
+  });
 }
 
 

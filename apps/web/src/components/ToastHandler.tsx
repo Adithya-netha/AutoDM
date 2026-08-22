@@ -1,6 +1,6 @@
 'use client';
 
-import { useSearchParams, useRouter, usePathname } from 'next/navigation';
+import { useSearchParams, usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { CheckCircle2Icon, AlertTriangleIcon, XIcon } from './icons';
 
@@ -11,7 +11,6 @@ interface Toast {
 
 export default function ToastHandler() {
   const searchParams = useSearchParams();
-  const router = useRouter();
   const pathname = usePathname();
   const [toast, setToast] = useState<Toast | null>(null);
 
@@ -41,6 +40,7 @@ export default function ToastHandler() {
         message: '✨ Instagram account connected successfully!',
       });
     } else if (error) {
+      // Only render known error codes — never reflect arbitrary query text
       const errorMap: Record<string, string> = {
         denied: 'Instagram connection was cancelled.',
         not_professional: 'Please connect a Professional Instagram account (Business or Creator).',
@@ -54,20 +54,20 @@ export default function ToastHandler() {
       };
       setToast({
         type: 'error',
-        message: errorMap[error] || error,
+        message: errorMap[error] || 'An unexpected error occurred. Please try again.',
       });
     }
 
-    // Auto-clear params after 5 seconds if a toast was triggered
+    // Auto-clear params after 6 seconds if a toast was triggered
     if (success || error || checkout) {
       const timer = setTimeout(() => {
         setToast(null);
-        // Clean URL without refresh
-        router.replace(pathname);
+        // Clean URL without triggering a Next.js server re-render
+        window.history.replaceState({}, '', pathname);
       }, 6000);
       return () => clearTimeout(timer);
     }
-  }, [searchParams, pathname, router]);
+  }, [searchParams, pathname]);
 
   if (!toast) return null;
 
@@ -97,7 +97,7 @@ export default function ToastHandler() {
         <button
           onClick={() => {
             setToast(null);
-            router.replace(pathname);
+            window.history.replaceState({}, '', pathname);
           }}
           className="text-slate-400 hover:text-white transition-colors p-1"
           aria-label="Close notification"

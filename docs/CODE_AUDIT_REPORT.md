@@ -134,7 +134,7 @@ This file is a throwaway developer utility created to manually bump an account t
 ### 🚨 Security Vulnerabilities & Edge Cases
 | Severity | Issue | Description |
 | :--- | :--- | :--- |
-| 🟡 **MEDIUM** | **No Application-Level Rate Limiting on Auth Endpoints** | `signInWithMagicLink`, `signInWithPassword`, and `signUpWithPassword` directly invoke Supabase without an IP/device rate limiter (like Upstash or Redis token bucket). An attacker can trigger email bombs (spamming users with OTP links) or brute-force user passwords. |
+| 🟡 **MEDIUM** | **No Application-Level Rate Limiting on Auth Endpoints** | `signInWithPassword` and `signUpWithPassword` directly invoke Supabase without an IP/device rate limiter (like Upstash or Redis token bucket). An attacker can trigger signup email verification spam or brute-force user passwords. |
 | 🟡 **MEDIUM** | **User Enumeration via Raw Error Passthrough** | Lines 18, 34, and 53 return `error.message` verbatim. Error strings like `"User already registered"` or `"Invalid login credentials"` reveal whether an email address exists in the system. |
 | 🟢 **LOW** | **Missing Server-Side Password Policy / Sanitization** | `signUpWithPassword` passes raw `password` directly to Supabase without enforcing minimum length (e.g. >= 8 characters) or checking for common weak passwords on the server before network transmission. |
 | 🟢 **LOW** | **Unvalidated `NEXT_PUBLIC_APP_URL` Callback** | Lines 13 & 48 interpolate `NEXT_PUBLIC_APP_URL`. If this environment variable is missing or malformed in staging/production, the redirect URL will default to `/auth/callback` or fail silently. |
@@ -144,7 +144,7 @@ This file is a throwaway developer utility created to manually bump an account t
 - Cookie session handling via `createNextServerClient` is standard Next.js App Router practice.
 
 ### 🛠️ Recommendations
-1. Implement Redis-backed sliding-window rate limiting on `signInWithMagicLink` (e.g., max 3 attempts per IP / email per 15 minutes).
+1. Implement Redis-backed sliding-window rate limiting on auth endpoints (e.g., max 5 attempts per IP / email per 15 minutes).
 2. Mask user enumeration errors on signup/login where appropriate, or return generic `"Invalid email or password"` responses.
 
 ---

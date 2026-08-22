@@ -29,6 +29,16 @@ export interface MediaItem {
   timestamp?: string;
 }
 
+export interface MediaPaging {
+  cursors?: { before?: string; after?: string };
+  next?: string;
+}
+
+export interface MediaPage {
+  data: MediaItem[];
+  paging?: MediaPaging;
+}
+
 export interface SendPrivateReplyResult {
   ok: boolean;
   id?: string;
@@ -41,6 +51,11 @@ export interface InstagramClient {
   exchangeForLongLivedToken(shortLivedToken: string): Promise<TokenResult>;
   getInstagramBusinessProfile(accessToken: string): Promise<InstagramBusinessProfile>;
   listRecentMedia(accessToken: string, igBusinessAccountId: string, limit?: number): Promise<MediaItem[]>;
+  listRecentMediaPage(
+    accessToken: string,
+    igBusinessAccountId: string,
+    options?: { limit?: number; after?: string }
+  ): Promise<MediaPage>;
   sendPrivateReply(params: { accessToken: string; commentId: string; message: string }): Promise<SendPrivateReplyResult>;
   subscribeAppToWebhooks(accessToken: string, igBusinessAccountId: string): Promise<{ success: boolean }>;
 }
@@ -147,14 +162,36 @@ export function createInstagramClient(env: InstagramClientEnv): InstagramClient 
     },
 
     async listRecentMedia(accessToken: string, igBusinessAccountId: string, limit: number = 24): Promise<MediaItem[]> {
+      const page = await this.listRecentMediaPage(accessToken, igBusinessAccountId, { limit });
+      return page.data;
+    },
+
+    async listRecentMediaPage(
+      accessToken: string,
+      igBusinessAccountId: string,
+      options: { limit?: number; after?: string } = {}
+    ): Promise<MediaPage> {
+      const limit = options.limit ?? 24;
       const fields = "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp";
-      // Ensure we query the user's media correctly
-      const res = await fetchApi<{ data: MediaItem[] }>(
-        `${graphBaseUrlNoVersion}/${igBusinessAccountId}/media?fields=${fields}&limit=${limit}&access_token=${accessToken}`,
+      const params = new URLSearchParams({
+        fields,
+        limit: String(limit),
+        access_token: accessToken,
+      });
+      // Cursor-based pagination: only fetch the next slice instead of re-querying growing limits
+      if (options.after) {
+        params.set("after", options.after);
+      }
+
+      const res = await fetchApi<MediaPage>(
+        `${graphBaseUrlNoVersion}/${igBusinessAccountId}/media?${params.toString()}`,
         { method: 'GET' }
       );
-      
-      return res.data || [];
+
+      return {
+        data: res.data || [],
+        paging: res.paging,
+      };
     },
 
     async sendPrivateReply({ accessToken, commentId, message }): Promise<SendPrivateReplyResult> {

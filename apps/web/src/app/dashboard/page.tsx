@@ -6,49 +6,49 @@ import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import InstagramConnection from './components/InstagramConnection';
 import CampaignList, { type CampaignWithStats } from './components/CampaignList';
-import { SparklesIcon, SendIcon, LayersIcon, ZapIcon, PlusIcon, XIcon, CheckCircle2Icon } from '../../components/icons';
+import { getDashboardUser, getDashboardSubscription, getDashboardIgAccount } from '../../lib/dashboard-queries';
+import {
+  SparklesIcon,
+  SendIcon,
+  LayersIcon,
+  ZapIcon,
+  PlusIcon,
+  XIcon,
+  CheckCircle2Icon,
+} from '../../components/icons';
+
+const MAX_CAMPAIGNS_PER_LOAD = 100;
 
 export default async function DashboardPage({
   searchParams,
 }: {
   searchParams?: { upgrade?: string };
 }) {
-  const cookieStore = await cookies();
-  const supabase = createNextServerClient(cookieStore);
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getDashboardUser();
 
   if (!user) {
     redirect('/login');
   }
-  // Fetch all dashboard data concurrently
-  const [accountRes, subRes, campaignsRes] = await Promise.all([
-    (supabase as any)
-      .from('instagram_accounts')
-      .select('id, ig_business_account_id, connection_status, token_expires_at')
-      .eq('user_id', user.id)
-      .order('connected_at', { ascending: false })
-      .limit(1)
-      .maybeSingle(),
-    (supabase as any).from('subscriptions').select('*').eq('user_id', user.id).maybeSingle(),
-    (supabase as any)
-      .from('campaigns')
-      .select('*')
-      .eq('user_id', user.id)
-      .order('created_at', { ascending: false }),
+
+  const [account, subscription, campaignsRes] = await Promise.all([
+    getDashboardIgAccount(user.id),
+    getDashboardSubscription(user.id),
+    (async () => {
+      const cookieStore = await cookies();
+      const supabase = createNextServerClient(cookieStore);
+      return (supabase as any)
+        .from('campaigns')
+        .select('*')
+        .eq('user_id', user.id)
+        .order('created_at', { ascending: false })
+        .limit(MAX_CAMPAIGNS_PER_LOAD);
+    })(),
   ]);
 
-  const account = accountRes.data;
-  if (accountRes.error) {
-    console.error('DASHBOARD FETCH ERROR (account):', accountRes.error);
-  }
   const initialStatus = (account?.connection_status as any) || 'disconnected';
   const expiresAt = account?.token_expires_at || null;
   const isIgConnected = initialStatus === 'connected';
 
-  const subscription = subRes.data;
   const effectivePlan = getEffectivePlan(subscription);
   const isPro = isProActive(subscription);
 
@@ -82,14 +82,15 @@ export default async function DashboardPage({
 
   return (
     <div className="space-y-8">
-      {/* Top Greeting & Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      {/* Top Greeting & Header Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative z-10">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
-            Creator Dashboard
+          <h1 className="text-2xl sm:text-4xl font-black tracking-tight text-transparent bg-clip-text bg-ig-gradient flex items-center gap-3">
+            <span>Creator Studio</span>
+            <span className="w-2.5 h-2.5 rounded-full bg-ig-pink animate-pulse mt-1" />
           </h1>
-          <p className="text-sm text-slate-400 mt-1">
-            Automate Instagram comments into private DMs, links, and conversions.
+          <p className="text-xs sm:text-sm text-slate-300 mt-2">
+            Automate Instagram comments into private DMs, links, and leads on 100% autopilot.
           </p>
         </div>
 
@@ -98,39 +99,39 @@ export default async function DashboardPage({
             {canCreateMore ? (
               <Link
                 href="/dashboard/new"
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm text-white bg-gradient-to-r from-fuchsia-600 via-rose-500 to-amber-500 hover:from-fuchsia-500 hover:via-rose-400 hover:to-amber-400 shadow-xl shadow-rose-500/20 hover:scale-[1.02] transition-all"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl font-bold text-sm text-white bg-ig-gradient hover:opacity-90 transition-all hover:scale-105 shadow-[0_0_15px_rgba(225,48,108,0.3)]"
               >
-                <PlusIcon className="w-4 h-4" />
-                Create Campaign
+                <PlusIcon className="w-5 h-5" />
+                <span>Create Campaign</span>
               </Link>
             ) : (
               <Link
                 href="/dashboard?upgrade=pro"
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 hover:bg-amber-500/20 shadow-lg shadow-amber-500/10 transition-all"
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl font-medium text-sm text-white bg-white/5 border border-white/10 hover:bg-white/10 backdrop-blur-md transition-all hover:scale-105"
               >
-                <SparklesIcon className="w-4 h-4" />
-                Upgrade to Pro (Unlimited)
+                <SparklesIcon className="w-5 h-5 text-ig-pink" />
+                <span>Upgrade for Unlimited Campaigns</span>
               </Link>
             )}
           </div>
         )}
       </div>
 
-      {/* Quotas & Metric Cards Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+      {/* Quotas & Overview Stat Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
         {/* Card 1: Subscription Tier */}
-        <div className="rounded-2xl p-5 bg-slate-900/80 border border-slate-800 shadow-lg backdrop-blur-xl flex flex-col justify-between">
+        <div className="rounded-3xl p-7 bg-white/5 border border-white/10 backdrop-blur-xl shadow-xl flex flex-col justify-between space-y-5 hover:bg-white/10 transition-all">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+            <span className="text-xs font-bold text-slate-300 uppercase tracking-widest">
               Current Plan
             </span>
-            <div className="w-8 h-8 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
-              <ZapIcon className="w-4 h-4" />
+            <div className="w-10 h-10 rounded-xl bg-ig-yellow/20 border border-ig-yellow/30 flex items-center justify-center text-ig-yellow shadow-sm">
+              <ZapIcon className="w-5 h-5" />
             </div>
           </div>
-          <div className="mt-3">
-            <div className="text-2xl font-black text-white flex items-center gap-2">
-              {effectivePlan.name} Plan
+          <div>
+            <div className="text-2xl sm:text-3xl font-black text-white flex items-center gap-2">
+              <span>{effectivePlan.name} Plan</span>
               {isPro && (
                 <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
                   PRO
@@ -139,37 +140,36 @@ export default async function DashboardPage({
             </div>
             <p className="text-xs text-slate-400 mt-1">
               {isPro
-                ? '$9/mo • Unlimited campaigns & sends'
-                : '1 active campaign • 100 DMs/mo'}
+                ? '$9/month • Unlimited automations'
+                : '1 active campaign • 100 DMs/month'}
             </p>
           </div>
         </div>
 
         {/* Card 2: Active Campaigns Usage */}
-        <div className="rounded-2xl p-5 bg-slate-900/80 border border-slate-800 shadow-lg backdrop-blur-xl flex flex-col justify-between">
+        <div className="rounded-3xl p-7 bg-white/5 border border-white/10 backdrop-blur-xl shadow-xl flex flex-col justify-between space-y-5 hover:bg-white/10 transition-all">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+            <span className="text-xs font-bold text-slate-300 uppercase tracking-widest">
               Active Campaigns
             </span>
-            <div className="w-8 h-8 rounded-xl bg-fuchsia-500/10 border border-fuchsia-500/20 flex items-center justify-center text-fuchsia-400">
-              <LayersIcon className="w-4 h-4" />
+            <div className="w-10 h-10 rounded-xl bg-ig-purple/20 border border-ig-purple/30 flex items-center justify-center text-ig-purple shadow-sm">
+              <LayersIcon className="w-5 h-5" />
             </div>
           </div>
-          <div className="mt-3">
-            <div className="text-2xl font-black text-white">
+          <div>
+            <div className="text-2xl sm:text-3xl font-black text-white font-mono">
               {campaigns.length}{' '}
-              <span className="text-sm font-normal text-slate-500">
+              <span className="text-sm font-normal text-slate-500 font-sans">
                 / {isPro ? 'Unlimited' : effectivePlan.maxCampaigns}
               </span>
             </div>
-            {/* Progress bar on free */}
             {!isPro && (
-              <div className="w-full bg-slate-800 rounded-full h-1.5 mt-2 overflow-hidden">
+              <div className="w-full bg-slate-800 rounded-full h-1.5 mt-2.5 overflow-hidden">
                 <div
-                  className={`h-full rounded-full ${
+                  className={`h-full rounded-full transition-all ${
                     campaigns.length >= effectivePlan.maxCampaigns
-                      ? 'bg-amber-500'
-                      : 'bg-gradient-to-r from-fuchsia-500 to-rose-500'
+                      ? 'bg-ig-orange shadow-[0_0_10px_rgba(247,119,55,0.8)]'
+                      : 'bg-white shadow-[0_0_10px_rgba(255,255,255,0.5)]'
                   }`}
                   style={{
                     width: `${Math.min((campaigns.length / effectivePlan.maxCampaigns) * 100, 100)}%`,
@@ -177,39 +177,38 @@ export default async function DashboardPage({
                 />
               </div>
             )}
-            <p className="text-xs text-slate-400 mt-1">
+            <p className="text-xs text-slate-400 mt-1.5">
               {canCreateMore
-                ? `${effectivePlan.maxCampaigns === Infinity ? 'Unlimited' : effectivePlan.maxCampaigns - campaigns.length} campaign slots available`
-                : 'Campaign limit reached on Free tier'}
+                ? `${isPro ? 'Unlimited slots available' : `${effectivePlan.maxCampaigns - campaigns.length} slot remaining`}`
+                : 'Free tier limit reached'}
             </p>
           </div>
         </div>
 
-        {/* Card 3: Monthly Sent DMs */}
-        <div className="rounded-2xl p-5 bg-slate-900/80 border border-slate-800 shadow-lg backdrop-blur-xl flex flex-col justify-between">
+        {/* Card 3: Monthly DMs Delivered */}
+        <div className="rounded-3xl p-7 bg-white/5 border border-white/10 backdrop-blur-xl shadow-xl flex flex-col justify-between space-y-5 hover:bg-white/10 transition-all">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+            <span className="text-xs font-bold text-slate-300 uppercase tracking-widest">
               DMs Sent This Month
             </span>
-            <div className="w-8 h-8 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400">
-              <SendIcon className="w-4 h-4" />
+            <div className="w-10 h-10 rounded-xl bg-ig-pink/20 border border-ig-pink/30 flex items-center justify-center text-ig-pink shadow-sm">
+              <SendIcon className="w-5 h-5" />
             </div>
           </div>
-          <div className="mt-3">
-            <div className="text-2xl font-black text-white">
+          <div>
+            <div className="text-2xl sm:text-3xl font-black text-white font-mono">
               {monthlySendsCount}{' '}
-              <span className="text-sm font-normal text-slate-500">
+              <span className="text-sm font-normal text-slate-500 font-sans">
                 / {isPro ? 'Unlimited' : PLANS.free.maxSendsPerMonth}
               </span>
             </div>
-            {/* Progress bar on free */}
             {!isPro && (
-              <div className="w-full bg-slate-800 rounded-full h-1.5 mt-2 overflow-hidden">
+              <div className="w-full bg-slate-800 rounded-full h-1.5 mt-2.5 overflow-hidden">
                 <div
-                  className={`h-full rounded-full ${
+                  className={`h-full rounded-full transition-all ${
                     monthlySendsCount >= PLANS.free.maxSendsPerMonth
-                      ? 'bg-rose-500'
-                      : 'bg-gradient-to-r from-rose-500 to-amber-500'
+                      ? 'bg-ig-pink shadow-[0_0_10px_rgba(225,48,108,0.8)]'
+                      : 'bg-white shadow-[0_0_10px_rgba(255,255,255,0.5)]'
                   }`}
                   style={{
                     width: `${Math.min((monthlySendsCount / PLANS.free.maxSendsPerMonth) * 100, 100)}%`,
@@ -217,35 +216,36 @@ export default async function DashboardPage({
                 />
               </div>
             )}
-            <p className="text-xs text-slate-400 mt-1">
+            <p className="text-xs text-slate-400 mt-1.5">
               {isPro
-                ? 'Unlimited throttled DMs'
-                : `${Math.max(0, PLANS.free.maxSendsPerMonth - monthlySendsCount)} DMs remaining this month`}
+                ? 'Unlimited automated sends'
+                : `${Math.max(0, PLANS.free.maxSendsPerMonth - monthlySendsCount)} sends remaining this month`}
             </p>
           </div>
         </div>
       </div>
 
-      {/* Upgrade Banner for Free Users */}
+      {/* Upgrade Banner for Free Creators */}
       {!isPro && (
-        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-fuchsia-950/60 via-purple-950/60 to-rose-950/60 border border-fuchsia-500/30 p-6 shadow-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <SparklesIcon className="w-5 h-5 text-amber-400" />
+        <div className="relative overflow-hidden rounded-3xl bg-white/5 border border-white/10 p-7 sm:p-9 shadow-2xl backdrop-blur-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 hover:border-white/20 transition-all">
+          <div className="absolute -top-24 -right-24 w-48 h-48 bg-ig-purple rounded-full blur-[80px] opacity-20 pointer-events-none" />
+          <div className="space-y-2 max-w-xl relative z-10">
+            <div className="flex items-center gap-3">
+              <SparklesIcon className="w-6 h-6 text-ig-yellow" />
               <h3 className="text-base font-bold text-white">
-                Scale Your Reach with AutoDM Pro
+                Unlock AutoDM Pro for Unlimited Campaigns & DMs
               </h3>
             </div>
-            <p className="text-xs sm:text-sm text-slate-300 max-w-xl">
-              Get unlimited campaigns on all your reels, unlimited monthly automated DMs, and priority rate limit queueing for just <strong className="text-white">$9/month</strong>.
+            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+              Never worry about monthly send limits or campaign caps. Automate all your reels, posts, and product launches for just <strong className="text-white">$9/month</strong>.
             </p>
           </div>
           <Link
             href="/dashboard?upgrade=pro"
-            className="shrink-0 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs text-slate-950 bg-gradient-to-r from-amber-300 via-amber-200 to-amber-400 hover:from-amber-200 hover:to-amber-300 shadow-lg shadow-amber-500/20 hover:scale-105 transition-all"
+            className="shrink-0 relative z-10 inline-flex items-center gap-2 px-6 py-3 rounded-xl font-bold text-sm text-white bg-ig-gradient hover:opacity-90 transition-all hover:scale-105 shadow-[0_0_15px_rgba(131,58,180,0.4)]"
           >
-            <ZapIcon className="w-4 h-4 fill-slate-950 text-slate-950" />
-            Upgrade to Pro ($9/mo)
+            <ZapIcon className="w-5 h-5 fill-white text-white" />
+            <span>Upgrade to Pro ($9/mo)</span>
           </Link>
         </div>
       )}
@@ -261,20 +261,17 @@ export default async function DashboardPage({
         isIgConnected={isIgConnected}
       />
 
-      {/* Pro Plan Upgrade Modal */}
+      {/* Pro Upgrade Modal */}
       {searchParams?.upgrade === 'pro' && !isPro && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="w-full max-w-lg rounded-3xl bg-slate-900 border border-slate-800 p-8 shadow-2xl space-y-6 relative overflow-hidden">
-            {/* Background Glow */}
-            <div className="absolute -top-20 -right-20 w-48 h-48 bg-gradient-to-br from-amber-500/20 via-rose-500/20 to-fuchsia-600/20 rounded-full blur-3xl pointer-events-none" />
-
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xl animate-in fade-in duration-200">
+          <div className="w-full max-w-lg rounded-3xl bg-slate-900/90 border border-white/10 p-8 shadow-[0_0_50px_rgba(131,58,180,0.3)] space-y-6 relative overflow-hidden text-left backdrop-blur-2xl">
             <div className="flex items-start justify-between">
-              <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-400 via-rose-500 to-fuchsia-600 flex items-center justify-center text-slate-950 shadow-xl shadow-amber-500/20">
-                <SparklesIcon className="w-6 h-6 text-slate-950" />
+              <div className="w-14 h-14 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center shadow-lg">
+                <SparklesIcon className="w-7 h-7 text-white" />
               </div>
               <Link
                 href="/dashboard"
-                className="p-2 rounded-xl text-slate-400 hover:text-white bg-slate-800/80 hover:bg-slate-800 transition-colors"
+                className="p-2 rounded-xl text-slate-400 hover:text-white bg-slate-800 transition-colors"
                 title="Close"
               >
                 <XIcon className="w-5 h-5" />
@@ -282,49 +279,49 @@ export default async function DashboardPage({
             </div>
 
             <div className="space-y-2">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                <ZapIcon className="w-3.5 h-3.5 fill-amber-300 text-amber-300" />
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-ig-yellow/20 text-ig-yellow border border-ig-yellow/30 shadow-sm">
+                <ZapIcon className="w-3.5 h-3.5 fill-ig-yellow text-ig-yellow" />
                 AutoDM Pro Creator
               </div>
-              <h2 className="text-2xl font-black text-white">Upgrade to Pro ($9/mo)</h2>
-              <p className="text-sm text-slate-300 leading-relaxed">
-                Supercharge your Instagram engagement with unlimited comment automation on all your reels, posts, and product launches.
+              <h2 className="text-3xl font-black text-white tracking-tight">Upgrade to Pro ($9/mo)</h2>
+              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                Supercharge your Instagram conversions with unlimited comment automations across all your content.
               </p>
             </div>
 
-            {/* Feature List */}
+            {/* Features Checklist */}
             <div className="space-y-3 p-4 rounded-2xl bg-slate-950/80 border border-slate-800 text-xs">
               <div className="flex items-center gap-3 text-slate-200">
                 <CheckCircle2Icon className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span><strong>Unlimited Active Campaigns</strong> (Free tier is limited to 1)</span>
+                <span><strong>Unlimited Active Campaigns</strong> on all posts & reels</span>
               </div>
               <div className="flex items-center gap-3 text-slate-200">
                 <CheckCircle2Icon className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span><strong>Unlimited Automated DMs</strong> (Free tier is limited to 100/mo)</span>
+                <span><strong>Unlimited Automated DMs</strong></span>
               </div>
               <div className="flex items-center gap-3 text-slate-200">
                 <CheckCircle2Icon className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span><strong>Priority Queue Dispatch</strong> & Advanced Meta Rate Limit Safety</span>
+                <span><strong>Priority Queue Dispatch</strong> (&lt; 2s delivery)</span>
               </div>
               <div className="flex items-center gap-3 text-slate-200">
                 <CheckCircle2Icon className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span><strong>Automated Post & Reel Resolution</strong> with Instant Link Delivery</span>
+                <span><strong>Instant Link Delivery</strong> with full Meta safety compliance</span>
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-3 pt-2">
+            <div className="flex items-center justify-between gap-4 pt-4 border-t border-white/10">
               <Link
                 href="/dashboard"
-                className="px-5 py-2.5 rounded-xl font-semibold text-sm text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-750 transition-colors"
+                className="px-6 py-3 rounded-xl font-bold text-sm text-slate-300 hover:text-white bg-white/5 hover:bg-white/10 transition-colors border border-white/5"
               >
                 Maybe Later
               </Link>
               <Link
                 href="/dashboard"
-                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl font-bold text-sm text-slate-950 bg-gradient-to-r from-amber-300 via-amber-200 to-amber-400 hover:from-amber-200 hover:to-amber-300 shadow-xl shadow-amber-500/25 hover:scale-105 transition-all"
+                className="flex-1 inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl font-bold text-sm text-white bg-ig-gradient hover:opacity-90 transition-all hover:scale-[1.02] shadow-[0_0_15px_rgba(131,58,180,0.4)]"
               >
-                <ZapIcon className="w-4 h-4 fill-slate-950 text-slate-950" />
-                Continue ($9/mo)
+                <ZapIcon className="w-4 h-4 fill-white text-white" />
+                <span>Continue to Checkout</span>
               </Link>
             </div>
           </div>

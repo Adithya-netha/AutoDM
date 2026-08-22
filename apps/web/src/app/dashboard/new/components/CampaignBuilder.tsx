@@ -16,12 +16,61 @@ import {
   SearchIcon,
   LinkIcon,
 } from '../../../../components/icons';
-import { getRecentMedia, resolveInstagramPost, createCampaign } from '../../../actions/campaigns';
+import { getRecentMedia, getRecentMediaPage, resolveInstagramPost, createCampaign } from '../../../actions/campaigns';
 import type { MediaItem } from '@AutoDM/shared';
+import InstagramDmMockup from '../../../../components/InstagramDmMockup';
 
 interface CampaignBuilderProps {
   initialMedia?: MediaItem[];
   igAccountId: string;
+}
+
+interface TemplatePreset {
+  id: string;
+  name: string;
+  keyword: string;
+  replyMessage: string;
+  sampleLink: string;
+}
+
+const TEMPLATES: TemplatePreset[] = [
+  {
+    id: 'lead-magnet',
+    name: 'Free Guide / Lead Magnet',
+    keyword: 'GUIDE',
+    replyMessage: 'Hey! Here is the free guide you requested from my reel 👇\n\nTap the link below to download your copy!',
+    sampleLink: 'https://example.com/free-guide',
+  },
+  {
+    id: 'discount-code',
+    name: 'Promo / Discount Code',
+    keyword: 'DISCOUNT',
+    replyMessage: 'Hey! Thanks for watching my video 🙌\n\nHere is your private 20% discount code: VIP20. Tap below to shop with code applied:',
+    sampleLink: 'https://example.com/shop',
+  },
+  {
+    id: 'webinar-live',
+    name: 'Webinar / Event Access',
+    keyword: 'WEBINAR',
+    replyMessage: 'Hey! You’re all set for the upcoming live masterclass 🚀\n\nClick below to reserve your private seat:',
+    sampleLink: 'https://example.com/masterclass',
+  },
+  {
+    id: 'product-link',
+    name: 'Product / Affiliate Link',
+    keyword: 'LINK',
+    replyMessage: 'Hey! Here is the exact link to the product shown in my post 👇',
+    sampleLink: 'https://example.com/item',
+  },
+];
+
+function isSafeWebUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
 
 export default function CampaignBuilder({ initialMedia = [], igAccountId }: CampaignBuilderProps) {
@@ -36,6 +85,7 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
 
   // Search & Filter state
   const [searchQuery, setSearchQuery] = useState('');
+  const [mediaTypeFilter, setMediaTypeFilter] = useState<'ALL' | 'VIDEO' | 'IMAGE'>('ALL');
 
   // Mode: 'grid' vs 'paste_url'
   const [pickerMode, setPickerMode] = useState<'grid' | 'paste_url'>('grid');
@@ -44,15 +94,17 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
   const [urlResolveError, setUrlResolveError] = useState<string | null>(null);
 
   // Form Fields
-  const [keyword, setKeyword] = useState('');
-  const [replyMessage, setReplyMessage] = useState('');
-  const [replyLink, setReplyLink] = useState('');
+  const [keyword, setKeyword] = useState('LINK');
+  const [replyMessage, setReplyMessage] = useState('Hey! Here is the direct link you asked for in the comments 👇');
+  const [replyLink, setReplyLink] = useState('https://yourwebsite.com/access');
 
   // Submission State
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  // Load media on mount if not provided
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [hasLoadedRemotely, setHasLoadedRemotely] = useState(false);
+
   useEffect(() => {
     if (initialMedia.length === 0) {
       loadInitialMedia();
@@ -66,9 +118,11 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
       const res = await getRecentMedia(24);
       if (res.error) {
         setMediaError(res.error);
-      } else if (res.media && res.media.length > 0) {
+      } else if (res.media) {
         setMediaList(res.media);
-        if (!selectedMedia) {
+        setNextCursor(res.nextCursor ?? null);
+        setHasLoadedRemotely(true);
+        if (!selectedMedia && res.media.length > 0) {
           setSelectedMedia(res.media[0]);
         }
       }
@@ -82,13 +136,28 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
   const handleLoadMore = async () => {
     setIsLoadingMore(true);
     try {
-      const nextLimit = Math.min(mediaList.length + 24, 100);
-      const res = await getRecentMedia(nextLimit);
-      if (res.media && res.media.length > 0) {
-        // Merge & deduplicate by ID
+      const mergeInto = (incoming: MediaItem[]) => {
         const existingIds = new Set(mediaList.map((m) => m.id));
-        const newItems = res.media.filter((m) => !existingIds.has(m.id));
-        setMediaList((prev) => [...prev, ...newItems]);
+        const newItems = incoming.filter((m) => !existingIds.has(m.id));
+        if (newItems.length > 0) {
+          setMediaList((prev) => [...prev, ...newItems]);
+        }
+      };
+
+      if (!nextCursor && !hasLoadedRemotely) {
+        const res = await getRecentMedia(24);
+        if (res.media) {
+          mergeInto(res.media);
+          setNextCursor(res.nextCursor ?? null);
+        }
+        setHasLoadedRemotely(true);
+      } else {
+        const res = await getRecentMediaPage(24, nextCursor || undefined);
+        if (res.media) {
+          mergeInto(res.media);
+        }
+        setNextCursor(res.nextCursor ?? null);
+        setHasLoadedRemotely(true);
       }
     } catch (err) {
       console.error('Failed to load more media:', err);
@@ -110,7 +179,6 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
         setUrlResolveError(res.error);
       } else if (res.media) {
         setSelectedMedia(res.media);
-        // Also ensure it's in the mediaList
         setMediaList((prev) => {
           if (prev.some((m) => m.id === res.media!.id)) return prev;
           return [res.media!, ...prev];
@@ -123,16 +191,28 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
     }
   };
 
-  // Filtered media by search query
+  const handleApplyTemplate = (tmpl: TemplatePreset) => {
+    setKeyword(tmpl.keyword);
+    setReplyMessage(tmpl.replyMessage);
+    setReplyLink(tmpl.sampleLink);
+  };
+
   const filteredMedia = useMemo(() => {
-    if (!searchQuery.trim()) return mediaList;
-    const q = searchQuery.toLowerCase();
-    return mediaList.filter(
-      (item) =>
+    return mediaList.filter((item) => {
+      const matchesType =
+        mediaTypeFilter === 'ALL' ||
+        (mediaTypeFilter === 'VIDEO' && item.media_type === 'VIDEO') ||
+        (mediaTypeFilter === 'IMAGE' && item.media_type !== 'VIDEO');
+
+      const q = searchQuery.trim().toLowerCase();
+      const matchesQuery =
+        !q ||
         (item.caption && item.caption.toLowerCase().includes(q)) ||
-        (item.permalink && item.permalink.toLowerCase().includes(q))
-    );
-  }, [mediaList, searchQuery]);
+        (item.permalink && item.permalink.toLowerCase().includes(q));
+
+      return matchesType && matchesQuery;
+    });
+  }, [mediaList, mediaTypeFilter, searchQuery]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -144,7 +224,7 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
     }
 
     if (!keyword.trim()) {
-      setFormError('Please enter a trigger keyword (e.g. LINK, GUIDE, CODE).');
+      setFormError('Please enter a trigger keyword (e.g. LINK, GUIDE, DISCOUNT).');
       return;
     }
 
@@ -154,10 +234,8 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
     }
 
     if (replyLink.trim()) {
-      try {
-        new URL(replyLink.trim());
-      } catch {
-        setFormError('Please enter a valid URL for the reply link (e.g., https://yourlink.com).');
+      if (!isSafeWebUrl(replyLink.trim())) {
+        setFormError('Only HTTP and HTTPS URLs are allowed for the reply link.');
         return;
       }
     }
@@ -189,59 +267,61 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
 
   return (
     <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-      {/* Left Column: 3-Step Campaign Form */}
+      {/* Left Column: Form & Config */}
       <div className="lg:col-span-7 space-y-6">
         {formError && (
-          <div className="p-4 rounded-xl bg-rose-950/80 border border-rose-500/30 text-rose-300 text-sm flex items-start gap-3 animate-in fade-in">
+          <div className="p-4 rounded-2xl bg-rose-950/80 border border-rose-500/30 text-rose-300 text-xs font-medium flex items-start gap-3 animate-in fade-in">
             <AlertTriangleIcon className="w-5 h-5 shrink-0 text-rose-400 mt-0.5" />
-            <div className="flex-1 font-medium">{formError}</div>
+            <div className="flex-1">{formError}</div>
           </div>
         )}
 
+        {/* Templates removed as per user request */}
+
         {/* Step 1: Select Post or Reel */}
-        <div className="p-6 rounded-2xl bg-slate-900/80 border border-slate-800 backdrop-blur-xl shadow-lg space-y-4">
+        <div className="p-6 sm:p-7 rounded-3xl glass-panel border border-slate-800 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <span className="w-7 h-7 rounded-lg bg-fuchsia-500/20 text-fuchsia-400 font-bold text-sm flex items-center justify-center border border-fuchsia-500/30">
+              <span className="w-7 h-7 rounded-xl bg-gradient-to-tr from-fuchsia-600 via-rose-500 to-amber-500 text-white font-bold text-xs flex items-center justify-center shadow-md">
                 1
               </span>
               <h2 className="text-base font-bold text-white">Select Post or Reel</h2>
             </div>
 
             {/* Mode Switcher Tabs */}
-            <div className="flex items-center p-1 rounded-xl bg-slate-950 border border-slate-800 text-xs font-semibold">
+            <div className="flex flex-wrap items-center p-1 rounded-xl bg-slate-950 border border-slate-800 text-xs font-bold overflow-x-auto">
               <button
                 type="button"
                 onClick={() => setPickerMode('grid')}
                 className={`px-3 py-1.5 rounded-lg transition-all ${
                   pickerMode === 'grid'
                     ? 'bg-slate-800 text-white shadow-sm'
-                    : 'text-slate-400 hover:text-slate-200'
+                    : 'text-slate-400 hover:text-white'
                 }`}
               >
-                Visual Feed Grid
+                Feed Grid
               </button>
               <button
                 type="button"
                 onClick={() => setPickerMode('paste_url')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all ${
+                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg transition-all ${
                   pickerMode === 'paste_url'
                     ? 'bg-slate-800 text-white shadow-sm'
-                    : 'text-slate-400 hover:text-slate-200'
+                    : 'text-slate-400 hover:text-white'
                 }`}
               >
-                <LinkIcon className="w-3.5 h-3.5" />
-                Paste Post Link
+                <LinkIcon className="w-3 h-3" />
+                <span>Paste Link</span>
               </button>
             </div>
           </div>
 
           {pickerMode === 'paste_url' ? (
-            /* Mode 2: Paste Post URL Resolver */
-            <div className="p-4 rounded-xl bg-slate-950/80 border border-slate-800 space-y-4">
+            /* Mode: Paste Post Link */
+            <div className="p-4 rounded-2xl bg-slate-950/80 border border-slate-850 space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  Paste Instagram Post or Reel Link:
+                <label className="block text-xs font-bold text-slate-300 mb-1.5">
+                  Paste Instagram Post or Reel URL:
                 </label>
                 <div className="flex gap-2">
                   <input
@@ -249,36 +329,32 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
                     value={pastedUrl}
                     onChange={(e) => setPastedUrl(e.target.value)}
                     placeholder="https://www.instagram.com/reel/C8qL..."
-                    className="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white placeholder-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-fuchsia-500"
+                    className="flex-1 px-3.5 py-2.5 rounded-xl glass-input text-white text-xs focus:outline-none"
                   />
                   <button
                     type="button"
                     onClick={handleResolveUrl}
                     disabled={isResolvingUrl || !pastedUrl.trim()}
-                    className="px-4 py-2.5 rounded-xl font-bold text-xs text-white bg-gradient-to-r from-fuchsia-600 to-rose-500 hover:from-fuchsia-500 hover:to-rose-400 shadow-md shadow-rose-500/20 disabled:opacity-50 disabled:cursor-not-allowed transition-all shrink-0"
+                    className="px-4 py-2.5 rounded-xl font-bold text-xs text-white bg-gradient-to-r from-fuchsia-600 to-rose-500 hover:from-fuchsia-500 shadow-md disabled:opacity-50 transition-all shrink-0"
                   >
-                    {isResolvingUrl ? (
-                      <RefreshCwIcon className="w-4 h-4 animate-spin" />
-                    ) : (
-                      'Find Post'
-                    )}
+                    {isResolvingUrl ? <RefreshCwIcon className="w-4 h-4 animate-spin" /> : 'Find Post'}
                   </button>
                 </div>
-                <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">
-                  Open Instagram, tap <strong>Share → Copy link</strong> on any of your posts or reels, and paste it here.
+                <p className="text-[11px] text-slate-400 mt-1.5">
+                  Copy link from your Instagram app on any of your posts or reels.
                 </p>
               </div>
 
               {urlResolveError && (
-                <div className="p-3 rounded-xl bg-rose-950/50 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
+                <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
                   <AlertTriangleIcon className="w-4 h-4 shrink-0 text-rose-400" />
                   <span>{urlResolveError}</span>
                 </div>
               )}
 
               {selectedMedia && (
-                <div className="p-3.5 rounded-xl bg-slate-900 border border-emerald-500/40 flex items-center gap-3">
-                  <div className="w-14 h-14 rounded-lg overflow-hidden bg-slate-800 shrink-0 border border-slate-700">
+                <div className="p-3.5 rounded-2xl bg-slate-900 border border-emerald-500/40 flex items-center gap-3">
+                  <div className="w-14 h-14 rounded-xl overflow-hidden bg-slate-800 shrink-0 border border-slate-700">
                     {selectedMedia.thumbnail_url || selectedMedia.media_url ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
@@ -305,7 +381,7 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
                         href={selectedMedia.permalink}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-[11px] text-indigo-400 hover:underline inline-flex items-center gap-1 mt-0.5"
+                        className="text-[11px] text-rose-400 hover:underline inline-flex items-center gap-1 mt-0.5"
                       >
                         View on Instagram <ExternalLinkIcon className="w-3 h-3" />
                       </a>
@@ -315,18 +391,55 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
               )}
             </div>
           ) : (
-            /* Mode 1: Visual Feed Grid with Search & Load More */
+            /* Mode: Visual Feed Grid */
             <div className="space-y-3">
-              {/* Search bar & Refresh */}
-              <div className="flex items-center gap-2">
-                <div className="relative flex-1">
-                  <SearchIcon className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+              <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+                {/* Media Type Tabs */}
+                <div className="flex flex-wrap items-center p-1 rounded-xl bg-slate-950 border border-slate-850 text-xs font-bold overflow-x-auto">
+                  <button
+                    type="button"
+                    onClick={() => setMediaTypeFilter('ALL')}
+                    className={`px-2.5 py-1 rounded-lg transition-all ${
+                      mediaTypeFilter === 'ALL'
+                        ? 'bg-slate-800 text-white'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    All
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMediaTypeFilter('VIDEO')}
+                    className={`px-2.5 py-1 rounded-lg transition-all ${
+                      mediaTypeFilter === 'VIDEO'
+                        ? 'bg-slate-800 text-rose-300'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Reels
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMediaTypeFilter('IMAGE')}
+                    className={`px-2.5 py-1 rounded-lg transition-all ${
+                      mediaTypeFilter === 'IMAGE'
+                        ? 'bg-slate-800 text-slate-200'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Posts
+                  </button>
+                </div>
+
+                {/* Search */}
+                <div className="relative flex-1 min-w-[140px]">
+                  <SearchIcon className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search posts by caption..."
-                    className="w-full pl-9 pr-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white placeholder-slate-500 text-xs focus:outline-none focus:ring-2 focus:ring-fuchsia-500"
+                    placeholder="Search caption..."
+                    className="w-full pl-8 pr-3 py-1.5 rounded-xl glass-input text-white text-xs focus:outline-none"
                   />
                 </div>
 
@@ -334,10 +447,10 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
                   type="button"
                   onClick={loadInitialMedia}
                   disabled={isLoadingMedia}
-                  className="p-2 rounded-xl bg-slate-800 hover:bg-slate-750 text-slate-300 hover:text-white transition-colors shrink-0"
+                  className="p-2 rounded-xl bg-slate-900 hover:bg-slate-850 text-slate-300 hover:text-white transition-colors shrink-0 border border-slate-800"
                   title="Refresh Posts"
                 >
-                  <RefreshCwIcon className={`w-4 h-4 ${isLoadingMedia ? 'animate-spin' : ''}`} />
+                  <RefreshCwIcon className={`w-3.5 h-3.5 ${isLoadingMedia ? 'animate-spin' : ''}`} />
                 </button>
               </div>
 
@@ -346,39 +459,39 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
                   {[...Array(8)].map((_, i) => (
                     <div
                       key={i}
-                      className="aspect-square rounded-xl bg-slate-800/60 animate-pulse border border-slate-750"
+                      className="aspect-square rounded-2xl bg-slate-900/60 animate-pulse border border-slate-850"
                     />
                   ))}
                 </div>
               ) : mediaError ? (
-                <div className="p-4 rounded-xl bg-rose-950/40 border border-rose-500/20 text-rose-300 text-xs">
+                <div className="p-4 rounded-2xl bg-rose-950/40 border border-rose-500/20 text-rose-300 text-xs">
                   <p>{mediaError}</p>
                   <button
                     type="button"
                     onClick={() => setPickerMode('paste_url')}
-                    className="mt-2 text-indigo-400 underline font-semibold"
+                    className="mt-2 text-rose-400 underline font-bold"
                   >
-                    Paste Post URL instead
+                    Paste Post Link instead
                   </button>
                 </div>
               ) : filteredMedia.length === 0 ? (
-                <div className="p-6 text-center rounded-xl bg-slate-950/50 border border-slate-800 text-xs text-slate-400">
+                <div className="p-6 text-center rounded-2xl bg-slate-950/50 border border-slate-850 text-xs text-slate-400 space-y-2">
                   <p>
                     {searchQuery
                       ? `No posts found matching "${searchQuery}".`
-                      : 'No recent Instagram posts or reels found for your account.'}
+                      : 'No recent Instagram posts found.'}
                   </p>
                   <button
                     type="button"
                     onClick={() => setPickerMode('paste_url')}
-                    className="mt-2 text-indigo-400 underline font-semibold"
+                    className="text-rose-400 underline font-bold"
                   >
                     Paste a Post Link directly
                   </button>
                 </div>
               ) : (
                 <div className="space-y-3">
-                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-3 max-h-72 overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-slate-700">
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-3 max-h-72 overflow-y-auto pr-1">
                     {filteredMedia.map((item) => {
                       const isSelected = selectedMedia?.id === item.id;
                       const thumb = item.thumbnail_url || item.media_url;
@@ -387,10 +500,10 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
                         <div
                           key={item.id}
                           onClick={() => setSelectedMedia(item)}
-                          className={`group relative aspect-square rounded-xl overflow-hidden cursor-pointer border-2 transition-all ${
+                          className={`group relative aspect-square rounded-2xl overflow-hidden cursor-pointer border-2 transition-all ${
                             isSelected
                               ? 'border-rose-500 ring-2 ring-rose-500/30 scale-[0.98]'
-                              : 'border-slate-800 hover:border-slate-600'
+                              : 'border-slate-800 hover:border-slate-700'
                           }`}
                         >
                           {thumb ? (
@@ -401,21 +514,19 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
                               className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                             />
                           ) : (
-                            <div className="w-full h-full bg-slate-800 flex items-center justify-center text-slate-500">
+                            <div className="w-full h-full bg-slate-900 flex items-center justify-center text-slate-500">
                               <InstagramIcon className="w-6 h-6" />
                             </div>
                           )}
 
-                          {/* Media Type Badge */}
-                          <div className="absolute top-1.5 right-1.5 p-1 rounded-md bg-black/60 backdrop-blur-sm text-white text-[10px]">
+                          <div className="absolute top-1.5 right-1.5 p-1 rounded-md bg-black/70 backdrop-blur-sm text-white text-[10px]">
                             {item.media_type === 'VIDEO' ? (
-                              <VideoIcon className="w-3 h-3" />
+                              <VideoIcon className="w-3 h-3 text-rose-400" />
                             ) : (
-                              <ImageIcon className="w-3 h-3" />
+                              <ImageIcon className="w-3 h-3 text-slate-300" />
                             )}
                           </div>
 
-                          {/* Selected Checkmark Overlay */}
                           {isSelected && (
                             <div className="absolute inset-0 bg-rose-950/40 backdrop-blur-[1px] flex items-center justify-center">
                               <div className="w-7 h-7 rounded-full bg-rose-500 text-white flex items-center justify-center shadow-lg">
@@ -428,14 +539,13 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
                     })}
                   </div>
 
-                  {/* Load More Button */}
-                  {mediaList.length < 100 && (
+                  {(nextCursor || !hasLoadedRemotely) && (
                     <div className="text-center pt-1">
                       <button
                         type="button"
                         onClick={handleLoadMore}
                         disabled={isLoadingMore}
-                        className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-750 text-slate-300 hover:text-white text-xs font-semibold transition-colors disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-850 text-slate-300 hover:text-white text-xs font-bold transition-colors disabled:opacity-50 border border-slate-800"
                       >
                         {isLoadingMore ? (
                           <>
@@ -449,9 +559,8 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
                     </div>
                   )}
 
-                  {/* Selected Preview Banner */}
                   {selectedMedia && (
-                    <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800/80 flex items-center justify-between text-xs text-slate-300">
+                    <div className="p-3 rounded-2xl bg-slate-950/80 border border-slate-850 flex items-center justify-between text-xs text-slate-300">
                       <span className="truncate max-w-[280px]">
                         Selected: <strong className="text-white">{selectedMedia.caption || `Post ID ${selectedMedia.id}`}</strong>
                       </span>
@@ -460,7 +569,7 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
                           href={selectedMedia.permalink}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="text-indigo-400 hover:underline inline-flex items-center gap-1 shrink-0"
+                          className="text-rose-400 hover:underline inline-flex items-center gap-1 shrink-0"
                         >
                           View Post <ExternalLinkIcon className="w-3 h-3" />
                         </a>
@@ -474,17 +583,17 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
         </div>
 
         {/* Step 2: Trigger Keyword */}
-        <div className="p-6 rounded-2xl bg-slate-900/80 border border-slate-800 backdrop-blur-xl shadow-lg space-y-4">
+        <div className="p-6 sm:p-7 rounded-3xl glass-panel border border-slate-800 space-y-4">
           <div className="flex items-center gap-2.5">
-            <span className="w-7 h-7 rounded-lg bg-rose-500/20 text-rose-400 font-bold text-sm flex items-center justify-center border border-rose-500/30">
+            <span className="w-7 h-7 rounded-xl bg-gradient-to-tr from-fuchsia-600 via-rose-500 to-amber-500 text-white font-bold text-xs flex items-center justify-center shadow-md">
               2
             </span>
             <h2 className="text-base font-bold text-white">Trigger Keyword</h2>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              When someone comments this word: <span className="text-rose-400">*</span>
+            <label className="block text-xs font-bold text-slate-300 mb-1.5">
+              When a follower comments this word: <span className="text-rose-400">*</span>
             </label>
             <div className="relative">
               <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 font-mono font-bold">
@@ -496,20 +605,20 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
                 maxLength={64}
                 value={keyword}
                 onChange={(e) => setKeyword(e.target.value.toUpperCase().replace(/\s+/g, ''))}
-                placeholder="e.g. LINK, GUIDE, PRICE, SEND"
-                className="w-full pl-8 pr-4 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white placeholder-slate-500 text-sm font-mono font-bold tracking-wider uppercase focus:outline-none focus:ring-2 focus:ring-rose-500"
+                placeholder="e.g. LINK, GUIDE, PROMO, WORKOUT"
+                className="w-full pl-8 pr-4 py-2.5 rounded-xl glass-input text-white text-xs font-mono font-bold uppercase tracking-wider focus:outline-none"
               />
             </div>
-            <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">
-              AutoDM matches this keyword inside any follower comment (case-insensitive substring, e.g. "Send the link please" matches <strong className="text-slate-200">LINK</strong>).
+            <p className="text-[11px] text-slate-400 mt-1.5">
+              AutoDM detects this keyword inside any follower comment (e.g. &quot;Send me the link please&quot; triggers <strong className="text-white">LINK</strong>).
             </p>
           </div>
         </div>
 
         {/* Step 3: Reply Message & Link */}
-        <div className="p-6 rounded-2xl bg-slate-900/80 border border-slate-800 backdrop-blur-xl shadow-lg space-y-4">
+        <div className="p-6 sm:p-7 rounded-3xl glass-panel border border-slate-800 space-y-4">
           <div className="flex items-center gap-2.5">
-            <span className="w-7 h-7 rounded-lg bg-amber-500/20 text-amber-400 font-bold text-sm flex items-center justify-center border border-amber-500/30">
+            <span className="w-7 h-7 rounded-xl bg-gradient-to-tr from-fuchsia-600 via-rose-500 to-amber-500 text-white font-bold text-xs flex items-center justify-center shadow-md">
               3
             </span>
             <h2 className="text-base font-bold text-white">Automated DM Reply</h2>
@@ -518,10 +627,10 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
           <div className="space-y-4">
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-xs font-semibold text-slate-300">
+                <label className="block text-xs font-bold text-slate-300">
                   Private Reply Message: <span className="text-rose-400">*</span>
                 </label>
-                <span className="text-[11px] text-slate-500 font-mono">
+                <span className="text-[10px] text-slate-400 font-mono">
                   {replyMessage.length} / 1000
                 </span>
               </div>
@@ -531,13 +640,13 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
                 maxLength={1000}
                 value={replyMessage}
                 onChange={(e) => setReplyMessage(e.target.value)}
-                placeholder="Hey! Thanks for your comment on my post. Here is the link you requested 👇"
-                className="w-full p-3 rounded-xl bg-slate-950 border border-slate-700 text-white placeholder-slate-500 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-rose-500 resize-y"
+                placeholder="Hey! Thanks for your comment. Here is the link you requested 👇"
+                className="w-full p-3 rounded-xl glass-input text-white text-xs leading-relaxed focus:outline-none resize-y"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+              <label className="block text-xs font-bold text-slate-300 mb-1.5">
                 Destination Link (Optional)
               </label>
               <input
@@ -545,27 +654,27 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
                 value={replyLink}
                 onChange={(e) => setReplyLink(e.target.value)}
                 placeholder="https://yourwebsite.com/offer"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white placeholder-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500"
+                className="w-full px-3.5 py-2.5 rounded-xl glass-input text-white text-xs focus:outline-none"
               />
               <p className="text-[11px] text-slate-400 mt-1">
-                If provided, this link will be appended directly below your reply message in the Instagram DM.
+                Appended directly below your message in the Instagram DM.
               </p>
             </div>
           </div>
         </div>
 
-        {/* Submit Actions */}
-        <div className="flex items-center justify-end gap-4 pt-2">
+        {/* Action Controls */}
+        <div className="flex flex-col-reverse sm:flex-row items-center justify-end gap-3 pt-4 sm:pt-2">
           <Link
             href="/dashboard"
-            className="px-5 py-2.5 rounded-xl text-sm font-semibold text-slate-300 hover:text-white bg-slate-900 hover:bg-slate-800 border border-slate-800 transition-colors"
+            className="w-full sm:w-auto text-center px-5 py-3 sm:py-2.5 rounded-xl text-xs font-bold text-slate-300 hover:text-white bg-slate-900 border border-slate-800 transition-colors"
           >
             Cancel
           </Link>
           <button
             type="submit"
             disabled={isSubmitting}
-            className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl font-bold text-sm text-white bg-gradient-to-r from-fuchsia-600 via-rose-500 to-amber-500 hover:from-fuchsia-500 hover:via-rose-400 hover:to-amber-400 shadow-xl shadow-rose-500/25 hover:scale-[1.02] transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 sm:py-3 rounded-xl font-bold text-xs sm:text-sm text-white bg-gradient-to-r from-fuchsia-600 via-rose-500 to-amber-500 hover:from-fuchsia-500 shadow-xl shadow-rose-500/25 hover:scale-105 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {isSubmitting ? (
               <>
@@ -575,94 +684,33 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
             ) : (
               <>
                 <SendIcon className="w-4 h-4" />
-                <span>Launch Campaign</span>
+                <span>Launch Automation</span>
               </>
             )}
           </button>
         </div>
       </div>
 
-      {/* Right Column: Live Instagram DM Mockup Preview */}
-      <div className="lg:col-span-5 sticky top-24">
-        <div className="p-6 rounded-3xl bg-slate-900/90 border border-slate-800 shadow-2xl backdrop-blur-xl">
-          <div className="flex items-center justify-between mb-4">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-              <SparklesIcon className="w-3.5 h-3.5 text-rose-400" />
+      {/* Right Column: Hyper-Realistic Live Instagram DM Preview */}
+      <div className="lg:col-span-5 sticky top-24 space-y-3">
+        <div className="p-6 rounded-3xl glass-panel-glow border border-slate-800 shadow-2xl text-left space-y-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold uppercase tracking-wider text-rose-300 flex items-center gap-1.5">
+              <SparklesIcon className="w-3.5 h-3.5" />
               Live Instagram DM Preview
             </span>
-            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700">
-              Direct Message
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
+              Real-Time
             </span>
           </div>
 
-          {/* Smartphone Mockup Frame */}
-          <div className="mx-auto max-w-[320px] rounded-[2.5rem] p-3 bg-slate-950 border-4 border-slate-800 shadow-2xl">
-            {/* Phone Notch */}
-            <div className="w-24 h-4 bg-slate-800 rounded-full mx-auto mb-3" />
-
-            {/* Mock IG Chat Header */}
-            <div className="pb-3 border-b border-slate-850 flex items-center gap-2.5 px-2">
-              <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-fuchsia-600 via-rose-500 to-amber-500 p-[2px]">
-                <div className="w-full h-full rounded-full bg-slate-900 flex items-center justify-center text-white text-xs font-bold">
-                  IG
-                </div>
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="text-xs font-bold text-white truncate">Your Creator Profile</div>
-                <div className="text-[10px] text-slate-400">Active now</div>
-              </div>
-            </div>
-
-            {/* Mock IG Messages Area */}
-            <div className="py-4 px-1 space-y-3 min-h-[300px] flex flex-col justify-end text-xs">
-              {/* Trigger comment notice */}
-              <div className="text-center">
-                <span className="inline-block px-2.5 py-1 rounded-full bg-slate-900/80 border border-slate-800 text-[10px] text-slate-400">
-                  Commented <strong className="text-rose-300">#{keyword || 'KEYWORD'}</strong> on your post
-                </span>
-              </div>
-
-              {/* Follower comment bubble */}
-              <div className="flex items-end justify-start gap-1.5">
-                <div className="w-5 h-5 rounded-full bg-slate-700 flex items-center justify-center text-[9px] text-slate-300 font-bold shrink-0">
-                  U
-                </div>
-                <div className="bg-slate-800 text-slate-200 p-2.5 rounded-2xl rounded-bl-sm max-w-[80%] leading-snug">
-                  Can you send me the {keyword || 'link'}?
-                </div>
-              </div>
-
-              {/* AutoDM Response Bubble */}
-              <div className="flex items-end justify-end gap-1.5">
-                <div className="bg-gradient-to-tr from-fuchsia-600 via-purple-600 to-indigo-600 text-white p-3 rounded-2xl rounded-br-sm max-w-[85%] shadow-md leading-relaxed space-y-2">
-                  <p className="whitespace-pre-wrap break-words">
-                    {replyMessage || 'Your automated reply message will appear right here when a follower comments your keyword.'}
-                  </p>
-
-                  {replyLink && (
-                    <div className="p-2 rounded-xl bg-black/30 border border-white/10 text-[11px] truncate flex items-center gap-1 text-indigo-200">
-                      <ExternalLinkIcon className="w-3 h-3 shrink-0" />
-                      <span className="truncate">{replyLink}</span>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className="text-right pr-1">
-                <span className="text-[9px] text-slate-500">Sent automatically via AutoDM</span>
-              </div>
-            </div>
-
-            {/* Mock Bottom Input Bar */}
-            <div className="pt-2 border-t border-slate-850 px-2 flex items-center gap-2">
-              <div className="flex-1 py-1.5 px-3 rounded-full bg-slate-900 text-[11px] text-slate-500">
-                Message...
-              </div>
-              <div className="w-6 h-6 rounded-full bg-fuchsia-500/20 text-fuchsia-400 flex items-center justify-center text-xs">
-                ❤️
-              </div>
-            </div>
-          </div>
+          {/* Authentic Instagram Mobile DM Simulator */}
+          <InstagramDmMockup
+            triggerKeyword={keyword}
+            replyMessage={replyMessage}
+            replyLink={replyLink}
+            postThumbnail={selectedMedia?.thumbnail_url || selectedMedia?.media_url}
+          />
         </div>
       </div>
     </form>
