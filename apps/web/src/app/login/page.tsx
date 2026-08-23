@@ -87,8 +87,13 @@ function LoginForm() {
           setStatus('error');
           setErrorMessage(res.error);
         } else if (res?.success) {
+          // The backend responds identically whether or not the email already
+          // existed (anti-enumeration), and Supabase may require email
+          // confirmation before the first login — word the message to cover both.
           setStatus('success');
-          setSuccessMessage(`Account created! You can now log in with your credentials.`);
+          setSuccessMessage(
+            'Account ready. If email confirmation is required, check your inbox — then log in with your credentials.'
+          );
           setMode('password_login');
         } else {
           setStatus('error');

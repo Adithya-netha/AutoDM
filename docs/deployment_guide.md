@@ -289,7 +289,11 @@ In the [Meta for Developers Console](https://developers.facebook.com/apps/):
 - **App Domains:** `yourdomain.com`
 - **Privacy Policy URL:** `https://yourdomain.com/privacy`
 - **Terms of Service URL:** `https://yourdomain.com` (or specific terms URL)
-- **User Data Deletion:** `https://yourdomain.com/privacy`
+- **User Data Deletion:**
+  - **Data Deletion Request Callback URL:** `https://yourdomain.com/api/webhooks/data-deletion`
+    (implements Meta's signed_request contract; records requests and returns a
+    confirmation code + status link automatically)
+  - **Data Deletion Instructions URL:** `https://yourdomain.com/privacy`
 
 ### 2. Instagram Basic Display / Instagram API Setup:
 - Under **Instagram API with Instagram Login**:
@@ -432,3 +436,20 @@ docker compose up --build -d
 docker compose down
 docker compose up -d
 ```
+
+---
+
+## Appendix: GHCR Pull Credentials on the VPS (GHCR_PAT)
+
+The deploy workflow logs the VPS into GHCR using `secrets.GHCR_PAT || secrets.GITHUB_TOKEN`.
+`GITHUB_TOKEN` is ephemeral (expires when the workflow run ends), so without a PAT any
+**manual** `docker compose pull` on the VPS fails authentication after the job finishes.
+
+### One-time setup:
+1. GitHub → Settings → Developer settings → **Personal access tokens (classic)** → Generate new token.
+2. Scope: **`read:packages`** only. Long expiry (or no expiry) recommended.
+3. Repo → Settings → Secrets and variables → Actions → New repository secret:
+   - Name: `GHCR_PAT`
+   - Value: the token.
+
+Until `GHCR_PAT` is set, deploys keep working via the `GITHUB_TOKEN` fallback.

@@ -1,4 +1,7 @@
 import type Redis from "ioredis";
+import { createLogger } from "@AutoDM/shared";
+
+const log = createLogger("Queue.Throttle");
 
 export interface ThrottleConfig {
   redisClient: Redis;
@@ -60,7 +63,7 @@ export function createThrottles(config: ThrottleConfig) {
         const retryDelayMs = Math.max(1000, oldestScore + 3600 * 1000 - now);
         return { success: false, retryDelayMs };
       } catch (err) {
-        console.error("[Throttle] Redis Lua execution error:", err);
+        log.error("Redis Lua throttle execution failed — failing closed", { err });
         // Fail closed for safety
         return { success: false, retryDelayMs: 60000 };
       }

@@ -1,20 +1,44 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@AutoDM/db";
+import { createLogger, type SendQueueMessage } from "@AutoDM/shared";
 import { createThrottles } from "./throttle";
 import { processMessage } from "./process-message";
-import { Worker, type Job } from "bullmq";
+import { refreshExpiringTokens } from "./token-refresh";
+import { Worker, Queue, type Job } from "bullmq";
 import dotenv from "dotenv";
 import IORedis from "ioredis";
 
 dotenv.config();
+
+const log = createLogger("Queue");
 
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const REDIS_URL = process.env.REDIS_URL || "redis://localhost:6379";
 const QUEUE_CONCURRENCY = parseInt(process.env.QUEUE_CONCURRENCY || "50", 10);
 
+/**
+ * Expected total BullMQ attempts per job before it is written to dead_letters.
+ * The authoritative value travels with each job (set by the producer);
+ * this fallback covers legacy jobs enqueued before retries existed.
+ * NOTE: jobs delayed via DelayedError (Meta rate limits / throttles) do NOT
+ * consume attempts — only genuine thrown errors do.
+ */
+const DEFAULT_QUEUE_MAX_ATTEMPTS = (() => {
+  const parsed = parseInt(process.env.QUEUE_MAX_ATTEMPTS || "", 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 6;
+})();
+
+/** Port for the container health endpoint (0 disables it). */
+const HEALTH_PORT = (() => {
+  const parsed = parseInt(process.env.HEALTH_PORT || "", 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 3002;
+})();
+
 if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
-  console.error("CRITICAL: Missing required environment variables (SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY).");
+  log.error("CRITICAL: Missing required environment variables (SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY)");
   process.exit(1);
 }
 
@@ -26,11 +50,11 @@ const supabase = createClient<Database>(
 
 // 1. Dedicated BullMQ connection (dequeue + lock heartbeat only)
 const bullmqConnection = new IORedis(REDIS_URL, { maxRetriesPerRequest: null });
-bullmqConnection.on("error", (err) => console.error("[Queue Consumer] BullMQ Redis Error:", err.message));
+bullmqConnection.on("error", (err) => log.error("BullMQ Redis error", { err }));
 
 // 2. Dedicated Stats & Application Redis connection (throttles, dirty sets, cache-aside)
 const statsConnection = new IORedis(REDIS_URL, { maxRetriesPerRequest: null });
-statsConnection.on("error", (err) => console.error("[Queue Consumer] Stats Redis Error:", err.message));
+statsConnection.on("error", (err) => log.error("Stats Redis error", { err }));
 
 const throttles = createThrottles({
   redisClient: statsConnection,
@@ -42,10 +66,10 @@ const throttles = createThrottles({
     : 600, // Soft cap at 600/hr (Meta hard cap is 750/hr)
 });
 
-const worker = new Worker(
+const worker = new Worker<SendQueueMessage>(
   "SEND_QUEUE",
-  async (job: Job) => {
-    await processMessage(job, process.env as any, supabase, throttles, statsConnection);
+  async (job: Job<SendQueueMessage>) => {
+    await processMessage(job, process.env, supabase, throttles, statsConnection);
   },
   {
     connection: bullmqConnection,
@@ -54,21 +78,76 @@ const worker = new Worker(
   }
 );
 
+// Workers and Queues are EventEmitters — an unhandled 'error' event crashes
+// the process without context. Log loudly instead and let the orchestrator
+// decide via explicit exit paths.
+worker.on("error", (err) => log.error("Worker error", { err }));
+
 worker.on("completed", (job) => {
-  if (process.env.DEBUG_LOGS === "true") {
-    console.log(`Job ${job.id} completed successfully`);
-  }
+  log.debug("Job completed", { jobId: job.id });
 });
 
 worker.on("stalled", (jobId, prev) => {
-  console.warn(`[Queue] Job ${jobId} stalled in state ${prev}. Lock may have expired due to high latency.`);
+  log.warn("Job stalled — lock may have expired under high latency", { jobId, previousState: prev });
 });
 
-worker.on("failed", async (job, err) => {
-  console.error(`Job ${job?.id} failed with error:`, err);
+// =========================================================================
+// DAILY IG TOKEN AUTO-REFRESH (BullMQ repeatable job — Redis-coordinated,
+// so exactly one instance fires per schedule even with multiple replicas)
+// =========================================================================
+const maintenanceQueue = new Queue("MAINTENANCE_QUEUE", { connection: bullmqConnection });
 
-  if (job && job.attemptsMade >= 5) {
-    console.log(`[DLQ] Job ${job.id} exhausted retries. Writing to dead_letters.`);
+const maintenanceWorker = new Worker(
+  "MAINTENANCE_QUEUE",
+  async () => {
+    const outcome = await refreshExpiringTokens(supabase, statsConnection, process.env);
+    if (outcome.refreshed || outcome.markedReconnect || outcome.failed) {
+      log.info("Token refresh run complete", {
+        checked: outcome.checked,
+        refreshed: outcome.refreshed,
+        markedReconnect: outcome.markedReconnect,
+        transientFailures: outcome.failed,
+      });
+    }
+  },
+  { connection: bullmqConnection, concurrency: 1 }
+);
+
+// Unhandled 'error' events crash Node EventEmitters — handle explicitly.
+maintenanceWorker.on("error", (err) => log.error("Maintenance worker error", { err }));
+maintenanceQueue.on("error", (err) => log.error("Maintenance queue error", { err }));
+
+maintenanceWorker.on("failed", (job, err) => {
+  log.error("Maintenance job failed", { jobId: job?.id ?? "?", err });
+});
+
+// Upsert is idempotent — safe to run on every boot and across replicas.
+// Off-minute schedule avoids the top-of-hour API traffic spike.
+const TOKEN_REFRESH_CRON = process.env.TOKEN_REFRESH_CRON || "17 4 * * *";
+maintenanceQueue
+  .upsertJobScheduler("refresh-ig-tokens", { pattern: TOKEN_REFRESH_CRON }, { name: "refresh-ig-tokens" })
+  .then(() => {
+    log.info("Daily token refresh scheduled", { cron: TOKEN_REFRESH_CRON });
+  })
+  .catch((err: unknown) => {
+    log.error("Failed to schedule repeatable token-refresh job", { err });
+  });
+
+worker.on("failed", async (job, err) => {
+  // BullMQ increments attemptsMade before this event fires; the final
+  // failure of an N-attempt job reports attemptsMade === N - 1.
+  const maxAttempts = job?.opts?.attempts ?? DEFAULT_QUEUE_MAX_ATTEMPTS;
+  const isFinalAttempt = (job?.attemptsMade ?? 0) >= maxAttempts - 1;
+
+  log.error("Send job failed", {
+    jobId: job?.id,
+    err,
+    attempt: `${(job?.attemptsMade ?? 0) + 1}/${maxAttempts}`,
+    willRetry: !isFinalAttempt,
+  });
+
+  if (job && isFinalAttempt) {
+    log.warn("Job exhausted all retries — writing to dead_letters", { jobId: job.id });
     try {
       await supabase.from("dead_letters").insert({
         queue_name: "SEND_QUEUE",
@@ -76,12 +155,12 @@ worker.on("failed", async (job, err) => {
         error: err.message || "Exhausted retries",
       });
     } catch (dbErr) {
-      console.error("[DLQ] Failed to write dead letter:", dbErr);
+      log.error("Failed to write dead letter", { err: dbErr, jobId: job.id });
     }
   }
 });
 
-console.log(`Queue Consumer Worker started successfully with concurrency=${QUEUE_CONCURRENCY}.`);
+log.info(`Queue consumer worker started with concurrency=${QUEUE_CONCURRENCY}, maxAttempts=${DEFAULT_QUEUE_MAX_ATTEMPTS}`);
 
 // =========================================================================
 // BACKGROUND LOSSLESS STATS SYNC (Dirty-set SPOP -> GET -> RPC -> DECRBY)
@@ -107,7 +186,7 @@ const syncStatsToSupabase = async () => {
         });
 
         if (error) {
-          console.error("[Sync] Failed to update campaign stats in Supabase:", error);
+          log.error("Failed to update campaign stats in Supabase", { err: error, count: campaignUpdates.length });
           // Restore dirty ids on failure
           await statsConnection.sadd("dirty:campaigns", ...dirtyCampaignIds);
         } else {
@@ -118,11 +197,9 @@ const syncStatsToSupabase = async () => {
             for (const update of campaignUpdates) {
               await statsConnection.decrby(`stats:campaign_dms:${update.id}`, update.increment);
             }
-            if (process.env.DEBUG_LOGS === "true") {
-              console.log(`[Sync] Synced ${campaignUpdates.length} campaign stats.`);
-            }
+            log.debug("Campaign stats synced", { count: campaignUpdates.length });
           } catch (decrErr) {
-            console.error("[Sync] DECRBY failed after RPC — re-marking dirty:", decrErr);
+            log.error("DECRBY failed after RPC — re-marking dirty", { err: decrErr });
             await statsConnection.sadd("dirty:campaigns", ...campaignUpdates.map((u) => u.id)).catch(() => {});
           }
         }
@@ -149,7 +226,7 @@ const syncStatsToSupabase = async () => {
         });
 
         if (error) {
-          console.error("[Sync] Failed to update subscription stats in Supabase:", error);
+          log.error("Failed to update subscription stats in Supabase", { err: error, count: subUpdates.length });
           // Restore dirty keys on failure
           await statsConnection.sadd("dirty:users", ...dirtyUserMonthKeys);
         } else {
@@ -158,37 +235,65 @@ const syncStatsToSupabase = async () => {
             for (const item of subUpdates) {
               await statsConnection.decrby(`stats:user_month_dms:${item.raw_key}`, item.increment);
             }
-            if (process.env.DEBUG_LOGS === "true") {
-              console.log(`[Sync] Synced ${subUpdates.length} user month stats.`);
-            }
+            log.debug("User monthly stats synced", { count: subUpdates.length });
           } catch (decrErr) {
-            console.error("[Sync] DECRBY failed after RPC — re-marking dirty:", decrErr);
+            log.error("DECRBY failed after RPC — re-marking dirty", { err: decrErr });
             await statsConnection.sadd("dirty:users", ...subUpdates.map((s) => s.raw_key)).catch(() => {});
           }
         }
       }
     }
   } catch (err) {
-    console.error("[Sync] Error running Redis -> Supabase sync job:", err);
+    log.error("Redis -> Supabase stats sync job failed", { err });
   }
 };
 
 // Sync every 5 minutes
 const syncInterval = setInterval(syncStatsToSupabase, 5 * 60 * 1000);
 
+// =========================================================================
+// HEALTH ENDPOINT (container orchestrator healthchecks)
+// =========================================================================
+const healthServer =
+  HEALTH_PORT > 0
+    ? createServer((_req, res) => {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            status: worker.isRunning() ? "ok" : "degraded",
+            workerRunning: worker.isRunning(),
+            uptimeSec: Math.round(process.uptime()),
+          })
+        );
+      })
+    : null;
+
+if (healthServer) {
+  healthServer.on("error", (err) =>
+    log.error("Health server error (worker keeps running)", { err })
+  );
+  healthServer.listen(HEALTH_PORT, () => {
+    const addr = healthServer.address() as AddressInfo | null;
+    log.info(`Health endpoint listening on port ${addr?.port ?? HEALTH_PORT}`);
+  });
+}
+
 // Graceful shutdown
 let isShuttingDown = false;
 const shutdown = async () => {
   if (isShuttingDown) return;
   isShuttingDown = true;
-  console.log("Shutting down queue consumer...");
+  log.info("Shutting down queue consumer...");
   clearInterval(syncInterval);
   try {
     await worker.close();
+    await maintenanceWorker.close();
+    await maintenanceQueue.close();
+    healthServer?.close();
     await bullmqConnection.quit();
     await statsConnection.quit();
   } catch (err) {
-    console.error("[Shutdown] Error while closing connections:", err);
+    log.error("Error while closing connections during shutdown", { err });
   }
   process.exit(0);
 };

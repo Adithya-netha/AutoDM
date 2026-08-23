@@ -24,7 +24,9 @@ export type WebhookSource = "meta" | "dodo";
 export type InstagramConnectionStatus =
   | "connected"
   | "needs_reconnect"
-  | "expired";
+  | "expired"
+  /** Set on a user's other accounts when a different IG account is connected */
+  | "disconnected";
 
 // ============================================================
 // Queue message contract — BullMQ SEND_QUEUE
@@ -54,9 +56,10 @@ export interface SendQueueMessage {
 // DTOs
 // ============================================================
 
-/** Input DTO for campaign creation (from client → server action). */
+/** Input DTO for campaign creation (from client → server action).
+ *  The Instagram account is always resolved server-side from the
+ *  authenticated user — never accepted from the client. */
 export interface CreateCampaignInput {
-  ig_account_id: string;
   trigger_post_id: string;
   trigger_post_permalink?: string;
   trigger_post_thumbnail_url?: string;

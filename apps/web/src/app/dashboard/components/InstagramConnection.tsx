@@ -1,7 +1,6 @@
 'use client';
 
-import { useSearchParams } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { startInstagramConnect } from '../../actions/instagram';
 import {
   InstagramIcon,
@@ -10,7 +9,7 @@ import {
   RefreshCwIcon,
 } from '../../../components/icons';
 
-type ConnectionStatus = 'connected' | 'needs_reconnect' | 'expired' | 'disconnected';
+export type ConnectionStatus = 'connected' | 'needs_reconnect' | 'expired' | 'disconnected';
 
 export default function InstagramConnection({
   initialStatus,
@@ -19,25 +18,9 @@ export default function InstagramConnection({
   initialStatus: ConnectionStatus;
   expiresAt: string | null;
 }) {
-  const searchParams = useSearchParams();
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  // NOTE: error feedback for ?error= query params is handled centrally by
+  // ToastHandler (rendered in the dashboard layout) — not duplicated here.
   const [isConnecting, setIsConnecting] = useState(false);
-
-  useEffect(() => {
-    const error = searchParams.get('error');
-    if (error) {
-      const messages: Record<string, string> = {
-        denied: 'Instagram connection was cancelled.',
-        not_professional: 'Please connect a Professional Instagram account (Business or Creator).',
-        no_page_linked: 'Please link a Facebook Page to your Instagram account in Meta Business Suite.',
-        missing_params: 'Invalid response from Meta. Please try again.',
-        invalid_state: 'Security verification failed. Please try again.',
-        db_save_failed: 'Failed to save connection details.',
-        oauth_failed: 'An unexpected error occurred during connection.',
-      };
-      setErrorMsg(messages[error] || messages.oauth_failed);
-    }
-  }, [searchParams]);
 
   const expiresTimestamp = expiresAt ? new Date(expiresAt).getTime() : NaN;
   const isExpiringSoon =
@@ -60,13 +43,6 @@ export default function InstagramConnection({
     <div className="relative overflow-hidden rounded-3xl bg-white/5 border border-white/10 p-6 sm:p-7 shadow-2xl backdrop-blur-xl hover:border-white/20 transition-all">
       {/* Background Radial Glow */}
       <div className="absolute -top-20 -right-20 w-48 h-48 bg-ig-purple rounded-full blur-[80px] opacity-20 pointer-events-none" />
-
-      {errorMsg && (
-        <div className="mb-4 flex items-center gap-3 p-3.5 rounded-xl bg-rose-950/70 border border-rose-500/30 text-rose-300 text-xs font-medium">
-          <AlertTriangleIcon className="w-4 h-4 shrink-0 text-rose-400" />
-          <span>{errorMsg}</span>
-        </div>
-      )}
 
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
         <div className="flex items-start gap-4">

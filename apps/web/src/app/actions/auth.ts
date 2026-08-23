@@ -2,17 +2,7 @@
 
 import { createNextServerClient } from '@AutoDM/db';
 import { cookies, headers } from 'next/headers';
-import IORedis from 'ioredis';
-
-let webRedisClient: IORedis | null = null;
-function getWebRedis(): IORedis | null {
-  const url = process.env.REDIS_URL;
-  if (!url) return null;
-  if (!webRedisClient) {
-    webRedisClient = new IORedis(url, { maxRetriesPerRequest: 1, lazyConnect: true });
-  }
-  return webRedisClient;
-}
+import { getWebRedis, ensureConnected } from '../../lib/redis';
 
 async function getClientIp(): Promise<string> {
   try {
@@ -38,9 +28,7 @@ async function checkAuthRateLimit(email: string): Promise<{ allowed: boolean; er
   }
 
   try {
-    if (redis.status === 'wait') {
-      await redis.connect().catch(() => {});
-    }
+    await ensureConnected(redis);
 
     const windowSec = parseInt(process.env.AUTH_RATE_LIMIT_WINDOW_SECONDS || '900', 10);
     const maxIp = parseInt(process.env.AUTH_RATE_LIMIT_IP_MAX || '10', 10);
@@ -89,9 +77,7 @@ async function clearEmailAuthRateLimit(email: string) {
   try {
     const redis = getWebRedis();
     if (!redis) return;
-    if (redis.status === 'wait') {
-      await redis.connect().catch(() => {});
-    }
+    await ensureConnected(redis);
     const cleanEmail = email.trim().toLowerCase();
     await redis.del(`rl:auth:email:${cleanEmail}`).catch(() => {});
   } catch {

@@ -1,10 +1,14 @@
-import { createNextServerClient } from '@AutoDM/db';
-import { getEffectivePlan, isProActive, type MediaItem } from '@AutoDM/shared';
-import { cookies } from 'next/headers';
+import { getEffectivePlan, isProActive, PLANS, type MediaItem } from '@AutoDM/shared';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import CampaignBuilder from './components/CampaignBuilder';
 import { fetchRecentMedia } from '../../../lib/ig-media';
+import {
+  getDashboardUser,
+  getDashboardSubscription,
+  getDashboardIgAccount,
+  getDashboardCampaigns,
+} from '../../../lib/dashboard-queries';
 import {
   ArrowRightIcon,
   SparklesIcon,
@@ -12,34 +16,24 @@ import {
   AlertTriangleIcon,
 } from '../../../components/icons';
 
-export default async function NewCampaignPage() {
-  const cookieStore = await cookies();
-  const supabase = createNextServerClient(cookieStore);
+const INITIAL_MEDIA_LIMIT = 24;
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+export default async function NewCampaignPage() {
+  const user = await getDashboardUser();
 
   if (!user) {
     redirect('/login');
   }
 
-  const [subRes, campaignsCountRes, igAccountRes] = await Promise.all([
-    (supabase as any).from('subscriptions').select('plan, status').eq('user_id', user.id).maybeSingle(),
-    (supabase as any).from('campaigns').select('id', { count: 'exact', head: true }).eq('user_id', user.id),
-    (supabase as any)
-      .from('instagram_accounts')
-      .select('id, ig_business_account_id, connection_status')
-      .eq('user_id', user.id)
-      .order('connected_at', { ascending: false })
-      .limit(1)
-      .maybeSingle(),
+  const [subscription, igAccount, campaigns] = await Promise.all([
+    getDashboardSubscription(user.id),
+    getDashboardIgAccount(user.id),
+    getDashboardCampaigns(user.id, 1),
   ]);
 
-  const effectivePlan = getEffectivePlan(subRes.data);
-  const isPro = isProActive(subRes.data);
-  const currentCount = campaignsCountRes.count || 0;
-  const igAccount = igAccountRes.data as { id: string; ig_business_account_id: string; connection_status: string } | null;
+  const effectivePlan = getEffectivePlan(subscription);
+  const isPro = isProActive(subscription);
+  const currentCount = campaigns.length;
 
   if (!igAccount || igAccount.connection_status !== 'connected') {
     return (
@@ -91,7 +85,7 @@ export default async function NewCampaignPage() {
             className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl font-medium text-xs text-black bg-white hover:bg-slate-200 transition-colors"
           >
             <SparklesIcon className="w-4 h-4 text-slate-950" />
-            <span>Upgrade to Pro ($9/mo)</span>
+            <span>Upgrade to Pro (${PLANS.pro.priceUsdMonthly}/mo)</span>
           </Link>
         </div>
       </div>
@@ -100,7 +94,7 @@ export default async function NewCampaignPage() {
 
   let initialMedia: MediaItem[] = [];
   try {
-    const mediaResult = await fetchRecentMedia(user.id, 24);
+    const mediaResult = await fetchRecentMedia(user.id, INITIAL_MEDIA_LIMIT);
     if (mediaResult.media) {
       initialMedia = mediaResult.media;
     }
@@ -129,7 +123,7 @@ export default async function NewCampaignPage() {
         </div>
       </div>
 
-      <CampaignBuilder initialMedia={initialMedia} igAccountId={igAccount.id} />
+      <CampaignBuilder initialMedia={initialMedia} />
     </div>
   );
 }

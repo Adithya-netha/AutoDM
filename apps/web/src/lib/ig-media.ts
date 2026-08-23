@@ -13,32 +13,20 @@
 //     hammering the Meta Graph API when many creators open the dashboard.
 
 import { createServiceClient } from '@AutoDM/db';
-import { createInstagramClient, type MediaItem } from '@AutoDM/shared';
-import IORedis from 'ioredis';
+import { createLogger, createInstagramClient, type MediaItem } from '@AutoDM/shared';
+import { getWebRedis, ensureConnected } from './redis';
 
-const MEDIA_CACHE_TTL_SECONDS = 120;
+const log = createLogger('Web.IGMedia');
+
+/** Cache-Aside TTL for the first page of Instagram media (seconds). */
+const MEDIA_CACHE_TTL_SECONDS = (() => {
+  const parsed = parseInt(process.env.MEDIA_CACHE_TTL_SECONDS || '', 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 120;
+})();
 
 interface CachedMediaPage {
   media: MediaItem[];
   nextCursor?: string;
-}
-
-// Module-level singleton Redis connection for web-server-side helpers.
-let webRedisClient: IORedis | null = null;
-
-export function getWebRedis(): IORedis | null {
-  const url = process.env.REDIS_URL;
-  if (!url) return null;
-  if (!webRedisClient) {
-    webRedisClient = new IORedis(url, { maxRetriesPerRequest: 1, lazyConnect: true });
-  }
-  return webRedisClient;
-}
-
-async function ensureConnected(redis: IORedis): Promise<void> {
-  if (redis.status === 'wait') {
-    await redis.connect().catch(() => {});
-  }
 }
 
 export interface IgAccountContext {
@@ -54,7 +42,7 @@ export interface IgAccountContext {
 export async function getIgAccountContext(userId: string): Promise<IgAccountContext | null> {
   const serviceClient = createServiceClient();
 
-  const { data: account } = await (serviceClient as any)
+  const { data: account } = await serviceClient
     .from('instagram_accounts')
     .select('id, ig_business_account_id, connection_status')
     .eq('user_id', userId)
@@ -66,24 +54,14 @@ export async function getIgAccountContext(userId: string): Promise<IgAccountCont
     return null;
   }
 
-  // Prefer the isolated tokens table; fall back to the legacy column during cutover
-  let accessToken: string | null | undefined;
-  const { data: tokenRow } = await (serviceClient as any)
+  // Tokens live exclusively in the service-role-only instagram_tokens table
+  const { data: tokenRow } = await serviceClient
     .from('instagram_tokens')
     .select('access_token')
     .eq('account_id', account.id)
     .maybeSingle();
 
-  accessToken = tokenRow?.access_token;
-
-  if (!accessToken) {
-    const { data: directRow } = await (serviceClient as any)
-      .from('instagram_accounts')
-      .select('access_token')
-      .eq('id', account.id)
-      .maybeSingle();
-    accessToken = directRow?.access_token ?? null;
-  }
+  const accessToken = tokenRow?.access_token;
 
   if (!accessToken) {
     return null;
@@ -101,6 +79,7 @@ function getInstagramClient() {
     META_APP_ID: process.env.META_APP_ID!,
     META_APP_SECRET: process.env.META_APP_SECRET!,
     INSTAGRAM_API_VERSION: process.env.INSTAGRAM_API_VERSION || 'v26.0',
+    GRAPH_API_TIMEOUT_MS: process.env.GRAPH_API_TIMEOUT_MS,
   });
 }
 
@@ -150,20 +129,8 @@ export async function fetchRecentMedia(
 
     return { media: page.data, nextCursor: page.paging?.cursors?.after };
   } catch (err) {
-    console.error('Failed to fetch Instagram media:', err);
+    log.error('Failed to fetch Instagram media from Graph API', { err });
     return { error: err instanceof Error ? err.message : 'Failed to fetch recent Instagram posts.' };
-  }
-}
-
-/** Invalidates cached media pages for an IG business account (e.g. after reconnect). */
-export async function invalidateMediaCache(igBusinessAccountId: string): Promise<void> {
-  const redis = getWebRedis();
-  if (!redis) return;
-  try {
-    await ensureConnected(redis);
-    await redis.del(`cache:ig_media:${igBusinessAccountId}`);
-  } catch {
-    // Non-blocking cleanup
   }
 }
 

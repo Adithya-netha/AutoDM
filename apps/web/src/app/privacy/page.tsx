@@ -55,8 +55,18 @@ export default function PrivacyPolicy() {
         <section className="mb-8">
           <h2 className="text-2xl font-semibold mb-4 text-gray-800">5. Data Retention & Deletion</h2>
           <p className="text-gray-600 mb-4">
-            We retain your information only for as long as is necessary for the purposes set out in this Privacy Policy. 
+            We retain your information only for as long as is necessary for the purposes set out in this Privacy Policy.
             You may request the deletion of your account and associated data at any time. When you disconnect your Instagram account or delete a campaign, the associated automation logs are cascaded and deleted from our active database.
+          </p>
+          <h3 className="text-lg font-semibold mb-2 text-gray-800">How to delete your Instagram/Meta data</h3>
+          <p className="text-gray-600 mb-4">
+            If you connected an Instagram account to AutoDM, you can trigger deletion of that data
+            directly from Instagram: go to <strong>Settings → Security → Apps and Websites</strong>, remove
+            AutoDM, and Instagram will forward a deletion request to us automatically. Once we receive
+            it, we record the request and delete the associated tokens and account data; a confirmation
+            code and status link are provided back to you through Instagram. You can check the status of
+            a request at any time using the confirmation code you received at{' '}
+            <a href="/data-deletion" className="text-blue-600 hover:underline">/data-deletion</a>.
           </p>
         </section>
 

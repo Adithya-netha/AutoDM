@@ -175,7 +175,12 @@ describe("processMessage - Meta Rate Limiting & Error Handling", () => {
 
     await runProcess();
 
-    expect(mockUpdate).toHaveBeenCalledWith({ connection_status: "needs_reconnect" });
+    expect(mockUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ connection_status: "needs_reconnect" })
+    );
+    expect(mockUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ updated_at: expect.any(String) })
+    );
     expect(mockInsert).toHaveBeenCalled();
   });
 });

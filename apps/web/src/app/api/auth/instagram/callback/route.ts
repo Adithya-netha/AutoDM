@@ -1,8 +1,10 @@
 import { createNextServerClient, createServiceClient } from '@AutoDM/db';
-import { createInstagramClient } from '@AutoDM/shared';
+import { createInstagramClient, createLogger } from '@AutoDM/shared';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
+
+const log = createLogger('Web.OAuth');
 
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
@@ -25,12 +27,13 @@ export async function GET(request: Request) {
   const cookieStore = await cookies();
   const savedState = cookieStore.get('ig_oauth_state')?.value;
 
-  // 1. Validate Cookie State presence
-  if (!savedState) {
+  // 1. Validate Cookie State presence + strict binding to this browser session
+  if (!savedState || savedState !== state) {
+    log.warn('OAuth state cookie missing or mismatched with query state');
     return NextResponse.redirect(`${appUrl}/dashboard?error=invalid_state`);
   }
 
-  // Clear the state cookie
+  // Clear the state cookie (single use)
   cookieStore.delete('ig_oauth_state');
 
   // Get current user session
@@ -84,11 +87,11 @@ export async function GET(request: Request) {
 
     // 3. Exchange code for short-lived token
     const shortLivedRes = await igClient.exchangeCodeForShortLivedToken(code, redirectUri);
-    
+
     // 4. Exchange short-lived token for long-lived token
     const longLivedRes = await igClient.exchangeForLongLivedToken(shortLivedRes.access_token);
     const longLivedToken = longLivedRes.access_token;
-    
+
     let expiresAt: Date | undefined;
     if (longLivedRes.expires_in) {
       expiresAt = new Date(Date.now() + longLivedRes.expires_in * 1000);
@@ -101,20 +104,21 @@ export async function GET(request: Request) {
     try {
       await igClient.subscribeAppToWebhooks(longLivedToken, profile.igBusinessAccountId);
     } catch (subErr) {
-      console.warn('Note on subscribing app to webhooks:', subErr);
+      log.warn('Webhook subscription call failed after OAuth connect', { err: subErr });
     }
 
     const supabaseService = createServiceClient();
-    
-    // 7. Upsert into instagram_accounts
-    const { data: accountRow, error: dbError } = await (supabaseService as any)
+
+    // 7. Upsert into instagram_accounts (metadata only — the access token
+    //    lives exclusively in the service-role-only instagram_tokens table)
+    const { data: accountRow, error: dbError } = await supabaseService
       .from('instagram_accounts')
       .upsert({
         user_id: user.id,
         ig_business_account_id: profile.igBusinessAccountId,
-        access_token: longLivedToken, // keep for backward compatibility during migration
         token_expires_at: expiresAt?.toISOString() || null,
         connection_status: 'connected',
+        connected_at: new Date().toISOString(),
         updated_at: new Date().toISOString()
       }, {
         onConflict: 'user_id,ig_business_account_id'
@@ -123,12 +127,12 @@ export async function GET(request: Request) {
       .single();
 
     if (dbError || !accountRow) {
-      console.error('DB Upsert Error:', dbError);
+      log.error('Failed to upsert instagram_accounts row', { err: dbError });
       return NextResponse.redirect(`${appUrl}/dashboard?error=db_save_failed`);
     }
 
     // 8. Securely store token in instagram_tokens (service-role only table)
-    await (supabaseService as any)
+    const { error: tokenWriteError } = await supabaseService
       .from('instagram_tokens')
       .upsert({
         account_id: accountRow.id,
@@ -138,18 +142,30 @@ export async function GET(request: Request) {
         onConflict: 'account_id'
       });
 
+    if (tokenWriteError) {
+      log.error('Failed to write isolated instagram_tokens row', { err: tokenWriteError });
+      return NextResponse.redirect(`${appUrl}/dashboard?error=db_save_failed`);
+    }
+
     // 9. Mark any previously connected accounts for this user as disconnected
-    await (supabaseService as any)
+    //    ('disconnected' must be allowed by the connection_status CHECK constraint)
+    const { error: disconnectError } = await supabaseService
       .from('instagram_accounts')
       .update({ connection_status: 'disconnected', updated_at: new Date().toISOString() })
       .eq('user_id', user.id)
       .neq('ig_business_account_id', profile.igBusinessAccountId);
 
+    if (disconnectError) {
+      // Non-fatal: the new connection is already live; log for triage.
+      log.warn('Failed to mark previous accounts as disconnected', { err: disconnectError });
+    }
+
+    log.info('Instagram account connected', { userId: user.id });
     return NextResponse.redirect(`${appUrl}/dashboard?success=instagram_connected`);
 
   } catch (err: unknown) {
-    console.error('Instagram OAuth Error:', err);
-    
+    log.error('Instagram OAuth flow failed', { err });
+
     const errorMessage = err instanceof Error ? err.message : String(err);
     if (errorMessage.includes('No Facebook Pages linked')) {
       return NextResponse.redirect(`${appUrl}/dashboard?error=no_page_linked`);

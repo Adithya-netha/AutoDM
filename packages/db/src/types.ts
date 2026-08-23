@@ -102,6 +102,36 @@ export type Database = {
           },
         ]
       }
+      data_deletion_requests: {
+        Row: {
+          confirmation_code: string
+          id: string
+          meta_user_id: string
+          processed_at: string | null
+          requested_at: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          confirmation_code?: string
+          id?: string
+          meta_user_id: string
+          processed_at?: string | null
+          requested_at?: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          confirmation_code?: string
+          id?: string
+          meta_user_id?: string
+          processed_at?: string | null
+          requested_at?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       dead_letters: {
         Row: {
           created_at: string
@@ -128,7 +158,6 @@ export type Database = {
       }
       instagram_accounts: {
         Row: {
-          access_token: string
           connected_at: string
           connection_status: string
           id: string
@@ -138,7 +167,6 @@ export type Database = {
           user_id: string
         }
         Insert: {
-          access_token: string
           connected_at?: string
           connection_status?: string
           id?: string
@@ -148,7 +176,6 @@ export type Database = {
           user_id: string
         }
         Update: {
-          access_token?: string
           connected_at?: string
           connection_status?: string
           id?: string

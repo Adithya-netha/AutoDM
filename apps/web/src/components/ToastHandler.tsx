@@ -17,19 +17,8 @@ export default function ToastHandler() {
   useEffect(() => {
     const success = searchParams.get('success');
     const error = searchParams.get('error');
-    const checkout = searchParams.get('checkout');
 
-    if (checkout === 'success') {
-      setToast({
-        type: 'success',
-        message: '🎉 Pro Subscription activated! You now have unlimited campaigns and DM sends.',
-      });
-    } else if (checkout === 'cancelled') {
-      setToast({
-        type: 'info',
-        message: 'Checkout was cancelled. Your plan remains unchanged.',
-      });
-    } else if (success === 'campaign_created') {
+    if (success === 'campaign_created') {
       setToast({
         type: 'success',
         message: '🚀 Campaign created successfully and is now active!',
@@ -59,7 +48,7 @@ export default function ToastHandler() {
     }
 
     // Auto-clear params after 6 seconds if a toast was triggered
-    if (success || error || checkout) {
+    if (success || error) {
       const timer = setTimeout(() => {
         setToast(null);
         // Clean URL without triggering a Next.js server re-render

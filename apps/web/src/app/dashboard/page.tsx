@@ -1,12 +1,14 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { createNextServerClient } from '@AutoDM/db';
 import { getEffectivePlan, isProActive, PLANS } from '@AutoDM/shared';
-import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
-import InstagramConnection from './components/InstagramConnection';
+import InstagramConnection, { type ConnectionStatus } from './components/InstagramConnection';
 import CampaignList, { type CampaignWithStats } from './components/CampaignList';
-import { getDashboardUser, getDashboardSubscription, getDashboardIgAccount } from '../../lib/dashboard-queries';
+import {
+  getDashboardUser,
+  getDashboardSubscription,
+  getDashboardIgAccount,
+  getDashboardCampaigns,
+} from '../../lib/dashboard-queries';
 import {
   SparklesIcon,
   SendIcon,
@@ -19,6 +21,22 @@ import {
 
 const MAX_CAMPAIGNS_PER_LOAD = 100;
 
+// Plan copy derived from the shared plan config — never hardcode prices/limits
+const PRO_PRICE_MONTHLY = `$${PLANS.pro.priceUsdMonthly}/month`;
+const PRO_PRICE_SHORT = `$${PLANS.pro.priceUsdMonthly}/mo`;
+const FREE_PLAN_SUMMARY = `${PLANS.free.maxCampaigns} active campaign • ${PLANS.free.maxSendsPerMonth} DMs/month`;
+
+function toConnectionStatus(value: string | null | undefined): ConnectionStatus {
+  switch (value) {
+    case 'connected':
+    case 'needs_reconnect':
+    case 'expired':
+      return value;
+    default:
+      return 'disconnected';
+  }
+}
+
 export default async function DashboardPage({
   searchParams,
 }: {
@@ -30,40 +48,18 @@ export default async function DashboardPage({
     redirect('/login');
   }
 
-  const [account, subscription, campaignsRes] = await Promise.all([
+  const [account, subscription, campaigns] = await Promise.all([
     getDashboardIgAccount(user.id),
     getDashboardSubscription(user.id),
-    (async () => {
-      const cookieStore = await cookies();
-      const supabase = createNextServerClient(cookieStore);
-      return (supabase as any)
-        .from('campaigns')
-        .select('*')
-        .eq('user_id', user.id)
-        .order('created_at', { ascending: false })
-        .limit(MAX_CAMPAIGNS_PER_LOAD);
-    })(),
+    getDashboardCampaigns(user.id, MAX_CAMPAIGNS_PER_LOAD),
   ]);
 
-  const initialStatus = (account?.connection_status as any) || 'disconnected';
+  const initialStatus = toConnectionStatus(account?.connection_status);
   const expiresAt = account?.token_expires_at || null;
   const isIgConnected = initialStatus === 'connected';
 
   const effectivePlan = getEffectivePlan(subscription);
   const isPro = isProActive(subscription);
-
-  const campaigns = (campaignsRes.data || []) as Array<{
-    id: string;
-    trigger_post_id: string;
-    trigger_post_permalink: string | null;
-    trigger_post_thumbnail_url: string | null;
-    trigger_keyword: string;
-    reply_message: string;
-    reply_link: string | null;
-    status: string;
-    created_at: string;
-  }>;
-  const monthlySendsCount = subscription?.dms_sent_this_month || 0;
 
   const campaignsWithStats: CampaignWithStats[] = campaigns.map((c) => ({
     id: c.id,
@@ -75,9 +71,10 @@ export default async function DashboardPage({
     reply_link: c.reply_link,
     status: c.status,
     created_at: c.created_at,
-    sent_count: (c as any).dms_sent_count || 0,
+    sent_count: c.dms_sent_count ?? 0,
   }));
 
+  const monthlySendsCount = subscription?.dms_sent_this_month || 0;
   const canCreateMore = isPro || campaigns.length < effectivePlan.maxCampaigns;
 
   return (
@@ -140,8 +137,8 @@ export default async function DashboardPage({
             </div>
             <p className="text-xs text-slate-400 mt-1">
               {isPro
-                ? '$9/month • Unlimited automations'
-                : '1 active campaign • 100 DMs/month'}
+                ? `${PRO_PRICE_MONTHLY} • Unlimited automations`
+                : FREE_PLAN_SUMMARY}
             </p>
           </div>
         </div>
@@ -237,7 +234,7 @@ export default async function DashboardPage({
               </h3>
             </div>
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              Never worry about monthly send limits or campaign caps. Automate all your reels, posts, and product launches for just <strong className="text-white">$9/month</strong>.
+              Never worry about monthly send limits or campaign caps. Automate all your reels, posts, and product launches for just <strong className="text-white">{PRO_PRICE_MONTHLY}</strong>.
             </p>
           </div>
           <Link
@@ -245,7 +242,7 @@ export default async function DashboardPage({
             className="shrink-0 relative z-10 inline-flex items-center gap-2 px-6 py-3 rounded-xl font-bold text-sm text-white bg-ig-gradient hover:opacity-90 transition-all hover:scale-105 shadow-[0_0_15px_rgba(131,58,180,0.4)]"
           >
             <ZapIcon className="w-5 h-5 fill-white text-white" />
-            <span>Upgrade to Pro ($9/mo)</span>
+            <span>Upgrade to Pro ({PRO_PRICE_SHORT})</span>
           </Link>
         </div>
       )}
@@ -256,7 +253,6 @@ export default async function DashboardPage({
       {/* Campaigns Management List */}
       <CampaignList
         initialCampaigns={campaignsWithStats}
-        isPro={isPro}
         canCreateMore={canCreateMore}
         isIgConnected={isIgConnected}
       />
@@ -283,7 +279,7 @@ export default async function DashboardPage({
                 <ZapIcon className="w-3.5 h-3.5 fill-ig-yellow text-ig-yellow" />
                 AutoDM Pro Creator
               </div>
-              <h2 className="text-3xl font-black text-white tracking-tight">Upgrade to Pro ($9/mo)</h2>
+              <h2 className="text-3xl font-black text-white tracking-tight">Upgrade to Pro ({PRO_PRICE_SHORT})</h2>
               <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
                 Supercharge your Instagram conversions with unlimited comment automations across all your content.
               </p>

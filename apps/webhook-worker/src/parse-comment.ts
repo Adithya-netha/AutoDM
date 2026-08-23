@@ -6,6 +6,48 @@ export interface ParsedComment {
   text: string;
 }
 
+// ---------------------------------------------------------------------------
+// Structural types for the Meta comments webhook payload.
+// Every leaf is unknown at the boundary — values are coerced defensively
+// below, so a malformed payload can never throw or inject wrong types.
+// Spec reference: §7.2 (POST ingestion algorithm), §18 (sample payload).
+// ---------------------------------------------------------------------------
+
+interface WebhookValue {
+  id?: unknown;
+  comment_id?: unknown;
+  text?: unknown;
+  message?: unknown;
+  media?: { id?: unknown } | unknown;
+  media_id?: unknown;
+  post_id?: unknown;
+  from?: { id?: unknown; username?: unknown } | unknown;
+  user?: { id?: unknown; username?: unknown } | unknown;
+  sender_id?: unknown;
+}
+
+interface WebhookEntry {
+  changes?: unknown;
+}
+
+interface WebhookPayload {
+  entry?: unknown;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+/** Coerces an unknown id/text field to string exactly like String(x || "") —
+ *  empty/missing values collapse to "". */
+function toStr(value: unknown): string {
+  return value ? String(value) : "";
+}
+
+function asValue(changeValue: unknown): WebhookValue | null {
+  return isRecord(changeValue) ? (changeValue as WebhookValue) : null;
+}
+
 /**
  * Safely parses the Meta webhook payload to extract comments.
  * Spec reference: §7.2 (POST ingestion algorithm) and §18 (Sample Meta comments webhook payload).
@@ -13,34 +55,48 @@ export interface ParsedComment {
  * @param payload - The parsed JSON object from the webhook request body
  * @returns Array of extracted comments
  */
-export function extractCommentsFromPayload(payload: any): ParsedComment[] {
+export function extractCommentsFromPayload(payload: unknown): ParsedComment[] {
   const comments: ParsedComment[] = [];
 
-  if (!payload || !Array.isArray(payload.entry)) {
+  if (!isRecord(payload) || !Array.isArray((payload as WebhookPayload).entry)) {
     return comments;
   }
 
-  for (const entry of payload.entry) {
-    if (!Array.isArray(entry.changes)) continue;
+  for (const entry of payload.entry as unknown[]) {
+    if (!isRecord(entry) || !Array.isArray((entry as WebhookEntry).changes)) continue;
 
-    for (const change of entry.changes) {
-      if ((change.field === "comments" || change.field === "comment") && change.value) {
-        const val = change.value;
-        const commentId = String(val.id || val.comment_id || "");
-        const text = String(val.text || val.message || "");
-        const mediaId = String(val.media?.id || val.media_id || val.post_id || "");
-        const commenterId = String(val.from?.id || val.user?.id || val.sender_id || "");
-        const username = val.from?.username || val.user?.username;
+    for (const change of entry.changes as unknown[]) {
+      if (!isRecord(change)) continue;
+      if (change.field !== "comments" && change.field !== "comment") continue;
 
-        if (commentId && text && mediaId) {
-          comments.push({
-            comment_id: commentId,
-            media_id: mediaId,
-            commenter_ig_scoped_id: commenterId,
-            commenter_username: username,
-            text: text,
-          });
-        }
+      const val = asValue(change.value);
+      if (!val) continue;
+
+      const commentId = toStr(val.id || val.comment_id);
+      const text = toStr(val.text || val.message);
+      const media =
+        isRecord(val.media) ? (val.media as { id?: unknown }) : undefined;
+      const mediaId = toStr(media?.id || val.media_id || val.post_id);
+      const from = isRecord(val.from)
+        ? (val.from as { id?: unknown; username?: unknown })
+        : undefined;
+      const user = isRecord(val.user)
+        ? (val.user as { id?: unknown; username?: unknown })
+        : undefined;
+      const commenterId = toStr(from?.id || user?.id || val.sender_id);
+      const username =
+        (from?.username ?? user?.username) !== undefined
+          ? String(from?.username ?? user?.username)
+          : undefined;
+
+      if (commentId && text && mediaId) {
+        comments.push({
+          comment_id: commentId,
+          media_id: mediaId,
+          commenter_ig_scoped_id: commenterId,
+          commenter_username: username,
+          text: text,
+        });
       }
     }
   }

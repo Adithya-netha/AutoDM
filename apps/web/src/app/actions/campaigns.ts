@@ -4,14 +4,13 @@ import { createNextServerClient } from '@AutoDM/db';
 import { getEffectivePlan, type CreateCampaignInput, type MediaItem } from '@AutoDM/shared';
 import { cookies } from 'next/headers';
 import { revalidatePath } from 'next/cache';
-import { getWebRedis, fetchRecentMedia, fetchRecentMediaDeep } from '../../lib/ig-media';
-import IORedis from 'ioredis';
+import { fetchRecentMedia, fetchRecentMediaDeep } from '../../lib/ig-media';
+import { getWebRedis, ensureConnected } from '../../lib/redis';
+import { checkUserActionRateLimit } from '../../lib/rate-limit';
 
-async function ensureConnected(redis: IORedis): Promise<void> {
-  if (redis.status === 'wait') {
-    await redis.connect().catch(() => {});
-  }
-}
+// Instagram media ids are alphanumeric with dashes/underscores; validating
+// keeps them safe for use inside Redis cache keys and Graph API paths.
+const IG_MEDIA_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 async function invalidateCampaignCache(campaignId: string, mediaId?: string) {
   try {
@@ -47,6 +46,11 @@ export async function getRecentMedia(
     return { error: 'Unauthorized. Please sign in.' };
   }
 
+  const rateLimit = await checkUserActionRateLimit(user.id, 'ig_media', 30, 60);
+  if (!rateLimit.allowed) {
+    return { error: rateLimit.error };
+  }
+
   const res = await fetchRecentMedia(user.id, limit);
   if (res.error) {
     return { error: res.error };
@@ -72,6 +76,11 @@ export async function getRecentMediaPage(
 
   if (!user) {
     return { error: 'Unauthorized. Please sign in.' };
+  }
+
+  const rateLimit = await checkUserActionRateLimit(user.id, 'ig_media', 30, 60);
+  if (!rateLimit.allowed) {
+    return { error: rateLimit.error };
   }
 
   return fetchRecentMedia(user.id, limit, cursor || undefined);
@@ -101,6 +110,12 @@ export async function resolveInstagramPost(urlOrInput: string): Promise<{ media?
 
   if (!user) {
     return { error: 'Unauthorized' };
+  }
+
+  // Deep resolution fans out to several Graph API pages — throttle hardest
+  const rateLimit = await checkUserActionRateLimit(user.id, 'ig_resolve', 10, 60);
+  if (!rateLimit.allowed) {
+    return { error: rateLimit.error };
   }
 
   // Cache lookup for previously resolved posts (positive 300s / negative 30s)
@@ -152,13 +167,23 @@ export async function resolveInstagramPost(urlOrInput: string): Promise<{ media?
   };
 }
 
+/** Extracts the post/reel shortcode from an Instagram permalink
+ *  (e.g. "https://instagram.com/p/ABC123/" -> "ABC123"). */
+const PERMALINK_SHORTCODE_PATTERN = /(?:p|reel|reels|tv)\/([A-Za-z0-9_-]+)/;
+
 function findMediaMatch(mediaList: MediaItem[], rawInput: string, targetShortcode: string): MediaItem | undefined {
+  // Exact media-id match is authoritative (user pasted a raw media id)
+  const byId = mediaList.find((item) => item.id === rawInput);
+  if (byId) return byId;
+
+  if (!targetShortcode) return undefined;
+
+  // Compare extracted shortcodes exactly — never blind-substring against
+  // arbitrary user input, which would match unrelated permalinks.
   return mediaList.find((item) => {
-    if (item.id === rawInput) return true;
     if (!item.permalink) return false;
-    if (targetShortcode && item.permalink.includes(targetShortcode)) return true;
-    if (rawInput.includes(item.permalink) || item.permalink.includes(rawInput)) return true;
-    return false;
+    const itemShortcode = item.permalink.match(PERMALINK_SHORTCODE_PATTERN)?.[1];
+    return itemShortcode === targetShortcode;
   });
 }
 
@@ -189,6 +214,10 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
     return { error: 'Please select a post or reel for this campaign.' };
   }
 
+  if (!IG_MEDIA_ID_PATTERN.test(triggerPostId)) {
+    return { error: 'Invalid post selection. Please pick the post again from your feed.' };
+  }
+
   if (!triggerKeyword || triggerKeyword.length < 2 || triggerKeyword.length > 64) {
     return { error: 'Trigger keyword must be between 2 and 64 characters.' };
   }
@@ -211,9 +240,9 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
 
   // 2. Fetch user's subscription & active campaigns count for plan cap enforcement
   const [subRes, campaignsCountRes, igAccountRes] = await Promise.all([
-    (supabase as any).from('subscriptions').select('plan, status').eq('user_id', user.id).maybeSingle(),
-    (supabase as any).from('campaigns').select('id', { count: 'exact', head: true }).eq('user_id', user.id),
-    (supabase as any).from('instagram_accounts').select('id, connection_status').eq('user_id', user.id).order('connected_at', { ascending: false }).limit(1).maybeSingle(),
+    supabase.from('subscriptions').select('plan, status').eq('user_id', user.id).maybeSingle(),
+    supabase.from('campaigns').select('id', { count: 'exact', head: true }).eq('user_id', user.id),
+    supabase.from('instagram_accounts').select('id, connection_status').eq('user_id', user.id).order('connected_at', { ascending: false }).limit(1).maybeSingle(),
   ]);
 
   if (!igAccountRes.data || igAccountRes.data.connection_status !== 'connected') {
@@ -230,7 +259,7 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
   }
 
   // 3. Atomically insert the campaign via RPC (prevents race condition / TOCTOU bypass)
-  const { data: campaignId, error: rpcError } = await (supabase as any).rpc('create_campaign_atomic', {
+  const { data: campaignId, error: rpcError } = await supabase.rpc('create_campaign_atomic', {
     p_user_id: user.id,
     p_ig_account_id: igAccountRes.data.id,
     p_trigger_post_id: triggerPostId,
@@ -259,8 +288,9 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
 
 /**
  * Toggles a campaign status between 'active' and 'paused'.
+ * Current status is read from the database — never trusted from the client.
  */
-export async function toggleCampaignStatus(campaignId: string, currentStatus: string): Promise<{ success?: boolean; error?: string }> {
+export async function toggleCampaignStatus(campaignId: string): Promise<{ success?: boolean; error?: string }> {
   const cookieStore = await cookies();
   const supabase = createNextServerClient(cookieStore);
 
@@ -272,9 +302,20 @@ export async function toggleCampaignStatus(campaignId: string, currentStatus: st
     return { error: 'Unauthorized' };
   }
 
-  const nextStatus = currentStatus === 'active' ? 'paused' : 'active';
+  const { data: campaign } = await supabase
+    .from('campaigns')
+    .select('status, trigger_post_id')
+    .eq('id', campaignId)
+    .eq('user_id', user.id)
+    .maybeSingle();
 
-  const { data: updated, error } = await (supabase as any)
+  if (!campaign) {
+    return { error: 'Campaign not found.' };
+  }
+
+  const nextStatus = campaign.status === 'active' ? 'paused' : 'active';
+
+  const { data: updated, error } = await supabase
     .from('campaigns')
     .update({ status: nextStatus, updated_at: new Date().toISOString() })
     .eq('id', campaignId)
@@ -307,7 +348,7 @@ export async function deleteCampaign(campaignId: string): Promise<{ success?: bo
     return { error: 'Unauthorized' };
   }
 
-  const { data: deleted, error } = await (supabase as any)
+  const { data: deleted, error } = await supabase
     .from('campaigns')
     .delete()
     .eq('id', campaignId)

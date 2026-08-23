@@ -1,12 +1,33 @@
-import { createClient } from "@supabase/supabase-js";
-import type { Database } from "@AutoDM/db";
-import { commentMatchesKeyword, type SendQueueMessage } from "@AutoDM/shared";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { type Database, type Tables } from "@AutoDM/db";
+import { commentMatchesKeyword, createLogger, type SendQueueMessage } from "@AutoDM/shared";
 import type { ParsedComment } from "./parse-comment";
 import type { Queue } from "bullmq";
 import type Redis from "ioredis";
 
+const log = createLogger("Webhook.Match");
+
+/**
+ * Total BullMQ attempts per send job before it lands in dead_letters.
+ * Retries cover transient infrastructure failures (DB/Redis/network);
+ * Meta rate-limit delays use DelayedError and do NOT consume attempts.
+ */
+const SEND_JOB_MAX_ATTEMPTS = (() => {
+  const parsed = parseInt(process.env.QUEUE_MAX_ATTEMPTS || "", 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 6;
+})();
+
+type Supabase = SupabaseClient<Database>;
+type CampaignRow = Tables<"campaigns">;
+
+/** Active campaign row as returned by the !inner join with its account's
+ *  connection_status — this is also the shape persisted to Redis. */
+interface ActiveCampaign extends CampaignRow {
+  instagram_accounts: { connection_status: string };
+}
+
 // Module-level singleton Supabase client
-let cachedSupabase: ReturnType<typeof createClient<Database>> | null = null;
+let cachedSupabase: Supabase | null = null;
 function getSupabase(env: NodeJS.ProcessEnv) {
   if (!cachedSupabase) {
     const supabaseUrl = env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL;
@@ -27,13 +48,27 @@ function getSupabase(env: NodeJS.ProcessEnv) {
 const CACHE_WAIT_ATTEMPTS = 5;
 const CACHE_WAIT_MS = 60;
 
+function isValidCampaignArray(value: unknown): value is ActiveCampaign[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (c) =>
+        typeof c === "object" &&
+        c !== null &&
+        typeof (c as Record<string, unknown>).id === "string" &&
+        typeof (c as Record<string, unknown>).trigger_keyword === "string"
+    )
+  );
+}
+
 /** Reads cached campaigns for a media id; returns null on cache miss. */
-async function readCachedCampaigns(redis: Redis, cacheKey: string): Promise<any[] | null> {
+async function readCachedCampaigns(redis: Redis, cacheKey: string): Promise<ActiveCampaign[] | null> {
   const cached = await redis.get(cacheKey);
   if (cached === null) return null;
   try {
-    const parsed = JSON.parse(cached);
-    return Array.isArray(parsed) ? parsed : [];
+    const parsed: unknown = JSON.parse(cached);
+    if (!Array.isArray(parsed)) return [];
+    return isValidCampaignArray(parsed) ? parsed : [];
   } catch {
     // Corrupt cache entry — treat as empty so the mutex can repopulate
     await redis.del(cacheKey).catch(() => {});
@@ -47,10 +82,10 @@ async function readCachedCampaigns(redis: Redis, cacheKey: string): Promise<any[
  * Returns null when the state could not be determined (lock contention timeout).
  */
 async function loadCampaignsForMedia(
-  supabase: ReturnType<typeof createClient<Database>>,
+  supabase: Supabase,
   redis: Redis,
   mediaId: string
-): Promise<any[] | null> {
+): Promise<ActiveCampaign[] | null> {
   const cacheKey = `cache:campaigns:${mediaId}`;
 
   const cached = await readCachedCampaigns(redis, cacheKey);
@@ -85,7 +120,7 @@ async function loadCampaignsForMedia(
       .eq("instagram_accounts.connection_status", "connected");
 
     if (campaignsError) {
-      console.error("Error fetching campaigns:", campaignsError);
+      log.error("Failed to fetch campaigns for media", { mediaId, err: campaignsError });
       throw new Error(campaignsError.message);
     }
 
@@ -160,6 +195,10 @@ export async function matchAndEnqueueComments(
               jobId: `comment-${comment.comment_id}`, // BullMQ-level deduplication
               removeOnComplete: true,
               removeOnFail: 1000,
+              // Retry genuine failures with exponential backoff; the consumer
+              // writes to dead_letters once the final attempt fails.
+              attempts: SEND_JOB_MAX_ATTEMPTS,
+              backoff: { type: "exponential", delay: 30000 }, // 30s → 1m → 2m → ...
             });
           } catch (enqueueErr) {
             // Roll back dedup so the comment isn't silently lost
@@ -167,13 +206,14 @@ export async function matchAndEnqueueComments(
             throw enqueueErr;
           }
 
-          if (env.DEBUG_LOGS === "true" || env.DEBUG === "true") {
-            console.log(`[Webhook] Enqueued job for Campaign ${campaign.id}, comment ${comment.comment_id}`);
-          }
+          log.debug("Enqueued send job", {
+            campaignId: campaign.id,
+            commentId: comment.comment_id,
+          });
         }
       }
     } catch (err) {
-      console.error(`Unexpected error processing comment ${comment.comment_id}:`, err);
+      log.error("Unexpected error processing comment", { err, commentId: comment.comment_id });
       // Transient failure — release dedup so future deliveries can reprocess
       await redis.del(`seen:comment:${comment.comment_id}`).catch(() => {});
     }

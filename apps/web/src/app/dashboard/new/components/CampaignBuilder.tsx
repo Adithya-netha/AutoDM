@@ -22,47 +22,7 @@ import InstagramDmMockup from '../../../../components/InstagramDmMockup';
 
 interface CampaignBuilderProps {
   initialMedia?: MediaItem[];
-  igAccountId: string;
 }
-
-interface TemplatePreset {
-  id: string;
-  name: string;
-  keyword: string;
-  replyMessage: string;
-  sampleLink: string;
-}
-
-const TEMPLATES: TemplatePreset[] = [
-  {
-    id: 'lead-magnet',
-    name: 'Free Guide / Lead Magnet',
-    keyword: 'GUIDE',
-    replyMessage: 'Hey! Here is the free guide you requested from my reel 👇\n\nTap the link below to download your copy!',
-    sampleLink: 'https://example.com/free-guide',
-  },
-  {
-    id: 'discount-code',
-    name: 'Promo / Discount Code',
-    keyword: 'DISCOUNT',
-    replyMessage: 'Hey! Thanks for watching my video 🙌\n\nHere is your private 20% discount code: VIP20. Tap below to shop with code applied:',
-    sampleLink: 'https://example.com/shop',
-  },
-  {
-    id: 'webinar-live',
-    name: 'Webinar / Event Access',
-    keyword: 'WEBINAR',
-    replyMessage: 'Hey! You’re all set for the upcoming live masterclass 🚀\n\nClick below to reserve your private seat:',
-    sampleLink: 'https://example.com/masterclass',
-  },
-  {
-    id: 'product-link',
-    name: 'Product / Affiliate Link',
-    keyword: 'LINK',
-    replyMessage: 'Hey! Here is the exact link to the product shown in my post 👇',
-    sampleLink: 'https://example.com/item',
-  },
-];
 
 function isSafeWebUrl(url: string): boolean {
   try {
@@ -73,7 +33,7 @@ function isSafeWebUrl(url: string): boolean {
   }
 }
 
-export default function CampaignBuilder({ initialMedia = [], igAccountId }: CampaignBuilderProps) {
+export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderProps) {
   const router = useRouter();
 
   // Media state
@@ -109,6 +69,7 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
     if (initialMedia.length === 0) {
       loadInitialMedia();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialMedia.length]);
 
   const loadInitialMedia = async () => {
@@ -126,8 +87,8 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
           setSelectedMedia(res.media[0]);
         }
       }
-    } catch (err: any) {
-      setMediaError(err.message || 'Failed to load posts from Instagram.');
+    } catch (err: unknown) {
+      setMediaError(err instanceof Error ? err.message : 'Failed to load posts from Instagram.');
     } finally {
       setIsLoadingMedia(false);
     }
@@ -184,17 +145,11 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
           return [res.media!, ...prev];
         });
       }
-    } catch (err: any) {
-      setUrlResolveError(err.message || 'Failed to resolve Instagram post.');
+    } catch (err: unknown) {
+      setUrlResolveError(err instanceof Error ? err.message : 'Failed to resolve Instagram post.');
     } finally {
       setIsResolvingUrl(false);
     }
-  };
-
-  const handleApplyTemplate = (tmpl: TemplatePreset) => {
-    setKeyword(tmpl.keyword);
-    setReplyMessage(tmpl.replyMessage);
-    setReplyLink(tmpl.sampleLink);
   };
 
   const filteredMedia = useMemo(() => {
@@ -244,7 +199,6 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
 
     try {
       const result = await createCampaign({
-        ig_account_id: igAccountId,
         trigger_post_id: selectedMedia.id,
         trigger_post_permalink: selectedMedia.permalink || undefined,
         trigger_post_thumbnail_url: selectedMedia.thumbnail_url || selectedMedia.media_url || undefined,
@@ -259,8 +213,8 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
       } else {
         router.push('/dashboard?success=campaign_created');
       }
-    } catch (err: any) {
-      setFormError(err.message || 'An unexpected error occurred while saving.');
+    } catch (err: unknown) {
+      setFormError(err instanceof Error ? err.message : 'An unexpected error occurred while saving.');
       setIsSubmitting(false);
     }
   };
@@ -276,10 +230,8 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
           </div>
         )}
 
-        {/* Templates removed as per user request */}
-
         {/* Step 1: Select Post or Reel */}
-        <div className="p-6 sm:p-7 rounded-3xl glass-panel border border-slate-800 space-y-4">
+        <div className="p-6 sm:p-7 rounded-3xl border border-slate-800 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <span className="w-7 h-7 rounded-xl bg-gradient-to-tr from-fuchsia-600 via-rose-500 to-amber-500 text-white font-bold text-xs flex items-center justify-center shadow-md">
@@ -583,7 +535,7 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
         </div>
 
         {/* Step 2: Trigger Keyword */}
-        <div className="p-6 sm:p-7 rounded-3xl glass-panel border border-slate-800 space-y-4">
+        <div className="p-6 sm:p-7 rounded-3xl border border-slate-800 space-y-4">
           <div className="flex items-center gap-2.5">
             <span className="w-7 h-7 rounded-xl bg-gradient-to-tr from-fuchsia-600 via-rose-500 to-amber-500 text-white font-bold text-xs flex items-center justify-center shadow-md">
               2
@@ -616,7 +568,7 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
         </div>
 
         {/* Step 3: Reply Message & Link */}
-        <div className="p-6 sm:p-7 rounded-3xl glass-panel border border-slate-800 space-y-4">
+        <div className="p-6 sm:p-7 rounded-3xl border border-slate-800 space-y-4">
           <div className="flex items-center gap-2.5">
             <span className="w-7 h-7 rounded-xl bg-gradient-to-tr from-fuchsia-600 via-rose-500 to-amber-500 text-white font-bold text-xs flex items-center justify-center shadow-md">
               3
@@ -693,7 +645,7 @@ export default function CampaignBuilder({ initialMedia = [], igAccountId }: Camp
 
       {/* Right Column: Hyper-Realistic Live Instagram DM Preview */}
       <div className="lg:col-span-5 sticky top-24 space-y-3">
-        <div className="p-6 rounded-3xl glass-panel-glow border border-slate-800 shadow-2xl text-left space-y-4">
+        <div className="p-6 rounded-3xl border border-slate-800 shadow-2xl text-left space-y-4">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold uppercase tracking-wider text-rose-300 flex items-center gap-1.5">
               <SparklesIcon className="w-3.5 h-3.5" />

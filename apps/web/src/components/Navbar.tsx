@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { SparklesIcon, InstagramIcon, ZapIcon, PlusIcon } from './icons';
+import { SparklesIcon, InstagramIcon, PlusIcon } from './icons';
 
 interface NavbarProps {
   userEmail?: string | null;

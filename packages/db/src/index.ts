@@ -2,7 +2,6 @@
 // Barrel re-export for @AutoDM/db.
 // Import from "@AutoDM/db" in consuming apps.
 //
-// Browser client  → createBrowserClient
 // Next.js server  → createNextServerClient
 // Service role    → createServiceClient  (workers + privileged routes ONLY)
 //
@@ -14,7 +13,6 @@
 // the Tables<> / TablesInsert<> / TablesUpdate<> helpers so callers
 // don't need to write Tables<'campaigns'> throughout the codebase.
 
-export { createBrowserClient } from "./client.js";
 export { createNextServerClient, createServiceClient } from "./server.js";
 
 // Re-export the generated Database interface + CLI helpers
@@ -58,6 +56,9 @@ export type SubscriptionUpdate = TablesUpdate<"subscriptions">;
 
 export type WebhookEventRow    = Tables<"webhook_events">;
 export type WebhookEventInsert = TablesInsert<"webhook_events">;
+
+export type DataDeletionRequestRow    = Tables<"data_deletion_requests">;
+export type DataDeletionRequestInsert = TablesInsert<"data_deletion_requests">;
 
 export type DeadLetterRow    = Tables<"dead_letters">;
 export type DeadLetterInsert = TablesInsert<"dead_letters">;

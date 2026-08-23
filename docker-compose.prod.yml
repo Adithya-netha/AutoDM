@@ -11,9 +11,13 @@ services:
       --no-appendfsync-on-rewrite yes
       --maxmemory 1536mb
       --maxmemory-policy noeviction
-      --requirepass ${REDIS_PASSWORD:-AutoDMSecurePass}
+      --requirepass ${REDIS_PASSWORD?REDIS_PASSWORD is required}
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD?REDIS_PASSWORD is required}
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-AutoDMSecurePass}", "ping"]
+      # $$ defers expansion to the container shell; REDISCLI_AUTH keeps the
+      # password out of the redis-cli process arguments.
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli ping | grep PONG"]
       interval: 5s
       timeout: 3s
       retries: 5
@@ -36,7 +40,7 @@ services:
       - NODE_ENV=production
       - HOSTNAME=0.0.0.0
       - NODE_OPTIONS=--max-old-space-size=384
-      - REDIS_URL=redis://:${REDIS_PASSWORD:-AutoDMSecurePass}@redis:6379
+      - REDIS_URL=redis://:${REDIS_PASSWORD?REDIS_PASSWORD is required}@redis:6379
     env_file:
       - .env
     depends_on:
@@ -60,12 +64,18 @@ services:
     environment:
       - NODE_ENV=production
       - NODE_OPTIONS=--max-old-space-size=256
-      - REDIS_URL=redis://:${REDIS_PASSWORD:-AutoDMSecurePass}@redis:6379
+      - REDIS_URL=redis://:${REDIS_PASSWORD?REDIS_PASSWORD is required}@redis:6379
     env_file:
       - .env
     depends_on:
       redis:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:${WEBHOOK_WORKER_PORT:-3001}/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     deploy:
       resources:
         limits:
@@ -79,17 +89,26 @@ services:
   queue-consumer:
     image: ghcr.io/${GHCR_REPO_OWNER}/autodm-queue-consumer:${IMAGE_TAG:-latest}
     restart: always
+    ports:
+      - "127.0.0.1:3002:3002"
     environment:
       - NODE_ENV=production
       - NODE_OPTIONS=--max-old-space-size=512
       - QUEUE_CONCURRENCY=${QUEUE_CONCURRENCY:-50}
-      - REDIS_URL=redis://:${REDIS_PASSWORD:-AutoDMSecurePass}@redis:6379
+      - HEALTH_PORT=${HEALTH_PORT:-3002}
+      - REDIS_URL=redis://:${REDIS_PASSWORD?REDIS_PASSWORD is required}@redis:6379
       - INSTAGRAM_API_VERSION=${INSTAGRAM_API_VERSION:-v26.0}
     env_file:
       - .env
     depends_on:
       redis:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:${HEALTH_PORT:-3002}/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     deploy:
       resources:
         limits:

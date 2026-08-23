@@ -25,7 +25,7 @@ export const getDashboardUser = cache(async () => {
 export const getDashboardSubscription = cache(async (userId: string) => {
   const cookieStore = await cookies();
   const supabase = createNextServerClient(cookieStore);
-  const { data } = await (supabase as any)
+  const { data } = await supabase
     .from('subscriptions')
     .select('*')
     .eq('user_id', userId)
@@ -40,7 +40,7 @@ export const getDashboardSubscription = cache(async (userId: string) => {
 export const getDashboardIgAccount = cache(async (userId: string) => {
   const cookieStore = await cookies();
   const supabase = createNextServerClient(cookieStore);
-  const { data } = await (supabase as any)
+  const { data } = await supabase
     .from('instagram_accounts')
     .select('id, ig_business_account_id, connection_status, token_expires_at')
     .eq('user_id', userId)
@@ -48,4 +48,17 @@ export const getDashboardIgAccount = cache(async (userId: string) => {
     .limit(1)
     .maybeSingle();
   return data ?? null;
+});
+
+/** Most recent campaigns for the dashboard list. Deduplicated per request. */
+export const getDashboardCampaigns = cache(async (userId: string, limit: number) => {
+  const cookieStore = await cookies();
+  const supabase = createNextServerClient(cookieStore);
+  const { data } = await supabase
+    .from('campaigns')
+    .select('*')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  return data ?? [];
 });

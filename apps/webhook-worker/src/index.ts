@@ -1,23 +1,37 @@
-import express from "express";
+import express, { type Request, type Response } from "express";
 import dotenv from "dotenv";
 import { Queue } from "bullmq";
 import IORedis from "ioredis";
+import { createLogger } from "@AutoDM/shared";
 import { verifyMetaSignature } from "./verify-signature";
 import { extractCommentsFromPayload } from "./parse-comment";
 import { matchAndEnqueueComments } from "./match-campaigns";
 
 dotenv.config();
 
+const log = createLogger("Webhook");
 const app = express();
 const port = process.env.PORT || 3001;
 
+/** In-flight matching tasks allowed before ingestion applies backpressure.
+ *  Protects memory during sustained traffic spikes; env-tunable. */
+const MAX_CONCURRENT_MATCHING = (() => {
+  const parsed = parseInt(process.env.MATCHING_MAX_CONCURRENT || "", 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 100;
+})();
+
+/** Express Request extended with the raw body captured for HMAC verification. */
+interface RequestWithRawBody extends Request {
+  rawBody?: Buffer;
+}
+
 const redisUrl = process.env.REDIS_URL || "redis://localhost:6379";
 const redis = new IORedis(redisUrl, { maxRetriesPerRequest: null });
-redis.on("error", (err) => console.error("[Webhook Worker] Redis Client Error:", err.message));
+redis.on("error", (err) => log.error("Redis client error", { err }));
 
 // Initialize BullMQ Queue
 const redisConnection = new IORedis(redisUrl, { maxRetriesPerRequest: null });
-redisConnection.on("error", (err) => console.error("[Webhook Worker] BullMQ Redis Error:", err.message));
+redisConnection.on("error", (err) => log.error("BullMQ Redis error", { err }));
 
 const sendQueue = new Queue("SEND_QUEUE", { connection: redisConnection });
 
@@ -26,23 +40,22 @@ const sendQueue = new Queue("SEND_QUEUE", { connection: redisConnection });
 app.use(
   express.json({
     limit: "256kb",
-    verify: (req: any, res, buf) => {
-      req.rawBody = buf;
+    verify: (req: Request, _res: Response, buf: Buffer) => {
+      (req as RequestWithRawBody).rawBody = buf;
     },
   })
 );
 
-app.get("/health", (req, res) => {
+app.get("/health", (_req, res) => {
   res.status(200).send("OK");
 });
 
-// In-flight concurrency limiter (max 100 concurrent matching tasks to protect memory)
+// In-flight concurrency limiter (protects memory during spikes)
 let inFlightMatchingCount = 0;
-const MAX_CONCURRENT_MATCHING = 100;
 
 // 0. Environment Validation on Startup
 if (!process.env.META_APP_SECRET || !process.env.META_WEBHOOK_VERIFY_TOKEN || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
-  console.error("CRITICAL: Missing required environment variables (META_APP_SECRET, META_WEBHOOK_VERIFY_TOKEN, or SUPABASE_SERVICE_ROLE_KEY).");
+  log.error("CRITICAL: Missing required environment variables (META_APP_SECRET, META_WEBHOOK_VERIFY_TOKEN, or SUPABASE_SERVICE_ROLE_KEY)");
   process.exit(1);
 }
 
@@ -53,47 +66,58 @@ app.get("/api/webhooks/meta", (req, res) => {
   const challenge = req.query["hub.challenge"];
 
   if (mode === "subscribe" && token === process.env.META_WEBHOOK_VERIFY_TOKEN) {
-    res.status(200).send(challenge);
+    // Echo as plain text — never reflect untrusted input as text/html.
+    // Coerce in case Meta omits the challenge param on a malformed handshake.
+    res.status(200).type("text/plain").send(String(challenge ?? ""));
   } else {
+    log.warn("Webhook subscription verification rejected", {
+      mode: String(mode ?? ""),
+      hasChallenge: Boolean(challenge),
+    });
     res.status(403).send("Forbidden");
   }
 });
 
 // 2. POST ingestion
-app.post("/api/webhooks/meta", async (req: any, res: any) => {
+app.post("/api/webhooks/meta", async (req: RequestWithRawBody, res: Response) => {
   try {
     const rawBody = req.rawBody;
     const signatureHeader = req.header("X-Hub-Signature-256") || null;
     const appSecret = process.env.META_APP_SECRET!;
 
-    const isValid = await verifyMetaSignature(rawBody, signatureHeader, appSecret);
+    if (!rawBody) {
+      // Body parser did not capture a raw body — nothing to verify.
+      return res.status(400).send("Missing body");
+    }
+
+    const isValid = await verifyMetaSignature(new Uint8Array(rawBody), signatureHeader, appSecret);
 
     if (!isValid) {
-      // Return 200 so Meta stops retrying this invalid request
-      return res.status(200).send("OK");
+      // Not from Meta (or tampered) — reject loudly instead of acking.
+      // Genuine Meta deliveries always carry a valid signature.
+      return res.status(401).send("Invalid signature");
     }
     const payload = req.body;
-    const isDebug = process.env.DEBUG_LOGS === "true" || process.env.DEBUG === "true";
-    if (isDebug) {
-      console.log("Webhook payload received:", JSON.stringify(payload));
-    }
 
     // Extract comments
     const comments = extractCommentsFromPayload(payload);
-    if (isDebug) {
-      console.log(`Extracted ${comments.length} comment(s) from payload`);
-    }
+    log.debug("Webhook payload accepted", {
+      commentCount: comments.length,
+      payload: comments.length > 0 ? JSON.stringify(payload) : undefined,
+    });
 
-    // Process comments in the background with bounded in-flight tracking
+    // Process comments in the background with real backpressure: hold the
+    // response until an in-flight slot frees up so sustained spikes can't
+    // grow the pending-work set without bound (Meta tolerates a few seconds).
     if (comments.length > 0) {
-      if (inFlightMatchingCount >= MAX_CONCURRENT_MATCHING) {
-        console.warn(`[Webhook] Concurrency ceiling reached (${inFlightMatchingCount}). Deferring batch slightly.`);
+      while (inFlightMatchingCount >= MAX_CONCURRENT_MATCHING) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
       }
 
       inFlightMatchingCount++;
       matchAndEnqueueComments(comments, sendQueue, redis, process.env)
         .catch((err) => {
-          console.error("Background processing error:", err);
+          log.error("Background matching failed", { err, commentCount: comments.length });
         })
         .finally(() => {
           inFlightMatchingCount = Math.max(0, inFlightMatchingCount - 1);
@@ -102,7 +126,9 @@ app.post("/api/webhooks/meta", async (req: any, res: any) => {
 
     return res.status(200).send("OK");
   } catch (error) {
-    console.error("Unhandled error in POST webhook:", error);
+    // Always ack (200) — Meta retries non-2xx deliveries, which would
+    // multiply load during incidents. The error is logged for triage.
+    log.error("Unhandled error in POST webhook", { err: error });
     return res.status(200).send("OK");
   }
 });
@@ -110,21 +136,21 @@ app.post("/api/webhooks/meta", async (req: any, res: any) => {
 
 // Graceful shutdown — close every open handle (HTTP server, queue, both Redis connections)
 const server = app.listen(port, () => {
-  console.log(`[Webhook Worker] Listening on port ${port}`);
+  log.info(`Webhook worker listening on port ${port}`);
 });
 
 let isShuttingDown = false;
 const shutdown = async () => {
   if (isShuttingDown) return;
   isShuttingDown = true;
-  console.log("Shutting down webhook worker...");
+  log.info("Shutting down webhook worker...");
   server.close();
   try {
     await sendQueue.close();
     await redisConnection.quit();
     await redis.quit();
   } catch (err) {
-    console.error("[Webhook Worker] Error during shutdown:", err);
+    log.error("Error during shutdown", { err });
   }
   process.exit(0);
 };

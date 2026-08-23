@@ -2,10 +2,16 @@
 // Instagram Graph API client
 // Spec reference: §7.1, §15.1
 
+import { createLogger } from "./logger.js";
+
+const log = createLogger("IGClient");
+
 export interface InstagramClientEnv {
   META_APP_ID: string;
   META_APP_SECRET: string;
   INSTAGRAM_API_VERSION: string; // e.g. "v26.0"
+  /** Per-request Graph API timeout in ms (default: 25000). */
+  GRAPH_API_TIMEOUT_MS?: string;
 }
 
 export interface TokenResult {
@@ -49,8 +55,10 @@ export interface SendPrivateReplyResult {
 export interface InstagramClient {
   exchangeCodeForShortLivedToken(code: string, redirectUri: string): Promise<TokenResult>;
   exchangeForLongLivedToken(shortLivedToken: string): Promise<TokenResult>;
+  /** Exchanges a valid long-lived token for a fresh ~60-day one. Meta requires
+   *  the token to be >24h old and not yet expired. */
+  refreshLongLivedToken(longLivedToken: string): Promise<TokenResult>;
   getInstagramBusinessProfile(accessToken: string): Promise<InstagramBusinessProfile>;
-  listRecentMedia(accessToken: string, igBusinessAccountId: string, limit?: number): Promise<MediaItem[]>;
   listRecentMediaPage(
     accessToken: string,
     igBusinessAccountId: string,
@@ -65,9 +73,15 @@ export function createInstagramClient(env: InstagramClientEnv): InstagramClient 
   const graphBaseUrlNoVersion = `https://graph.instagram.com`;
   const apiBaseUrl = `https://api.instagram.com`;
 
+  // Env-tunable per-request timeout (kept below the BullMQ lock duration)
+  const requestTimeoutMs = (() => {
+    const parsed = parseInt(env.GRAPH_API_TIMEOUT_MS || "", 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 25000;
+  })();
+
   async function fetchApi<T>(url: string, options?: RequestInit): Promise<T> {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 25000); // 25s timeout to prevent BullMQ lock expiration (30s)
+    const timeout = setTimeout(() => controller.abort(), requestTimeoutMs);
     
     try {
       const response = await fetch(url, { ...options, signal: controller.signal });
@@ -107,7 +121,12 @@ export function createInstagramClient(env: InstagramClientEnv): InstagramClient 
       }
 
       if (!response.ok) {
-        const errorBody = await response.json().catch(() => ({})) as any;
+        interface GraphErrorBody {
+          error?: { message?: string; code?: number | string };
+          error_message?: string;
+          code?: number | string;
+        }
+        const errorBody = await response.json().catch(() => ({} as GraphErrorBody)) as GraphErrorBody;
         const errorMsg = errorBody.error?.message || errorBody.error_message || `HTTP ${response.status} ${response.statusText}`;
         const code = errorBody.error?.code || errorBody.code;
         throw new Error(`Graph API Error: ${errorMsg} (Code: ${code})`);
@@ -144,6 +163,15 @@ export function createInstagramClient(env: InstagramClientEnv): InstagramClient 
       return fetchApi<TokenResult>(`${graphBaseUrlNoVersion}/access_token?${params.toString()}`, { method: 'GET' });
     },
 
+    async refreshLongLivedToken(longLivedToken: string): Promise<TokenResult> {
+      const params = new URLSearchParams({
+        grant_type: "ig_refresh_token",
+        access_token: longLivedToken,
+      });
+
+      return fetchApi<TokenResult>(`${graphBaseUrlNoVersion}/refresh_access_token?${params.toString()}`, { method: 'GET' });
+    },
+
     async getInstagramBusinessProfile(accessToken: string): Promise<InstagramBusinessProfile> {
       // Direct call to graph.instagram.com/me for the new Instagram API
       const res = await fetchApi<{ id: string; username: string }>(
@@ -159,11 +187,6 @@ export function createInstagramClient(env: InstagramClientEnv): InstagramClient 
         igBusinessAccountId: res.id,
         username: res.username,
       };
-    },
-
-    async listRecentMedia(accessToken: string, igBusinessAccountId: string, limit: number = 24): Promise<MediaItem[]> {
-      const page = await this.listRecentMediaPage(accessToken, igBusinessAccountId, { limit });
-      return page.data;
     },
 
     async listRecentMediaPage(
@@ -211,11 +234,12 @@ export function createInstagramClient(env: InstagramClientEnv): InstagramClient 
           }
         );
         return { ok: true, id: res.message_id || res.id };
-      } catch (error: any) {
-        let errorMsg = error.message;
-        let code;
-        
-        const match = error.message.match(/Graph API (?:Error|App Limit Warning|Page Limit Warning): (.*) \(Code: (.*)\)/);
+      } catch (error: unknown) {
+        const rawMessage = error instanceof Error ? error.message : String(error);
+        let errorMsg = rawMessage;
+        let code: number | string | undefined;
+
+        const match = rawMessage.match(/Graph API (?:Error|App Limit Warning|Page Limit Warning): (.*) \(Code: (.*)\)/);
         if (match) {
            errorMsg = match[1];
            const parsedCode = parseInt(match[2], 10);
@@ -256,7 +280,7 @@ export function createInstagramClient(env: InstagramClientEnv): InstagramClient 
         );
         return res;
       } catch (err) {
-        console.error('Failed to subscribe app to Instagram webhooks via API:', err);
+        log.error("Failed to subscribe app to Instagram webhooks via API", { err });
         return { success: false };
       }
     }

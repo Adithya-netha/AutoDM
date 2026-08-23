@@ -1,9 +1,8 @@
 // packages/db/src/server.ts
 // Server-side Supabase client factories for Next.js App Router.
-// Spec reference: §6.4 (client 2 — server client, client 3 — service role)
 //
 // RULES:
-//   - createServerClient: anon key + cookie session via @supabase/ssr.
+//   - createNextServerClient: anon key + cookie session via @supabase/ssr.
 //     Use in Server Components, Route Handlers, Server Actions.
 //   - createServiceClient: service role key. ONLY for:
 //       * apps/webhook-worker

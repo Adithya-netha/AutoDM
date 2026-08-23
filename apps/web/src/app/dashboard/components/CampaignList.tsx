@@ -34,7 +34,6 @@ export interface CampaignWithStats {
 
 interface CampaignListProps {
   initialCampaigns: CampaignWithStats[];
-  isPro?: boolean;
   canCreateMore: boolean;
   isIgConnected: boolean;
 }
@@ -98,7 +97,7 @@ export default function CampaignList({
     );
 
     startTransition(async () => {
-      const res = await toggleCampaignStatus(campaign.id, campaign.status);
+      const res = await toggleCampaignStatus(campaign.id);
       if (res.error) {
         setCampaigns((prev) =>
           prev.map((c) => (c.id === campaign.id ? { ...c, status: campaign.status } : c))

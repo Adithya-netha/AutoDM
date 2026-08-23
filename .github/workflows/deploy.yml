@@ -121,7 +121,6 @@ jobs:
     steps:
       - name: SSH into VPS and Update Containers
         uses: appleboy/ssh-action@v1.0.3
-        continue-on-error: true
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USERNAME }}
@@ -134,8 +133,11 @@ jobs:
             # 1. Update repo files
             git pull origin main || git pull origin master
 
-            # 2. Authenticate Docker with GHCR on the VPS
-            echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+            # 2. Authenticate Docker with GHCR on the VPS.
+            #    Prefer a long-lived PAT (repo secret GHCR_PAT, classic token with
+            #    read:packages) so manual `docker compose pull` works on the VPS
+            #    after this job ends — GITHUB_TOKEN expires when the run finishes.
+            echo "${{ secrets.GHCR_PAT || secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
 
             # 3. Set repository lowercase owner variable
             export GHCR_REPO_OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
