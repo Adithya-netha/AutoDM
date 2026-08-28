@@ -41,7 +41,8 @@ services:
     environment:
       - NODE_ENV=production
       - HOSTNAME=0.0.0.0
-      - NODE_OPTIONS=--max-old-space-size=384
+      - __NEXT_PRIVATE_ORIGIN=http://127.0.0.1:3000
+      - NODE_OPTIONS=--dns-result-order=ipv4first --max-old-space-size=384
       - REDIS_URL=redis://:${REDIS_PASSWORD:-AutoDMSecurePass}@redis:6379
     env_file:
       - .env

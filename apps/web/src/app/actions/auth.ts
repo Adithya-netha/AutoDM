@@ -145,6 +145,8 @@ export async function signInWithPassword(email: string, password: string) {
   // 2. Clear email rate limit strikes upon successful login
   await clearEmailAuthRateLimit(email);
 
+  console.log(`[Auth] Sign-in successful for: ${email.trim().toLowerCase()}`);
+
   return { success: true };
 }
 
@@ -178,6 +180,8 @@ export async function signUpWithPassword(email: string, password: string) {
     console.warn('[Auth] Sign-up rejected:', error.message);
     return { success: true };
   }
+
+  console.log(`[Auth] Sign-up successful for: ${email.trim().toLowerCase()}`);
 
   return { success: true };
 }

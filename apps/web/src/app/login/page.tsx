@@ -71,7 +71,6 @@ function LoginForm() {
           setErrorMessage(res.error);
         } else if (res?.success) {
           router.push('/dashboard');
-          router.refresh();
         } else {
           setStatus('error');
           setErrorMessage('Failed to authenticate. Please try again.');
