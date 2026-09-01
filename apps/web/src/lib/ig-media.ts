@@ -47,7 +47,6 @@ export async function getIgAccountContext(userId: string): Promise<IgAccountCont
     .select('id, ig_business_account_id, connection_status')
     .eq('user_id', userId)
     .order('connected_at', { ascending: false })
-    .limit(1)
     .maybeSingle();
 
   if (!account || account.connection_status !== 'connected') {

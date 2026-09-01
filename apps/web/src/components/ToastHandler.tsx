@@ -17,8 +17,24 @@ export default function ToastHandler() {
   useEffect(() => {
     const success = searchParams.get('success');
     const error = searchParams.get('error');
+    const payment = searchParams.get('payment');
 
-    if (success === 'campaign_created') {
+    if (payment === 'success') {
+      setToast({
+        type: 'success',
+        message: '🎉 Welcome to AutoDM Pro! Unlimited campaigns & DMs unlocked.',
+      });
+    } else if (payment === 'cancelled') {
+      setToast({
+        type: 'info',
+        message: 'Payment was cancelled. You can retry whenever you are ready.',
+      });
+    } else if (payment === 'failed') {
+      setToast({
+        type: 'error',
+        message: 'Payment could not be completed. Please try again or use another UPI/Card method.',
+      });
+    } else if (success === 'campaign_created') {
       setToast({
         type: 'success',
         message: '🚀 Campaign created successfully and is now active!',
@@ -48,7 +64,7 @@ export default function ToastHandler() {
     }
 
     // Auto-clear params after 6 seconds if a toast was triggered
-    if (success || error) {
+    if (success || error || payment) {
       const timer = setTimeout(() => {
         setToast(null);
         // Clean URL without triggering a Next.js server re-render

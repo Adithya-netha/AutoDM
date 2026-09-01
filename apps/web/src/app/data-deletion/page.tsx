@@ -25,9 +25,10 @@ async function getRequestStatus(code: string) {
 export default async function DataDeletionPage({
   searchParams,
 }: {
-  searchParams?: { code?: string };
+  searchParams?: Promise<{ code?: string }>;
 }) {
-  const code = searchParams?.code?.trim() ?? '';
+  const resolvedSearchParams = await searchParams;
+  const code = resolvedSearchParams?.code?.trim() ?? '';
   const request = code ? await getRequestStatus(code) : null;
 
   return (

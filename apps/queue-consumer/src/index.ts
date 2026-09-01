@@ -2,9 +2,10 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@AutoDM/db";
-import { createLogger, type SendQueueMessage } from "@AutoDM/shared";
+import { createLogger, type SendQueueMessage, type PaymentQueueMessage } from "@AutoDM/shared";
 import { createThrottles } from "./throttle";
 import { processMessage } from "./process-message";
+import { processPayment } from "./process-payment";
 import { refreshExpiringTokens } from "./token-refresh";
 import { Worker, Queue, type Job } from "bullmq";
 import dotenv from "dotenv";
@@ -89,6 +90,29 @@ worker.on("completed", (job) => {
 
 worker.on("stalled", (jobId, prev) => {
   log.warn("Job stalled — lock may have expired under high latency", { jobId, previousState: prev });
+});
+
+// =========================================================================
+// PAYMENT FULFILLMENT QUEUE (BullMQ — Cashfree / Dodo payment webhooks)
+// =========================================================================
+const paymentWorker = new Worker<PaymentQueueMessage>(
+  "PAYMENT_QUEUE",
+  async (job: Job<PaymentQueueMessage>) => {
+    await processPayment(job, supabase, statsConnection);
+  },
+  {
+    connection: bullmqConnection,
+    concurrency: 5,
+    lockDuration: 30000,
+  }
+);
+
+paymentWorker.on("error", (err) => log.error("Payment worker error", { err }));
+paymentWorker.on("completed", (job) => {
+  log.info("Payment fulfillment completed", { jobId: job.id, userId: job.data.userId, paymentId: job.data.paymentId });
+});
+paymentWorker.on("failed", (job, err) => {
+  log.error("Payment fulfillment failed", { jobId: job?.id, userId: job?.data.userId, err });
 });
 
 // =========================================================================
@@ -287,6 +311,7 @@ const shutdown = async () => {
   clearInterval(syncInterval);
   try {
     await worker.close();
+    await paymentWorker.close();
     await maintenanceWorker.close();
     await maintenanceQueue.close();
     healthServer?.close();

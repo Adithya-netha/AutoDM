@@ -45,7 +45,6 @@ export const getDashboardIgAccount = cache(async (userId: string) => {
     .select('id, ig_business_account_id, connection_status, token_expires_at')
     .eq('user_id', userId)
     .order('connected_at', { ascending: false })
-    .limit(1)
     .maybeSingle();
   return data ?? null;
 });

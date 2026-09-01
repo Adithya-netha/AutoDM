@@ -268,6 +268,56 @@ export type Database = {
           },
         ]
       }
+      payment_transactions: {
+        Row: {
+          amount: number
+          created_at: string
+          currency: string
+          id: string
+          order_id: string
+          payment_id: string | null
+          payment_method: string | null
+          provider: string
+          raw_payload: Json | null
+          status: string
+          user_id: string
+        }
+        Insert: {
+          amount: number
+          created_at?: string
+          currency?: string
+          id?: string
+          order_id: string
+          payment_id?: string | null
+          payment_method?: string | null
+          provider: string
+          raw_payload?: Json | null
+          status: string
+          user_id: string
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          currency?: string
+          id?: string
+          order_id?: string
+          payment_id?: string | null
+          payment_method?: string | null
+          provider?: string
+          raw_payload?: Json | null
+          status?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "payment_transactions_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       subscriptions: {
         Row: {
           created_at: string
@@ -275,7 +325,12 @@ export type Database = {
           dodo_customer_id: string | null
           dodo_subscription_id: string | null
           id: string
+          last_payment_at: string | null
+          payment_provider: string | null
           plan: string
+          provider_customer_id: string | null
+          provider_order_id: string | null
+          provider_payment_id: string | null
           raw_status: string | null
           renews_at: string | null
           status: string
@@ -288,7 +343,12 @@ export type Database = {
           dodo_customer_id?: string | null
           dodo_subscription_id?: string | null
           id?: string
+          last_payment_at?: string | null
+          payment_provider?: string | null
           plan?: string
+          provider_customer_id?: string | null
+          provider_order_id?: string | null
+          provider_payment_id?: string | null
           raw_status?: string | null
           renews_at?: string | null
           status?: string
@@ -301,7 +361,12 @@ export type Database = {
           dodo_customer_id?: string | null
           dodo_subscription_id?: string | null
           id?: string
+          last_payment_at?: string | null
+          payment_provider?: string | null
           plan?: string
+          provider_customer_id?: string | null
+          provider_order_id?: string | null
+          provider_payment_id?: string | null
           raw_status?: string | null
           renews_at?: string | null
           status?: string

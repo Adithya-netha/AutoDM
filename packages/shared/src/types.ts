@@ -19,7 +19,7 @@ export type SubscriptionStatus =
   | "cancelled"
   | "expired";
 
-export type WebhookSource = "meta" | "dodo";
+export type WebhookSource = "meta" | "dodo" | "cashfree";
 
 export type InstagramConnectionStatus =
   | "connected"

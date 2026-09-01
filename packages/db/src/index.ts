@@ -54,6 +54,10 @@ export type SubscriptionRow    = Tables<"subscriptions">;
 export type SubscriptionInsert = TablesInsert<"subscriptions">;
 export type SubscriptionUpdate = TablesUpdate<"subscriptions">;
 
+export type PaymentTransactionRow    = Tables<"payment_transactions">;
+export type PaymentTransactionInsert = TablesInsert<"payment_transactions">;
+export type PaymentTransactionUpdate = TablesUpdate<"payment_transactions">;
+
 export type WebhookEventRow    = Tables<"webhook_events">;
 export type WebhookEventInsert = TablesInsert<"webhook_events">;
 

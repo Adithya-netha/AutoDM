@@ -12,7 +12,7 @@
 //     NEVER import into Client Components or pass to the browser.
 
 import { createServerClient as createSupabaseServerClient } from "@supabase/ssr";
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "./types.js";
 
 // We use a lazy import approach for Next.js cookies() to avoid
@@ -42,7 +42,9 @@ type CookieStore = {
  *   NEXT_PUBLIC_SUPABASE_URL
  *   NEXT_PUBLIC_SUPABASE_ANON_KEY
  */
-export function createNextServerClient(cookieStore: CookieStore) {
+export function createNextServerClient(
+  cookieStore: CookieStore,
+): ReturnType<typeof createServiceClient> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
@@ -73,7 +75,7 @@ export function createNextServerClient(cookieStore: CookieStore) {
         }
       },
     },
-  });
+  }) as unknown as ReturnType<typeof createServiceClient>;
 }
 
 /**

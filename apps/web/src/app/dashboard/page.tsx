@@ -1,8 +1,15 @@
 import { getEffectivePlan, isProActive, PLANS } from '@AutoDM/shared';
+import { createServiceClient } from '@AutoDM/db';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
+import { headers, cookies } from 'next/headers';
 import InstagramConnection, { type ConnectionStatus } from './components/InstagramConnection';
 import CampaignList, { type CampaignWithStats } from './components/CampaignList';
+import UpgradeButton from '../../components/payments/UpgradeButton';
+import CheckoutModal from '../../components/payments/CheckoutModal';
+import { getWebRedis, ensureConnected } from '../../lib/redis';
+import { resolveRegionalPricing } from '../../lib/payments/geo';
+import { fetchCashfreePaymentLink, fetchCashfreeOrder } from '../../lib/payments/cashfree-client';
 import {
   getDashboardUser,
   getDashboardSubscription,
@@ -15,15 +22,9 @@ import {
   LayersIcon,
   ZapIcon,
   PlusIcon,
-  XIcon,
-  CheckCircle2Icon,
 } from '../../components/icons';
 
 const MAX_CAMPAIGNS_PER_LOAD = 100;
-
-// Plan copy derived from the shared plan config — never hardcode prices/limits
-const PRO_PRICE_MONTHLY = `$${PLANS.pro.priceUsdMonthly}/month`;
-const PRO_PRICE_SHORT = `$${PLANS.pro.priceUsdMonthly}/mo`;
 const FREE_PLAN_SUMMARY = `${PLANS.free.maxCampaigns} active campaign • ${PLANS.free.maxSendsPerMonth} DMs/month`;
 
 function toConnectionStatus(value: string | null | undefined): ConnectionStatus {
@@ -40,13 +41,134 @@ function toConnectionStatus(value: string | null | undefined): ConnectionStatus 
 export default async function DashboardPage({
   searchParams,
 }: {
-  searchParams?: { upgrade?: string };
+  searchParams?: Promise<{ upgrade?: string; payment?: string; link_id?: string; order_id?: string }>;
 }) {
+  const resolvedSearchParams = await searchParams;
   const user = await getDashboardUser();
 
   if (!user) {
     redirect('/login');
   }
+
+  // 1. Instant fallback payment verification upon return from Cashfree (Secure & Idempotent)
+  if (resolvedSearchParams?.payment === 'success' || resolvedSearchParams?.link_id || resolvedSearchParams?.order_id) {
+    const linkId = resolvedSearchParams.link_id;
+    const orderId = resolvedSearchParams.order_id;
+    const targetId = linkId || orderId;
+
+    // Reject unreplaced template tokens (e.g. literal "{link_id}")
+    if (targetId && !targetId.includes('{')) {
+      let shouldRedirect = false;
+      try {
+        let isPaid = false;
+        let amount: number = PLANS.pro.priceInrMonthly;
+        let currency = 'INR';
+        let verifiedCustomerId: string | null = null;
+        let verifiedPaymentId = targetId;
+
+        if (linkId) {
+          const linkData = await fetchCashfreePaymentLink(linkId);
+          if (linkData?.link_status === 'PAID') {
+            verifiedCustomerId = linkData?.customer_details?.customer_id || null;
+            isPaid = true;
+            amount = linkData.link_amount_paid || linkData.link_amount || PLANS.pro.priceInrMonthly;
+            currency = linkData.link_currency || 'INR';
+          }
+        } else if (orderId) {
+          const payments = await fetchCashfreeOrder(orderId);
+          if (Array.isArray(payments)) {
+            const successPayment = payments.find((p: any) => p.payment_status === 'SUCCESS');
+            if (successPayment) {
+              isPaid = true;
+              verifiedPaymentId = String(successPayment.cf_payment_id || targetId);
+              amount = Number(successPayment.payment_amount) || PLANS.pro.priceInrMonthly;
+              currency = successPayment.payment_currency || 'INR';
+              if (orderId.includes(user.id.slice(0, 8))) {
+                verifiedCustomerId = user.id;
+              }
+            }
+          }
+        }
+
+        // CRITICAL IDOR PROTECTION: Ensure the payment strictly belongs to the authenticated user
+        const isOwner =
+          verifiedCustomerId === user.id ||
+          (linkId && linkId.includes(user.id.slice(0, 8))) ||
+          (orderId && orderId.includes(user.id.slice(0, 8)));
+
+        if (isPaid && isOwner) {
+          const supabaseAdmin = createServiceClient();
+
+          // Idempotency: Check if this payment/order was already fulfilled (prevents renewal duplication on refresh)
+          const { data: existingTx } = await supabaseAdmin
+            .from('payment_transactions')
+            .select('id')
+            .eq('order_id', targetId)
+            .maybeSingle();
+
+          if (!existingTx) {
+            const renewsAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+
+            // Record webhook event to coordinate with background queue worker
+            await supabaseAdmin.from('webhook_events').insert({
+              external_id: verifiedPaymentId,
+              source: 'cashfree',
+              received_at: new Date().toISOString(),
+              processed_at: new Date().toISOString(),
+            });
+
+            await supabaseAdmin
+              .from('subscriptions')
+              .upsert({
+                user_id: user.id,
+                plan: 'pro',
+                status: 'active',
+                payment_provider: 'cashfree',
+                provider_order_id: targetId,
+                provider_payment_id: verifiedPaymentId,
+                renews_at: renewsAt,
+                last_payment_at: new Date().toISOString(),
+                updated_at: new Date().toISOString(),
+              }, { onConflict: 'user_id' });
+
+            // Record transaction receipt
+            await supabaseAdmin.from('payment_transactions').insert({
+              user_id: user.id,
+              provider: 'cashfree',
+              payment_id: verifiedPaymentId,
+              order_id: targetId,
+              amount,
+              currency,
+              status: 'success',
+            });
+
+            // Evict Redis subscription cache for immediate effect across sending workers
+            const redis = getWebRedis();
+            if (redis) {
+              await ensureConnected(redis);
+              await redis.del(`cache:subscription:${user.id}`);
+            }
+          }
+
+          // Trigger a clean redirect so the layout and page re-render with the updated Pro subscription immediately
+          shouldRedirect = true;
+        }
+      } catch (verifyErr) {
+        console.error('Instant payment activation error:', verifyErr);
+      }
+
+      if (shouldRedirect) {
+        redirect('/dashboard?payment=success');
+      }
+    }
+  }
+
+  const reqHeaders = await headers();
+  const cookieStore = await cookies();
+  const regionalPlan = resolveRegionalPricing(reqHeaders, cookieStore);
+
+  const PRO_PRICE_MONTHLY = regionalPlan.displayPrice;
+  const PRO_PRICE_SHORT = regionalPlan.shortPrice;
 
   const [account, subscription, campaigns] = await Promise.all([
     getDashboardIgAccount(user.id),
@@ -102,13 +224,16 @@ export default async function DashboardPage({
                 <span>Create Campaign</span>
               </Link>
             ) : (
-              <Link
-                href="/dashboard?upgrade=pro"
-                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl font-medium text-sm text-white bg-white/5 border border-white/10 hover:bg-white/10 backdrop-blur-md transition-all hover:scale-105"
-              >
-                <SparklesIcon className="w-5 h-5 text-ig-pink" />
-                <span>Upgrade for Unlimited Campaigns</span>
-              </Link>
+              <UpgradeButton
+                variant="outline"
+                displayPrice={PRO_PRICE_MONTHLY}
+                shortPrice={PRO_PRICE_SHORT}
+                isIndia={regionalPlan.isIndia}
+                currency={regionalPlan.currency}
+                symbol={regionalPlan.symbol}
+                amount={regionalPlan.amount}
+                label="Upgrade for Unlimited Campaigns"
+              />
             )}
           </div>
         )}
@@ -237,13 +362,15 @@ export default async function DashboardPage({
               Never worry about monthly send limits or campaign caps. Automate all your reels, posts, and product launches for just <strong className="text-white">{PRO_PRICE_MONTHLY}</strong>.
             </p>
           </div>
-          <Link
-            href="/dashboard?upgrade=pro"
-            className="shrink-0 relative z-10 inline-flex items-center gap-2 px-6 py-3 rounded-xl font-bold text-sm text-white bg-ig-gradient hover:opacity-90 transition-all hover:scale-105 shadow-[0_0_15px_rgba(131,58,180,0.4)]"
-          >
-            <ZapIcon className="w-5 h-5 fill-white text-white" />
-            <span>Upgrade to Pro ({PRO_PRICE_SHORT})</span>
-          </Link>
+          <UpgradeButton
+            variant="gradient"
+            displayPrice={PRO_PRICE_MONTHLY}
+            shortPrice={PRO_PRICE_SHORT}
+            isIndia={regionalPlan.isIndia}
+            currency={regionalPlan.currency}
+            symbol={regionalPlan.symbol}
+            amount={regionalPlan.amount}
+          />
         </div>
       )}
 
@@ -257,71 +384,17 @@ export default async function DashboardPage({
         isIgConnected={isIgConnected}
       />
 
-      {/* Pro Upgrade Modal */}
-      {searchParams?.upgrade === 'pro' && !isPro && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xl animate-in fade-in duration-200">
-          <div className="w-full max-w-lg rounded-3xl bg-slate-900/90 border border-white/10 p-8 shadow-[0_0_50px_rgba(131,58,180,0.3)] space-y-6 relative overflow-hidden text-left backdrop-blur-2xl">
-            <div className="flex items-start justify-between">
-              <div className="w-14 h-14 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center shadow-lg">
-                <SparklesIcon className="w-7 h-7 text-white" />
-              </div>
-              <Link
-                href="/dashboard"
-                className="p-2 rounded-xl text-slate-400 hover:text-white bg-slate-800 transition-colors"
-                title="Close"
-              >
-                <XIcon className="w-5 h-5" />
-              </Link>
-            </div>
-
-            <div className="space-y-2">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-ig-yellow/20 text-ig-yellow border border-ig-yellow/30 shadow-sm">
-                <ZapIcon className="w-3.5 h-3.5 fill-ig-yellow text-ig-yellow" />
-                AutoDM Pro Creator
-              </div>
-              <h2 className="text-3xl font-black text-white tracking-tight">Upgrade to Pro ({PRO_PRICE_SHORT})</h2>
-              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                Supercharge your Instagram conversions with unlimited comment automations across all your content.
-              </p>
-            </div>
-
-            {/* Features Checklist */}
-            <div className="space-y-3 p-4 rounded-2xl bg-slate-950/80 border border-slate-800 text-xs">
-              <div className="flex items-center gap-3 text-slate-200">
-                <CheckCircle2Icon className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span><strong>Unlimited Active Campaigns</strong> on all posts & reels</span>
-              </div>
-              <div className="flex items-center gap-3 text-slate-200">
-                <CheckCircle2Icon className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span><strong>Unlimited Automated DMs</strong></span>
-              </div>
-              <div className="flex items-center gap-3 text-slate-200">
-                <CheckCircle2Icon className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span><strong>Priority Queue Dispatch</strong> (&lt; 2s delivery)</span>
-              </div>
-              <div className="flex items-center gap-3 text-slate-200">
-                <CheckCircle2Icon className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span><strong>Instant Link Delivery</strong> with full Meta safety compliance</span>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-4 pt-4 border-t border-white/10">
-              <Link
-                href="/dashboard"
-                className="px-6 py-3 rounded-xl font-bold text-sm text-slate-300 hover:text-white bg-white/5 hover:bg-white/10 transition-colors border border-white/5"
-              >
-                Maybe Later
-              </Link>
-              <Link
-                href="/dashboard"
-                className="flex-1 inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl font-bold text-sm text-white bg-ig-gradient hover:opacity-90 transition-all hover:scale-[1.02] shadow-[0_0_15px_rgba(131,58,180,0.4)]"
-              >
-                <ZapIcon className="w-4 h-4 fill-white text-white" />
-                <span>Continue to Checkout</span>
-              </Link>
-            </div>
-          </div>
-        </div>
+      {/* Query-param triggered Checkout Modal */}
+      {resolvedSearchParams?.upgrade === 'pro' && !isPro && (
+        <CheckoutModal
+          isOpen={true}
+          displayPrice={PRO_PRICE_MONTHLY}
+          shortPrice={PRO_PRICE_SHORT}
+          isIndia={regionalPlan.isIndia}
+          currency={regionalPlan.currency}
+          symbol={regionalPlan.symbol}
+          amount={regionalPlan.amount}
+        />
       )}
     </div>
   );

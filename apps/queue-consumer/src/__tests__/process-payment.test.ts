@@ -1,0 +1,195 @@
+// apps/queue-consumer/src/__tests__/process-payment.test.ts
+
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { processPayment } from "../process-payment";
+import type { Job } from "bullmq";
+import type { PaymentQueueMessage } from "@AutoDM/shared";
+
+describe("processPayment - Subscription Fulfillment & Idempotency", () => {
+  let mockSupabase: any;
+  let mockRedis: any;
+
+  beforeEach(() => {
+    mockRedis = {
+      del: vi.fn().mockResolvedValue(1),
+    };
+
+    mockSupabase = {
+      from: vi.fn(),
+    };
+  });
+
+  it("should successfully fulfill a new payment and activate Pro plan", async () => {
+    const job = {
+      id: "job_1",
+      data: {
+        provider: "cashfree" as const,
+        eventType: "PAYMENT_SUCCESS_WEBHOOK",
+        orderId: "cf_ord_123",
+        paymentId: "pay_999",
+        amount: 799,
+        currency: "INR",
+        status: "SUCCESS" as const,
+        userId: "user_uuid_1",
+        paymentMethod: "upi",
+        paymentTime: "2026-09-01T12:00:00.000Z",
+        enqueuedAt: "2026-09-01T12:00:01.000Z",
+      } as PaymentQueueMessage,
+    } as Job<PaymentQueueMessage>;
+
+    // 1. Idempotency check: not processed yet
+    const maybeSingleMock = vi.fn().mockResolvedValue({ data: null, error: null });
+    const eqMock = vi.fn().mockReturnValue({ maybeSingle: maybeSingleMock });
+    const selectMock = vi.fn().mockReturnValue({ eq: eqMock });
+
+    // 2. Insert into webhook_events
+    const eventInsertMock = vi.fn().mockResolvedValue({ error: null });
+
+    // 3. Upsert subscriptions
+    const subUpsertMock = vi.fn().mockResolvedValue({ error: null });
+
+    // 4. Insert payment_transactions
+    const txInsertMock = vi.fn().mockResolvedValue({ error: null });
+
+    mockSupabase.from.mockImplementation((table: string) => {
+      if (table === "webhook_events") {
+        return {
+          select: selectMock,
+          insert: eventInsertMock,
+        };
+      }
+      if (table === "subscriptions") {
+        return {
+          upsert: subUpsertMock,
+        };
+      }
+      if (table === "payment_transactions") {
+        return {
+          insert: txInsertMock,
+        };
+      }
+      return {};
+    });
+
+    const result = await processPayment(job, mockSupabase, mockRedis);
+
+    expect(result.status).toBe("fulfilled");
+    expect(result.plan).toBe("pro");
+    expect(subUpsertMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        user_id: "user_uuid_1",
+        plan: "pro",
+        status: "active",
+        payment_provider: "cashfree",
+        provider_order_id: "cf_ord_123",
+        provider_payment_id: "pay_999",
+      }),
+      { onConflict: "user_id" }
+    );
+    expect(txInsertMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        user_id: "user_uuid_1",
+        provider: "cashfree",
+        order_id: "cf_ord_123",
+        payment_id: "pay_999",
+        amount: 799,
+        currency: "INR",
+        status: "success",
+      })
+    );
+    expect(mockRedis.del).toHaveBeenCalledWith("cache:subscription:user_uuid_1");
+    expect(mockRedis.del).toHaveBeenCalledWith("sub:user:user_uuid_1");
+  });
+
+  it("should skip duplicate webhook deliveries (idempotency via select)", async () => {
+    const job = {
+      id: "job_2",
+      data: {
+        provider: "cashfree" as const,
+        eventType: "PAYMENT_SUCCESS_WEBHOOK",
+        orderId: "cf_ord_123",
+        paymentId: "pay_already_processed",
+        amount: 799,
+        currency: "INR",
+        status: "SUCCESS" as const,
+        userId: "user_uuid_1",
+        enqueuedAt: "2026-09-01T12:00:01.000Z",
+      } as PaymentQueueMessage,
+    } as Job<PaymentQueueMessage>;
+
+    // Idempotency check: already exists
+    const maybeSingleMock = vi.fn().mockResolvedValue({
+      data: { id: "event_1", processed_at: "2026-09-01T11:00:00Z" },
+      error: null,
+    });
+    const eqMock = vi.fn().mockReturnValue({ maybeSingle: maybeSingleMock });
+    const selectMock = vi.fn().mockReturnValue({ eq: eqMock });
+
+    mockSupabase.from.mockImplementation((table: string) => {
+      if (table === "webhook_events") {
+        return { select: selectMock };
+      }
+      return {};
+    });
+
+    const result = await processPayment(job, mockSupabase, mockRedis);
+
+    expect(result.status).toBe("already_processed");
+    expect(mockRedis.del).not.toHaveBeenCalled();
+  });
+
+  it("should handle race conditions gracefully if insert hits duplicate key error (23505)", async () => {
+    const job = {
+      id: "job_race",
+      data: {
+        provider: "cashfree" as const,
+        eventType: "PAYMENT_SUCCESS_WEBHOOK",
+        orderId: "cf_ord_race",
+        paymentId: "pay_race_123",
+        amount: 799,
+        currency: "INR",
+        status: "SUCCESS" as const,
+        userId: "user_uuid_1",
+        enqueuedAt: "2026-09-01T12:00:01.000Z",
+      } as PaymentQueueMessage,
+    } as Job<PaymentQueueMessage>;
+
+    // Select doesn't find it yet (simulating simultaneous execution)
+    const maybeSingleMock = vi.fn().mockResolvedValue({ data: null, error: null });
+    const eqMock = vi.fn().mockReturnValue({ maybeSingle: maybeSingleMock });
+    const selectMock = vi.fn().mockReturnValue({ eq: eqMock });
+
+    // Insert fails with unique violation code 23505
+    const eventInsertMock = vi.fn().mockResolvedValue({
+      error: { code: "23505", message: "duplicate key value violates unique constraint" },
+    });
+
+    mockSupabase.from.mockImplementation((table: string) => {
+      if (table === "webhook_events") {
+        return {
+          select: selectMock,
+          insert: eventInsertMock,
+        };
+      }
+      return {};
+    });
+
+    const result = await processPayment(job, mockSupabase, mockRedis);
+
+    expect(result.status).toBe("already_processed");
+    expect(mockRedis.del).not.toHaveBeenCalled();
+  });
+
+  it("should throw an error if required job fields are missing", async () => {
+    const invalidJob = {
+      id: "job_3",
+      data: {
+        provider: "cashfree" as const,
+      } as any,
+    } as Job<PaymentQueueMessage>;
+
+    await expect(processPayment(invalidJob, mockSupabase, mockRedis)).rejects.toThrow(
+      "Missing required payment job fields"
+    );
+  });
+});

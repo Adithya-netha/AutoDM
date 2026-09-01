@@ -242,7 +242,7 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
   const [subRes, campaignsCountRes, igAccountRes] = await Promise.all([
     supabase.from('subscriptions').select('plan, status').eq('user_id', user.id).maybeSingle(),
     supabase.from('campaigns').select('id', { count: 'exact', head: true }).eq('user_id', user.id),
-    supabase.from('instagram_accounts').select('id, connection_status').eq('user_id', user.id).order('connected_at', { ascending: false }).limit(1).maybeSingle(),
+    supabase.from('instagram_accounts').select('id, connection_status').eq('user_id', user.id).order('connected_at', { ascending: false }).maybeSingle(),
   ]);
 
   if (!igAccountRes.data || igAccountRes.data.connection_status !== 'connected') {

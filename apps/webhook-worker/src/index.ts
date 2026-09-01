@@ -2,8 +2,9 @@ import express, { type Request, type Response } from "express";
 import dotenv from "dotenv";
 import { Queue } from "bullmq";
 import IORedis from "ioredis";
-import { createLogger } from "@AutoDM/shared";
+import { createLogger, type PaymentQueueMessage } from "@AutoDM/shared";
 import { verifyMetaSignature } from "./verify-signature";
+import { verifyCashfreeSignature } from "./verify-cashfree-signature";
 import { extractCommentsFromPayload } from "./parse-comment";
 import { matchAndEnqueueComments } from "./match-campaigns";
 
@@ -29,11 +30,12 @@ const redisUrl = process.env.REDIS_URL || "redis://localhost:6379";
 const redis = new IORedis(redisUrl, { maxRetriesPerRequest: null });
 redis.on("error", (err) => log.error("Redis client error", { err }));
 
-// Initialize BullMQ Queue
+// Initialize BullMQ Queues
 const redisConnection = new IORedis(redisUrl, { maxRetriesPerRequest: null });
 redisConnection.on("error", (err) => log.error("BullMQ Redis error", { err }));
 
 const sendQueue = new Queue("SEND_QUEUE", { connection: redisConnection });
+const paymentQueue = new Queue<PaymentQueueMessage>("PAYMENT_QUEUE", { connection: redisConnection });
 
 // Raw body is required for HMAC verification. Cap payload size to protect memory
 // during traffic spikes (Meta webhook payloads are small; 256kb is generous).
@@ -134,7 +136,124 @@ app.post("/api/webhooks/meta", async (req: RequestWithRawBody, res: Response) =>
 });
 
 
-// Graceful shutdown — close every open handle (HTTP server, queue, both Redis connections)
+// 3. POST ingestion for Cashfree Payments Webhook
+app.post("/api/webhooks/cashfree", async (req: RequestWithRawBody, res: Response) => {
+  try {
+    const rawBody = req.rawBody;
+    const signature = req.header("x-webhook-signature") || null;
+    const timestamp = req.header("x-webhook-timestamp") || null;
+    const secretKey = process.env.CASHFREE_SECRET_KEY || "";
+
+    if (!rawBody) {
+      log.warn("Missing raw body in Cashfree webhook request");
+      return res.status(400).send("Missing raw body");
+    }
+
+    // 1. Verify Cashfree HMAC-SHA256 signature
+    const isValid = verifyCashfreeSignature(rawBody, signature, timestamp, secretKey);
+    if (!isValid) {
+      log.warn("Invalid Cashfree webhook signature", { signature, timestamp });
+      return res.status(401).send("Invalid signature");
+    }
+
+    const payload = req.body;
+    const eventType = payload?.type || "UNKNOWN";
+    log.info("Cashfree webhook event received", { eventType, type: eventType });
+
+    // 2. Extract payment event data and enqueue for background processing
+    const isSuccessEvent =
+      eventType === "PAYMENT_SUCCESS_WEBHOOK" ||
+      eventType === "ORDER_PAID_SUCCESS" ||
+      (eventType === "PAYMENT_LINK_EVENT" && payload?.data?.link_status === "PAID");
+
+    if (isSuccessEvent) {
+      const order = payload?.data?.order;
+      const payment = payload?.data?.payment;
+      const customer = payload?.data?.customer_details;
+
+      const orderId = String(order?.order_id || payload?.data?.link_id || payload?.data?.order_id || "");
+      const paymentId = String(payment?.cf_payment_id || payload?.data?.payment_id || payload?.data?.cf_payment_id || orderId);
+      const userId = String(customer?.customer_id || payload?.data?.customer_details?.customer_id || payload?.data?.customer_id || "");
+
+      if (!orderId || !paymentId || !userId) {
+        log.warn("Malformed Cashfree PAYMENT_SUCCESS payload — missing identifiers", {
+          orderId,
+          paymentId,
+          userId,
+          payload,
+        });
+        return res.status(200).send("OK");
+      }
+
+      const amount =
+        Number(payment?.payment_amount) ||
+        Number(order?.order_amount) ||
+        Number(payload?.data?.link_amount_paid) ||
+        Number(payload?.data?.link_amount) ||
+        0;
+
+      const currency = String(
+        payment?.payment_currency ||
+        order?.order_currency ||
+        payload?.data?.link_currency ||
+        "INR"
+      );
+
+      const paymentMethod = String(
+        payment?.payment_group ||
+        payload?.data?.payment_method ||
+        "upi"
+      );
+
+      const paymentTime = payment?.payment_time
+        ? String(payment.payment_time)
+        : payload?.event_time
+        ? String(payload.event_time)
+        : new Date().toISOString();
+
+      await paymentQueue.add("process-cashfree-payment", {
+        provider: "cashfree",
+        eventType,
+        orderId,
+        paymentId,
+        amount,
+        currency,
+        status: "SUCCESS",
+        userId,
+        paymentMethod,
+        paymentTime,
+        rawPayload: payload,
+        enqueuedAt: new Date().toISOString(),
+      });
+
+      log.info("Enqueued Cashfree payment success job", {
+        orderId,
+        paymentId,
+        userId,
+        amount,
+        currency,
+      });
+    } else if (
+      eventType === "PAYMENT_FAILED_WEBHOOK" ||
+      eventType === "USER_DROPPED_WEBHOOK" ||
+      eventType === "PAYMENT_USER_DROPPED_WEBHOOK"
+    ) {
+      log.info("Cashfree non-success event recorded", {
+        eventType,
+        orderId: payload?.data?.order?.order_id || payload?.data?.link_id,
+        paymentId: payload?.data?.payment?.cf_payment_id,
+      });
+    }
+
+    // Always acknowledge Cashfree with 200 OK
+    return res.status(200).send("OK");
+  } catch (error: any) {
+    log.error("Unhandled error in POST /api/webhooks/cashfree", { err: error });
+    return res.status(200).send("OK");
+  }
+});
+
+// Graceful shutdown — close every open handle (HTTP server, queues, Redis connections)
 const server = app.listen(port, () => {
   log.info(`Webhook worker listening on port ${port}`);
 });
@@ -147,6 +266,7 @@ const shutdown = async () => {
   server.close();
   try {
     await sendQueue.close();
+    await paymentQueue.close();
     await redisConnection.quit();
     await redis.quit();
   } catch (err) {
