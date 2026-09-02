@@ -3,7 +3,7 @@
 // Calculates pricing and gateway selection strictly on the backend.
 
 import { createNextServerClient } from "@AutoDM/db";
-import { createLogger } from "@AutoDM/shared";
+import { createLogger, type BillingInterval } from "@AutoDM/shared";
 import { cookies, headers } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 import { createCashfreePaymentLink } from "../../../../lib/payments/cashfree-client";
@@ -25,16 +25,18 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized. Please sign in to upgrade." }, { status: 401 });
     }
 
-    // 2. Parse client input (e.g. optional phone number)
-    let body: { phone?: string } = {};
+    // 2. Parse client input (billingCycle and optional phone) — NEVER trust client-provided prices
+    let body: { phone?: string; billingCycle?: string } = {};
     try {
       body = await request.json();
     } catch {
       // Empty body is acceptable
     }
 
-    // 3. Resolve regional pricing and provider on the server (Zero hardcoded / untrusted client price)
-    const regionalPlan = resolveRegionalPricing(reqHeaders, cookieStore);
+    const billingCycle: BillingInterval = body.billingCycle === "yearly" ? "yearly" : "monthly";
+
+    // 3. Resolve regional pricing and provider strictly on the server from process.env and geo headers
+    const regionalPlan = resolveRegionalPricing(reqHeaders, cookieStore, billingCycle);
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || new URL(request.url).origin;
     const webhookWorkerUrl = process.env.WEBHOOK_WORKER_URL || process.env.BACKEND_WEBHOOK_URL;
 
@@ -43,13 +45,15 @@ export async function POST(request: NextRequest) {
       email: user.email,
       country: regionalPlan.isIndia ? "IN" : "GLOBAL",
       provider: regionalPlan.provider,
+      billingCycle,
       amount: regionalPlan.amount,
       currency: regionalPlan.currency,
     });
 
     // 4. Handle India / Cashfree Hosted Payment Link
     if (regionalPlan.isIndia || regionalPlan.provider === "cashfree") {
-      const linkId = `cf_lnk_${user.id.slice(0, 8)}_${Date.now()}`;
+      const cycleSuffix = billingCycle === "yearly" ? "yr" : "mo";
+      const linkId = `cf_${cycleSuffix}_${user.id.slice(0, 8)}_${Date.now()}`;
       const returnUrl = `${appUrl}/dashboard?payment=success&link_id={link_id}`;
       const notifyUrl = webhookWorkerUrl ? `${webhookWorkerUrl}/api/webhooks/cashfree` : undefined;
 
@@ -63,12 +67,13 @@ export async function POST(request: NextRequest) {
         customerName: user.user_metadata?.full_name || user.email?.split("@")[0] || "AutoDM Creator",
         returnUrl,
         notifyUrl,
-        purpose: `AutoDM Pro Plan (${regionalPlan.displayPrice})`,
+        purpose: `AutoDM Pro ${billingCycle === "yearly" ? "Yearly (20% OFF)" : "Monthly"} (${regionalPlan.displayPrice})`,
       });
 
       return NextResponse.json({
         success: true,
         provider: "cashfree" as const,
+        billingCycle,
         paymentUrl: linkResult.linkUrl,
         linkId: linkResult.linkId,
         amount: regionalPlan.amount,
@@ -78,18 +83,24 @@ export async function POST(request: NextRequest) {
     }
 
     // 5. Handle International / Dodo Payments Gateway (Phase 2 Ready)
-    return NextResponse.json({
-      success: true,
-      provider: "dodo" as const,
-      message: "International payments via Dodo Payments will open shortly. Please contact support or pay via UPI/INR.",
-      amount: regionalPlan.amount,
-      currency: regionalPlan.currency,
-      symbol: regionalPlan.symbol,
-    });
-  } catch (error: any) {
-    log.error("Order creation failed", { error: error.message, stack: error.stack });
     return NextResponse.json(
-      { error: error?.response?.data?.message || error.message || "Failed to initialize payment session." },
+      {
+        success: false,
+        error: "DropAutopilot is coming soon for global creators! We are not accepting international payments at this moment. Stay tuned!",
+        provider: "dodo" as const,
+        billingCycle,
+        amount: regionalPlan.amount,
+        currency: regionalPlan.currency,
+        symbol: regionalPlan.symbol,
+      },
+      { status: 400 }
+    );
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Failed to initialize payment session.";
+    const stack = error instanceof Error ? error.stack : undefined;
+    log.error("Order creation failed", { error: message, stack });
+    return NextResponse.json(
+      { error: message },
       { status: 500 }
     );
   }

@@ -5,7 +5,7 @@ import { createNextServerClient } from "@AutoDM/db";
 import { createLogger } from "@AutoDM/shared";
 import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
-import { fetchCashfreeOrder } from "../../../../lib/payments/cashfree-client";
+import { fetchCashfreeOrder, fetchCashfreePaymentLink } from "../../../../lib/payments/cashfree-client";
 
 const log = createLogger("Payments.API.VerifyOrder");
 
@@ -15,9 +15,10 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const orderId = searchParams.get("order_id")?.trim();
+    const linkId = searchParams.get("link_id")?.trim();
 
-    if (!orderId) {
-      return NextResponse.json({ error: "Missing order_id query parameter" }, { status: 400 });
+    if (!orderId && !linkId) {
+      return NextResponse.json({ error: "Missing order_id or link_id query parameter" }, { status: 400 });
     }
 
     const cookieStore = await cookies();
@@ -31,31 +32,55 @@ export async function GET(request: NextRequest) {
 
     // 2. Ownership verification: Prevent IDOR / querying arbitrary orders
     const userPrefix = user.id.slice(0, 8);
-    if (!orderId.includes(userPrefix)) {
-      log.warn("Unauthorized order verification attempt", { orderId, userId: user.id });
+    const targetId = (linkId || orderId) as string;
+    if (!targetId.includes(userPrefix)) {
+      log.warn("Unauthorized order verification attempt", { targetId, userId: user.id });
       return NextResponse.json({ error: "Forbidden: Order does not belong to the current user" }, { status: 403 });
     }
 
-    // 3. Fetch payments for this order from Cashfree
-    log.info("Verifying Cashfree order status", { orderId, userId: user.id });
-    const payments = await fetchCashfreeOrder(orderId);
+    // 3. Fetch status from Cashfree
+    let isSuccess = false;
+    let paymentId: string | null = null;
 
-    // Check if any payment for this order succeeded
-    const isSuccess = Array.isArray(payments) && payments.some(
-      (p: any) => p.payment_status === "SUCCESS"
-    );
+    if (linkId) {
+      log.info("Verifying Cashfree payment link status", { linkId, userId: user.id });
+      const linkData = await fetchCashfreePaymentLink(linkId);
+      isSuccess = linkData?.link_status === "PAID";
+      if (Array.isArray(linkData?.payments)) {
+        const successfulPayment = linkData.payments.find(
+          (p: { payment_status?: string }) => p.payment_status === "SUCCESS"
+        );
+        if (successfulPayment?.cf_payment_id) {
+          paymentId = String(successfulPayment.cf_payment_id);
+        }
+      }
+    } else if (orderId) {
+      log.info("Verifying Cashfree order status", { orderId, userId: user.id });
+      const payments = await fetchCashfreeOrder(orderId);
+      const successfulPayment = Array.isArray(payments) && payments.find(
+        (p: { payment_status?: string }) => p.payment_status === "SUCCESS"
+      );
+      isSuccess = Boolean(successfulPayment);
+      if (successfulPayment && typeof successfulPayment === "object" && "cf_payment_id" in successfulPayment) {
+        paymentId = String((successfulPayment as { cf_payment_id: string | number }).cf_payment_id);
+      }
+    }
 
     // 4. Return sanitized status without exposing raw internal/banking payloads
     return NextResponse.json({
       success: true,
-      orderId,
+      targetId,
+      orderId: orderId || null,
+      linkId: linkId || null,
+      paymentId,
       isSuccess,
       status: isSuccess ? "SUCCESS" : "PENDING",
     });
-  } catch (error: any) {
-    log.error("Order verification failed", { error: error.message });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Failed to verify order";
+    log.error("Order verification failed", { error: message });
     return NextResponse.json(
-      { error: error?.message || "Failed to verify order" },
+      { error: message },
       { status: 500 }
     );
   }

@@ -247,7 +247,7 @@ app.post("/api/webhooks/cashfree", async (req: RequestWithRawBody, res: Response
 
     // Always acknowledge Cashfree with 200 OK
     return res.status(200).send("OK");
-  } catch (error: any) {
+  } catch (error: unknown) {
     log.error("Unhandled error in POST /api/webhooks/cashfree", { err: error });
     return res.status(200).send("OK");
   }

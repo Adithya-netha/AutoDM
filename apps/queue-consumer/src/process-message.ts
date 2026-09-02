@@ -42,8 +42,22 @@ function getIgClient(env: NodeJS.ProcessEnv): InstagramClient {
   return cachedIgClient;
 }
 
+interface CachedToken {
+  token: string;
+  expiresAt: number;
+}
+
+const tokenMemoryCache = new Map<string, CachedToken>();
+const TOKEN_MEMORY_TTL_MS = 60 * 1000; // 60s in worker memory
+
+/** Clears the in-memory access token cache (useful for test isolation). */
+export function clearTokenMemoryCache(): void {
+  tokenMemoryCache.clear();
+}
+
 /** Evicts cached IG account metadata (e.g. after a hard token error). */
 async function invalidateAccountCache(redis: Redis, igAccountId: string): Promise<void> {
+  tokenMemoryCache.delete(igAccountId);
   await redis.del(`cache:ig_account:${igAccountId}`).catch(() => {});
 }
 
@@ -143,11 +157,18 @@ export async function processMessage(
   if (!subscription) {
     const { data: dbSub } = await supabase
       .from("subscriptions")
-      .select("plan, status, dms_sent_this_month")
+      .select("plan, status, dms_sent_this_month, max_sends_per_month, max_campaigns, custom_plan_name")
       .eq("user_id", campaign.user_id)
       .maybeSingle();
 
-    subscription = dbSub || { plan: "free", status: "inactive", dms_sent_this_month: 0 };
+    subscription = dbSub || {
+      plan: "free",
+      status: "inactive",
+      dms_sent_this_month: 0,
+      max_sends_per_month: null,
+      max_campaigns: null,
+      custom_plan_name: null,
+    };
     await redis.set(subCacheKey, JSON.stringify(subscription), "EX", CACHE_TTL_SECONDS);
   }
 
@@ -158,18 +179,23 @@ export async function processMessage(
   const monthKey = `stats:user_month_dms:${campaign.user_id}:${startOfMonth.getUTCFullYear()}_${startOfMonth.getUTCMonth() + 1}`;
   let preIncremented = false;
 
-  // 4. Enforce monthly free cap with ATOMIC PRE-INCREMENT before Meta send
-  if (plan.id === "free") {
+  // 4. Enforce monthly plan cap with ATOMIC PRE-INCREMENT before Meta send (Free: 1,000 / Pro: 100,000)
+  if (typeof plan.maxSendsPerMonth === "number" && plan.maxSendsPerMonth > 0) {
     const currentCount = await redis.incr(monthKey);
     preIncremented = true;
     // Set 35-day expiry on first touch
     await redis.expire(monthKey, 86400 * 35, "NX");
 
     if (currentCount > plan.maxSendsPerMonth) {
-      log.info("Free monthly cap exceeded — dropping job", { userId: campaign.user_id });
+      log.info(`${plan.name} monthly quota cap exceeded — dropping job`, {
+        userId: campaign.user_id,
+        plan: plan.id,
+        currentCount,
+        maxSendsPerMonth: plan.maxSendsPerMonth,
+      });
       await redis.decr(monthKey);
       preIncremented = false;
-      await logRateLimited(supabase, payload, "free_tier_monthly_cap", campaign.user_id);
+      await logRateLimited(supabase, payload, `${plan.id}_tier_monthly_cap`, campaign.user_id);
       return;
     }
   }
@@ -199,15 +225,29 @@ export async function processMessage(
     throw new DelayedError();
   }
 
-  // 6. Fetch access token securely — tokens live exclusively in the
-  //    service-role-only instagram_tokens table
-  const { data: tokenRow } = await supabase
-    .from("instagram_tokens")
-    .select("access_token")
-    .eq("account_id", igAccountMeta.id)
-    .maybeSingle();
+  // 6. Fetch access token securely — check worker in-memory cache first,
+  //    falling back to service-role-only instagram_tokens table.
+  let accessToken: string | null = null;
+  const cachedTokenEntry = tokenMemoryCache.get(igAccountMeta.id);
+  const now = Date.now();
 
-  const accessToken = tokenRow?.access_token ?? null;
+  if (cachedTokenEntry && cachedTokenEntry.expiresAt > now) {
+    accessToken = cachedTokenEntry.token;
+  } else {
+    const { data: tokenRow } = await supabase
+      .from("instagram_tokens")
+      .select("access_token")
+      .eq("account_id", igAccountMeta.id)
+      .maybeSingle();
+
+    if (tokenRow?.access_token) {
+      accessToken = tokenRow.access_token;
+      tokenMemoryCache.set(igAccountMeta.id, {
+        token: accessToken,
+        expiresAt: now + TOKEN_MEMORY_TTL_MS,
+      });
+    }
+  }
 
   if (!accessToken) {
     log.error("Missing access token for connected account", { accountId: igAccountMeta.id });

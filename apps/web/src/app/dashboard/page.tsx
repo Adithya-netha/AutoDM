@@ -1,5 +1,5 @@
 import { getEffectivePlan, isProActive, PLANS } from '@AutoDM/shared';
-import { createServiceClient } from '@AutoDM/db';
+import { createServiceClient, fulfillProSubscription } from '@AutoDM/db';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { headers, cookies } from 'next/headers';
@@ -8,7 +8,7 @@ import CampaignList, { type CampaignWithStats } from './components/CampaignList'
 import UpgradeButton from '../../components/payments/UpgradeButton';
 import CheckoutModal from '../../components/payments/CheckoutModal';
 import { getWebRedis, ensureConnected } from '../../lib/redis';
-import { resolveRegionalPricing } from '../../lib/payments/geo';
+import { resolveFullRegionalPricingBundle } from '../../lib/payments/geo';
 import { fetchCashfreePaymentLink, fetchCashfreeOrder } from '../../lib/payments/cashfree-client';
 import {
   getDashboardUser,
@@ -61,7 +61,7 @@ export default async function DashboardPage({
       let shouldRedirect = false;
       try {
         let isPaid = false;
-        let amount: number = PLANS.pro.priceInrMonthly;
+        let amount = 0;
         let currency = 'INR';
         let verifiedCustomerId: string | null = null;
         let verifiedPaymentId = targetId;
@@ -71,17 +71,20 @@ export default async function DashboardPage({
           if (linkData?.link_status === 'PAID') {
             verifiedCustomerId = linkData?.customer_details?.customer_id || null;
             isPaid = true;
-            amount = linkData.link_amount_paid || linkData.link_amount || PLANS.pro.priceInrMonthly;
+            amount = Number(linkData.link_amount_paid || linkData.link_amount || 0);
             currency = linkData.link_currency || 'INR';
           }
         } else if (orderId) {
           const payments = await fetchCashfreeOrder(orderId);
           if (Array.isArray(payments)) {
-            const successPayment = payments.find((p: any) => p.payment_status === 'SUCCESS');
+            const successPayment = payments.find(
+              (p: { payment_status?: string; cf_payment_id?: string | number; payment_amount?: number | string; payment_currency?: string }) =>
+                p.payment_status === 'SUCCESS'
+            );
             if (successPayment) {
               isPaid = true;
               verifiedPaymentId = String(successPayment.cf_payment_id || targetId);
-              amount = Number(successPayment.payment_amount) || PLANS.pro.priceInrMonthly;
+              amount = Number(successPayment.payment_amount) || 0;
               currency = successPayment.payment_currency || 'INR';
               if (orderId.includes(user.id.slice(0, 8))) {
                 verifiedCustomerId = user.id;
@@ -98,56 +101,29 @@ export default async function DashboardPage({
 
         if (isPaid && isOwner) {
           const supabaseAdmin = createServiceClient();
+          const isYearly = (currency === 'INR' && amount >= 5000) || (currency === 'USD' && amount >= 50) || targetId.includes('_yr_');
+          await fulfillProSubscription({
+            supabase: supabaseAdmin,
+            userId: user.id,
+            orderId: targetId,
+            paymentId: verifiedPaymentId,
+            provider: 'cashfree',
+            amount,
+            currency,
+            isYearly,
+          });
 
-          // Idempotency: Check if this payment/order was already fulfilled (prevents renewal duplication on refresh)
-          const { data: existingTx } = await supabaseAdmin
-            .from('payment_transactions')
-            .select('id')
-            .eq('order_id', targetId)
-            .maybeSingle();
-
-          if (!existingTx) {
-            const renewsAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
-
-            // Record webhook event to coordinate with background queue worker
-            await supabaseAdmin.from('webhook_events').insert({
-              external_id: verifiedPaymentId,
-              source: 'cashfree',
-              received_at: new Date().toISOString(),
-              processed_at: new Date().toISOString(),
-            });
-
-            await supabaseAdmin
-              .from('subscriptions')
-              .upsert({
-                user_id: user.id,
-                plan: 'pro',
-                status: 'active',
-                payment_provider: 'cashfree',
-                provider_order_id: targetId,
-                provider_payment_id: verifiedPaymentId,
-                renews_at: renewsAt,
-                last_payment_at: new Date().toISOString(),
-                updated_at: new Date().toISOString(),
-              }, { onConflict: 'user_id' });
-
-            // Record transaction receipt
-            await supabaseAdmin.from('payment_transactions').insert({
-              user_id: user.id,
-              provider: 'cashfree',
-              payment_id: verifiedPaymentId,
-              order_id: targetId,
-              amount,
-              currency,
-              status: 'success',
-            });
-
-            // Evict Redis subscription cache for immediate effect across sending workers
+          // Invalidate Redis subscription cache so the upgraded status is reflected immediately
+          try {
             const redis = getWebRedis();
             if (redis) {
               await ensureConnected(redis);
               await redis.del(`cache:subscription:${user.id}`);
+              await redis.del(`sub:user:${user.id}`);
+              await redis.del(`user:${user.id}:plan`);
             }
+          } catch {
+            // Redis cache will naturally expire via TTL
           }
 
           // Trigger a clean redirect so the layout and page re-render with the updated Pro subscription immediately
@@ -165,10 +141,12 @@ export default async function DashboardPage({
 
   const reqHeaders = await headers();
   const cookieStore = await cookies();
-  const regionalPlan = resolveRegionalPricing(reqHeaders, cookieStore);
+  const pricingBundle = resolveFullRegionalPricingBundle(reqHeaders, cookieStore);
+  const regionalPlan = pricingBundle.monthly;
 
-  const PRO_PRICE_MONTHLY = regionalPlan.displayPrice;
-  const PRO_PRICE_SHORT = regionalPlan.shortPrice;
+  const PRO_PRICE_MONTHLY = pricingBundle.monthly.displayPrice;
+  const PRO_PRICE_YEARLY_MONTHLY = pricingBundle.yearly.displayPrice;
+  const PRO_PRICE_YEARLY_SHORT = pricingBundle.yearly.shortPrice;
 
   const [account, subscription, campaigns] = await Promise.all([
     getDashboardIgAccount(user.id),
@@ -200,16 +178,27 @@ export default async function DashboardPage({
   const canCreateMore = isPro || campaigns.length < effectivePlan.maxCampaigns;
 
   return (
-    <div className="space-y-8">
-      {/* Top Greeting & Header Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative z-10">
+    <div className="space-y-7 animate-fade-in">
+
+      {/* ── Page Header ─────────────────────────────────────────── */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-1">
         <div>
-          <h1 className="text-2xl sm:text-4xl font-black tracking-tight text-transparent bg-clip-text bg-ig-gradient flex items-center gap-3">
-            <span>Creator Studio</span>
-            <span className="w-2.5 h-2.5 rounded-full bg-ig-pink animate-pulse mt-1" />
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-300 mt-2">
-            Automate Instagram comments into private DMs, links, and leads on 100% autopilot.
+          <div className="flex items-center gap-2.5">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-surface-900 tracking-tight">
+              Creator Studio
+            </h1>
+            {isPro ? (
+              <span className="badge bg-brand-600 text-white text-[10px] font-bold tracking-wider shadow-xs uppercase">
+                {effectivePlan.id === 'enterprise' ? 'ENTERPRISE' : 'PRO'}
+              </span>
+            ) : (
+              <span className="badge bg-surface-100 text-surface-600 border border-surface-200 text-[10px] font-semibold">
+                Free Plan
+              </span>
+            )}
+          </div>
+          <p className="text-xs sm:text-sm text-surface-500 mt-1">
+            Automate Instagram comments into direct messages, links, and customer sales.
           </p>
         </div>
 
@@ -218,20 +207,21 @@ export default async function DashboardPage({
             {canCreateMore ? (
               <Link
                 href="/dashboard/new"
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl font-bold text-sm text-white bg-ig-gradient hover:opacity-90 transition-all hover:scale-105 shadow-[0_0_15px_rgba(225,48,108,0.3)]"
+                className="btn-brand px-5 py-2.5 text-xs sm:text-sm font-bold shadow-brand-md"
               >
-                <PlusIcon className="w-5 h-5" />
-                <span>Create Campaign</span>
+                <PlusIcon className="w-4 h-4" />
+                <span>New Campaign</span>
               </Link>
             ) : (
               <UpgradeButton
                 variant="outline"
-                displayPrice={PRO_PRICE_MONTHLY}
-                shortPrice={PRO_PRICE_SHORT}
+                pricingBundle={pricingBundle}
+                displayPrice={PRO_PRICE_YEARLY_MONTHLY}
+                shortPrice={PRO_PRICE_YEARLY_SHORT}
                 isIndia={regionalPlan.isIndia}
                 currency={regionalPlan.currency}
                 symbol={regionalPlan.symbol}
-                amount={regionalPlan.amount}
+                amount={pricingBundle.yearly.amount}
                 label="Upgrade for Unlimited Campaigns"
               />
             )}
@@ -239,161 +229,155 @@ export default async function DashboardPage({
         )}
       </div>
 
-      {/* Quotas & Overview Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
-        {/* Card 1: Subscription Tier */}
-        <div className="rounded-3xl p-7 bg-white/5 border border-white/10 backdrop-blur-xl shadow-xl flex flex-col justify-between space-y-5 hover:bg-white/10 transition-all">
+      {/* ── Stat Cards ──────────────────────────────────────────── */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5">
+
+        {/* Card 1: Plan */}
+        <div className="glass-card p-6 space-y-4 hover:-translate-y-0.5 transition-all duration-200">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-300 uppercase tracking-widest">
-              Current Plan
-            </span>
-            <div className="w-10 h-10 rounded-xl bg-ig-yellow/20 border border-ig-yellow/30 flex items-center justify-center text-ig-yellow shadow-sm">
-              <ZapIcon className="w-5 h-5" />
+            <span className="text-[11px] font-bold text-surface-400 uppercase tracking-wider">Current Tier</span>
+            <div className="w-9 h-9 rounded-xl bg-brand-50 flex items-center justify-center text-brand-600 shadow-xs">
+              <ZapIcon className="w-4 h-4" />
             </div>
           </div>
           <div>
-            <div className="text-2xl sm:text-3xl font-black text-white flex items-center gap-2">
-              <span>{effectivePlan.name} Plan</span>
-              {isPro && (
-                <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                  PRO
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-slate-400 mt-1">
+            <div className="text-2xl font-extrabold text-surface-900">{effectivePlan.name}</div>
+            <p className="text-xs text-surface-500 mt-1">
               {isPro
-                ? `${PRO_PRICE_MONTHLY} • Unlimited automations`
+                ? effectivePlan.id === 'enterprise'
+                  ? 'Custom Enterprise Quotas · Active'
+                  : `${PRO_PRICE_MONTHLY} · High-scale automations`
                 : FREE_PLAN_SUMMARY}
             </p>
           </div>
         </div>
 
-        {/* Card 2: Active Campaigns Usage */}
-        <div className="rounded-3xl p-7 bg-white/5 border border-white/10 backdrop-blur-xl shadow-xl flex flex-col justify-between space-y-5 hover:bg-white/10 transition-all">
+        {/* Card 2: Campaigns */}
+        <div className="glass-card p-6 space-y-4 hover:-translate-y-0.5 transition-all duration-200">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-300 uppercase tracking-widest">
-              Active Campaigns
-            </span>
-            <div className="w-10 h-10 rounded-xl bg-ig-purple/20 border border-ig-purple/30 flex items-center justify-center text-ig-purple shadow-sm">
-              <LayersIcon className="w-5 h-5" />
+            <span className="text-[11px] font-bold text-surface-400 uppercase tracking-wider">Active Campaigns</span>
+            <div className="w-9 h-9 rounded-xl bg-violet-50 flex items-center justify-center text-accent-violet shadow-xs">
+              <LayersIcon className="w-4 h-4" />
             </div>
           </div>
           <div>
-            <div className="text-2xl sm:text-3xl font-black text-white font-mono">
-              {campaigns.length}{' '}
-              <span className="text-sm font-normal text-slate-500 font-sans">
-                / {isPro ? 'Unlimited' : effectivePlan.maxCampaigns}
+            <div className="text-2xl font-extrabold text-surface-900 font-mono">
+              {campaigns.length}
+              <span className="text-sm font-normal text-surface-400 font-sans ml-1">
+                / {effectivePlan.maxCampaigns.toLocaleString()}
               </span>
             </div>
-            {!isPro && (
-              <div className="w-full bg-slate-800 rounded-full h-1.5 mt-2.5 overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all ${
-                    campaigns.length >= effectivePlan.maxCampaigns
-                      ? 'bg-ig-orange shadow-[0_0_10px_rgba(247,119,55,0.8)]'
-                      : 'bg-white shadow-[0_0_10px_rgba(255,255,255,0.5)]'
-                  }`}
-                  style={{
-                    width: `${Math.min((campaigns.length / effectivePlan.maxCampaigns) * 100, 100)}%`,
-                  }}
-                />
-              </div>
-            )}
-            <p className="text-xs text-slate-400 mt-1.5">
+            <div className="w-full bg-surface-100 rounded-full h-1.5 mt-3 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-300 ${
+                  campaigns.length >= effectivePlan.maxCampaigns
+                    ? 'bg-rose-500'
+                    : 'bg-brand-500'
+                }`}
+                style={{ width: `${Math.min((campaigns.length / effectivePlan.maxCampaigns) * 100, 100)}%` }}
+              />
+            </div>
+            <p className="text-xs text-surface-500 mt-2">
               {canCreateMore
-                ? `${isPro ? 'Unlimited slots available' : `${effectivePlan.maxCampaigns - campaigns.length} slot remaining`}`
-                : 'Free tier limit reached'}
+                ? `${(effectivePlan.maxCampaigns - campaigns.length).toLocaleString()} slot${effectivePlan.maxCampaigns - campaigns.length === 1 ? '' : 's'} remaining`
+                : `${effectivePlan.name} limit reached`}
             </p>
           </div>
         </div>
 
-        {/* Card 3: Monthly DMs Delivered */}
-        <div className="rounded-3xl p-7 bg-white/5 border border-white/10 backdrop-blur-xl shadow-xl flex flex-col justify-between space-y-5 hover:bg-white/10 transition-all">
+        {/* Card 3: DMs */}
+        <div className="glass-card p-6 space-y-4 hover:-translate-y-0.5 transition-all duration-200">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-300 uppercase tracking-widest">
-              DMs Sent This Month
-            </span>
-            <div className="w-10 h-10 rounded-xl bg-ig-pink/20 border border-ig-pink/30 flex items-center justify-center text-ig-pink shadow-sm">
-              <SendIcon className="w-5 h-5" />
+            <span className="text-[11px] font-bold text-surface-400 uppercase tracking-wider">DMs This Month</span>
+            <div className="w-9 h-9 rounded-xl bg-pink-50 flex items-center justify-center text-accent-pink shadow-xs">
+              <SendIcon className="w-4 h-4" />
             </div>
           </div>
           <div>
-            <div className="text-2xl sm:text-3xl font-black text-white font-mono">
-              {monthlySendsCount}{' '}
-              <span className="text-sm font-normal text-slate-500 font-sans">
-                / {isPro ? 'Unlimited' : PLANS.free.maxSendsPerMonth}
+            <div className="text-2xl font-extrabold text-surface-900 font-mono">
+              {monthlySendsCount.toLocaleString()}
+              <span className="text-sm font-normal text-surface-400 font-sans ml-1">
+                / {effectivePlan.maxSendsPerMonth.toLocaleString()}
               </span>
             </div>
-            {!isPro && (
-              <div className="w-full bg-slate-800 rounded-full h-1.5 mt-2.5 overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all ${
-                    monthlySendsCount >= PLANS.free.maxSendsPerMonth
-                      ? 'bg-ig-pink shadow-[0_0_10px_rgba(225,48,108,0.8)]'
-                      : 'bg-white shadow-[0_0_10px_rgba(255,255,255,0.5)]'
-                  }`}
-                  style={{
-                    width: `${Math.min((monthlySendsCount / PLANS.free.maxSendsPerMonth) * 100, 100)}%`,
-                  }}
-                />
-              </div>
-            )}
-            <p className="text-xs text-slate-400 mt-1.5">
+            <div className="w-full bg-surface-100 rounded-full h-1.5 mt-3 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-300 ${
+                  monthlySendsCount >= effectivePlan.maxSendsPerMonth
+                    ? 'bg-rose-500'
+                    : isPro
+                    ? 'bg-brand-500'
+                    : 'bg-accent-pink'
+                }`}
+                style={{ width: `${Math.min((monthlySendsCount / effectivePlan.maxSendsPerMonth) * 100, 100)}%` }}
+              />
+            </div>
+            <p className="text-xs text-surface-500 mt-2">
               {isPro
-                ? 'Unlimited automated sends'
-                : `${Math.max(0, PLANS.free.maxSendsPerMonth - monthlySendsCount)} sends remaining this month`}
+                ? `${Math.max(0, effectivePlan.maxSendsPerMonth - monthlySendsCount).toLocaleString()} sends remaining this month`
+                : `${Math.max(0, effectivePlan.maxSendsPerMonth - monthlySendsCount).toLocaleString()} sends remaining this month`}
             </p>
           </div>
         </div>
       </div>
 
-      {/* Upgrade Banner for Free Creators */}
+      {/* ── Upgrade Banner ──────────────────────────────────────── */}
       {!isPro && (
-        <div className="relative overflow-hidden rounded-3xl bg-white/5 border border-white/10 p-7 sm:p-9 shadow-2xl backdrop-blur-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 hover:border-white/20 transition-all">
-          <div className="absolute -top-24 -right-24 w-48 h-48 bg-ig-purple rounded-full blur-[80px] opacity-20 pointer-events-none" />
-          <div className="space-y-2 max-w-xl relative z-10">
-            <div className="flex items-center gap-3">
-              <SparklesIcon className="w-6 h-6 text-ig-yellow" />
-              <h3 className="text-base font-bold text-white">
-                Unlock AutoDM Pro for Unlimited Campaigns & DMs
+        <div className="glass-card p-6 sm:p-7 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 border-l-4 border-l-brand-500 bg-brand-50/50">
+          <div className="space-y-2 max-w-xl">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-brand-gradient flex items-center justify-center text-white shadow-xs">
+                <SparklesIcon className="w-4 h-4" />
+              </div>
+              <h3 className="text-sm font-bold text-surface-900 flex items-center gap-2">
+                <span>Unlock AutoDM Pro — Unlimited Automations</span>
+                <span className="badge bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-extrabold">
+                  SAVE {pricingBundle.discountPercent}% YEARLY
+                </span>
               </h3>
             </div>
-            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              Never worry about monthly send limits or campaign caps. Automate all your reels, posts, and product launches for just <strong className="text-white">{PRO_PRICE_MONTHLY}</strong>.
+            <p className="text-xs text-surface-600 leading-relaxed">
+              Never worry about monthly limits or campaign caps. Scale your sales 24/7 on autopilot for just{' '}
+              <strong className="text-emerald-700">{pricingBundle.yearly.displayPrice}</strong> with annual billing (or{' '}
+              <strong className="text-surface-900">{pricingBundle.monthly.displayPrice}</strong> billed monthly).
             </p>
           </div>
-          <UpgradeButton
-            variant="gradient"
-            displayPrice={PRO_PRICE_MONTHLY}
-            shortPrice={PRO_PRICE_SHORT}
-            isIndia={regionalPlan.isIndia}
-            currency={regionalPlan.currency}
-            symbol={regionalPlan.symbol}
-            amount={regionalPlan.amount}
-          />
+          <div className="shrink-0">
+            <UpgradeButton
+              variant="gradient"
+              pricingBundle={pricingBundle}
+              displayPrice={PRO_PRICE_YEARLY_MONTHLY}
+              shortPrice={PRO_PRICE_YEARLY_SHORT}
+              isIndia={regionalPlan.isIndia}
+              currency={regionalPlan.currency}
+              symbol={regionalPlan.symbol}
+              amount={pricingBundle.yearly.amount}
+            />
+          </div>
         </div>
       )}
 
-      {/* Instagram Connection Status Card */}
+      {/* ── Instagram Connection ────────────────────────────────── */}
       <InstagramConnection initialStatus={initialStatus} expiresAt={expiresAt} />
 
-      {/* Campaigns Management List */}
+      {/* ── Campaigns List ──────────────────────────────────────── */}
       <CampaignList
         initialCampaigns={campaignsWithStats}
         canCreateMore={canCreateMore}
         isIgConnected={isIgConnected}
       />
 
-      {/* Query-param triggered Checkout Modal */}
+      {/* ── Query-param Checkout Modal ──────────────────────────── */}
       {resolvedSearchParams?.upgrade === 'pro' && !isPro && (
         <CheckoutModal
           isOpen={true}
-          displayPrice={PRO_PRICE_MONTHLY}
-          shortPrice={PRO_PRICE_SHORT}
+          pricingBundle={pricingBundle}
+          displayPrice={PRO_PRICE_YEARLY_MONTHLY}
+          shortPrice={PRO_PRICE_YEARLY_SHORT}
           isIndia={regionalPlan.isIndia}
           currency={regionalPlan.currency}
           symbol={regionalPlan.symbol}
-          amount={regionalPlan.amount}
+          amount={pricingBundle.yearly.amount}
         />
       )}
     </div>

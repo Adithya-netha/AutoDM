@@ -1,11 +1,12 @@
 // apps/web/src/components/payments/CheckoutModal.tsx
-// Sleek, high-converting, 1-click Pro checkout modal powered by Cashfree Payments.
+// High-converting 1-click Pro checkout modal with interactive Yearly (20% OFF) / Monthly toggle.
 
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
+import type { BillingInterval, LocalizedPricingBundle } from "@AutoDM/shared";
 import {
   SparklesIcon,
   ZapIcon,
@@ -19,26 +20,27 @@ import {
 interface CheckoutModalProps {
   isOpen: boolean;
   onClose?: () => void;
-  displayPrice: string;
-  shortPrice: string;
-  isIndia: boolean;
-  currency: string;
-  symbol: string;
-  amount: number;
+  pricingBundle?: LocalizedPricingBundle;
+  // Fallbacks if bundle is not passed directly
+  displayPrice?: string;
+  shortPrice?: string;
+  isIndia?: boolean;
+  currency?: string;
+  symbol?: string;
+  amount?: number;
 }
 
 export default function CheckoutModal({
   isOpen,
   onClose,
-  displayPrice,
-  shortPrice,
-  isIndia,
-  currency: _currency,
-  symbol: _symbol,
-  amount: _amount,
+  pricingBundle,
+  isIndia: fallbackIsIndia = true,
+  symbol: fallbackSymbol = "₹",
+  amount: fallbackAmount = 799,
 }: CheckoutModalProps) {
   const router = useRouter();
   const [mounted, setMounted] = useState(false);
+  const [billingCycle, setBillingCycle] = useState<BillingInterval>("yearly");
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
 
@@ -46,8 +48,30 @@ export default function CheckoutModal({
     setMounted(true);
   }, []);
 
+  const isIndia = pricingBundle?.isIndia ?? fallbackIsIndia;
+  const symbol = pricingBundle?.symbol ?? fallbackSymbol;
+
+  const formatPrice = (num: number) => {
+    if (Number.isInteger(num)) return num.toString();
+    return num.toFixed(2);
+  };
+
+  // Resolve monthly vs yearly display numbers dynamically without rounding
+  const discountPercent = pricingBundle?.discountPercent ?? (
+    typeof process !== "undefined" && process.env?.NEXT_PUBLIC_PRO_YEARLY_DISCOUNT_PERCENT
+      ? Number(process.env.NEXT_PUBLIC_PRO_YEARLY_DISCOUNT_PERCENT) || 20
+      : 20
+  );
+  const monthlyAmount = pricingBundle?.monthly.amount ?? fallbackAmount;
+  const yearlyAmount = pricingBundle?.yearly.amount ?? Number((monthlyAmount * 12 * (1 - discountPercent / 100)).toFixed(2));
+  const monthlyEquivalent = pricingBundle?.yearly.monthlyEquivalent ?? Number((monthlyAmount * (1 - discountPercent / 100)).toFixed(2));
+  const savingsAmount = pricingBundle?.yearly.savingsAmount ?? Number(Math.max(0, monthlyAmount * 12 - yearlyAmount).toFixed(2));
+
+  const currentPriceDisplay = billingCycle === "yearly" ? `${symbol}${formatPrice(monthlyEquivalent)}` : `${symbol}${formatPrice(monthlyAmount)}`;
+  const currentButtonPrice = billingCycle === "yearly" ? `${symbol}${formatPrice(monthlyEquivalent)}/mo` : `${symbol}${formatPrice(monthlyAmount)}/mo`;
+
   const handleModalClose = useCallback(() => {
-    if (isLoading) return; // Prevent accidental close while redirecting
+    if (isLoading) return;
     if (onClose) {
       onClose();
     } else {
@@ -55,7 +79,7 @@ export default function CheckoutModal({
     }
   }, [isLoading, onClose, router]);
 
-  // Lock body scroll when modal is open
+  // Lock body scroll
   useEffect(() => {
     if (isOpen) {
       document.body.style.overflow = "hidden";
@@ -67,7 +91,7 @@ export default function CheckoutModal({
     };
   }, [isOpen]);
 
-  // Store user timezone in cookie to help subsequent SSR requests
+  // Store timezone
   useEffect(() => {
     try {
       const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -75,11 +99,11 @@ export default function CheckoutModal({
         document.cookie = `autodm_tz=${encodeURIComponent(tz)}; path=/; max-age=31536000; SameSite=Lax`;
       }
     } catch {
-      // Ignore cookie write errors
+      // ignore
     }
   }, []);
 
-  // Handle ESC key to close modal
+  // ESC to close
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && isOpen && !isLoading) {
@@ -98,14 +122,14 @@ export default function CheckoutModal({
     setErrorMessage("");
 
     try {
-      // 1. Create secure hosted payment link on Next.js server route (1-click, zero form friction)
+      // Send ONLY billingCycle — server calculates the price from process.env and geo headers
       const res = await fetch("/api/payments/create-order", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "x-user-timezone": Intl.DateTimeFormat().resolvedOptions().timeZone || "",
         },
-        body: JSON.stringify({}),
+        body: JSON.stringify({ billingCycle }),
       });
 
       const data = await res.json();
@@ -114,155 +138,193 @@ export default function CheckoutModal({
         throw new Error(data.error || data.message || "Failed to initialize payment session.");
       }
 
-      // 2. Direct redirect to secure Cashfree hosted checkout portal
       const targetUrl = data.paymentUrl || data.checkoutUrl;
       if (targetUrl) {
         window.location.href = targetUrl;
       } else {
-        throw new Error("Unable to obtain payment link. Please try again.");
+        throw new Error(data.error || data.message || "DropAutopilot is coming soon for global creators! We are not accepting international payments at this moment. Stay tuned!");
       }
-    } catch (err: any) {
-      setErrorMessage(err.message || "Something went wrong. Please try again.");
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : "Something went wrong. Please try again.");
       setIsLoading(false);
     }
   };
 
   const modalContent = (
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-backdrop-fade overflow-y-auto"
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-surface-950/50 backdrop-blur-md animate-backdrop-fade overflow-y-auto"
       onClick={(e) => {
         if (e.target === e.currentTarget) handleModalClose();
       }}
     >
-      <div className="w-full max-w-md rounded-2xl bg-slate-900/95 border border-slate-700/70 p-6 sm:p-7 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.9),0_0_40px_rgba(225,48,108,0.18)] space-y-5 relative overflow-hidden text-left backdrop-blur-2xl animate-modal-pop my-auto">
-        
-        {/* Top ambient brand gradient bar */}
-        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-ig-yellow via-ig-pink to-ig-purple" />
-        
-        {/* Subtle background glow */}
-        <div className="absolute -top-16 -right-16 w-36 h-36 bg-ig-pink/15 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute -bottom-16 -left-16 w-36 h-36 bg-ig-purple/15 rounded-full blur-3xl pointer-events-none" />
+      <div className="w-full max-w-md rounded-2xl bg-white border border-surface-200 shadow-2xl overflow-hidden text-left animate-modal-pop my-auto">
 
-        {/* Modal Top Header */}
-        <div className="flex items-center justify-between relative z-10">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-ig-pink/15 text-ig-pink border border-ig-pink/25">
-              <SparklesIcon className="w-3.5 h-3.5 text-ig-pink" />
-              AutoDM Pro
-            </span>
-            <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 font-medium border border-slate-700">
-              {isIndia ? "🇮🇳 INR Pricing" : "🌍 Global"}
-            </span>
+        {/* Top gradient bar */}
+        <div className="h-1.5 w-full bg-brand-gradient" />
+
+        <div className="p-6 sm:p-7 space-y-5">
+          {/* Header */}
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-brand-gradient flex items-center justify-center shadow-brand-sm">
+                <SparklesIcon className="w-4 h-4 text-white" />
+              </div>
+              <div>
+                <div className="text-sm font-bold text-surface-900">Drop Autopilot Pro</div>
+                <div className="text-xs text-surface-400">{isIndia ? "🇮🇳 INR Pricing · Cashfree" : "🌍 Global Pricing"}</div>
+              </div>
+            </div>
+            <button
+              onClick={handleModalClose}
+              disabled={isLoading}
+              className="p-1.5 rounded-lg text-surface-400 hover:text-surface-700 hover:bg-surface-100 transition-colors disabled:opacity-40 cursor-pointer"
+              type="button"
+              aria-label="Close"
+            >
+              <XIcon className="w-5 h-5" />
+            </button>
           </div>
 
-          <button
-            onClick={handleModalClose}
-            disabled={isLoading}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors disabled:opacity-40 cursor-pointer"
-            title="Close"
-            type="button"
-            aria-label="Close modal"
-          >
-            <XIcon className="w-5 h-5" />
-          </button>
-        </div>
+          {/* Billing Cycle Switcher (Monthly vs Yearly 20% OFF) */}
+          <div className="p-1 rounded-2xl bg-surface-100 border border-surface-200 flex items-center justify-between text-xs font-bold shadow-inner">
+            <button
+              type="button"
+              onClick={() => setBillingCycle("monthly")}
+              className={`flex-1 py-2 rounded-xl text-center transition-all cursor-pointer ${
+                billingCycle === "monthly"
+                  ? "bg-white text-surface-900 shadow-sm"
+                  : "text-surface-500 hover:text-surface-900"
+              }`}
+            >
+              Monthly Billing
+            </button>
+            <button
+              type="button"
+              onClick={() => setBillingCycle("yearly")}
+              className={`flex-1 py-2 rounded-xl text-center transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                billingCycle === "yearly"
+                  ? "bg-white text-surface-900 shadow-sm"
+                  : "text-surface-500 hover:text-surface-900"
+              }`}
+            >
+              <span>Annual Billing</span>
+              <span className="text-[10px] px-2 py-0.5 rounded-full font-extrabold bg-accent-emerald/15 text-accent-emerald border border-accent-emerald/30">
+                SAVE {discountPercent}%
+              </span>
+            </button>
+          </div>
 
-        {/* Pricing Display */}
-        <div className="space-y-1 relative z-10">
-          <div className="flex items-baseline gap-1.5">
-            <span className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">
-              {displayPrice.split("/")[0]}
-            </span>
-            <span className="text-slate-400 text-sm font-medium">/ month</span>
-            <span className="ml-auto text-[11px] font-semibold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-md">
-              Instant Activation
-            </span>
+          {/* Price & Savings Display */}
+          <div className="pb-4 border-b border-surface-100">
+            <div className="flex items-baseline gap-2">
+              <span className="text-4xl font-extrabold text-surface-900 tracking-tight">
+                {currentPriceDisplay}
+              </span>
+              <span className="text-surface-400 text-sm">/ month</span>
+              {billingCycle === "yearly" ? (
+                <span className="ml-auto badge bg-accent-emerald/10 text-accent-emerald border border-accent-emerald/20 text-[11px] font-bold">
+                  Save {symbol}{savingsAmount}/yr
+                </span>
+              ) : (
+                <span className="ml-auto badge bg-surface-100 text-surface-600 border border-surface-200 text-[11px]">
+                  Billed Monthly
+                </span>
+              )}
+            </div>
+            <p className="text-[13px] sm:text-sm text-surface-600 font-medium mt-2 leading-relaxed">
+              {billingCycle === "yearly" ? (
+                <>
+                  Billed as one payment of <strong className="text-surface-900 font-bold">{symbol}{formatPrice(yearlyAmount)}/year</strong> ({discountPercent}% discount applied).
+                </>
+              ) : (
+                "Full automation power with zero limits. Cancel anytime with 1 click."
+              )}
+            </p>
           </div>
-          <p className="text-xs text-slate-400 leading-relaxed">
-            Unlock full automation power with zero limits and priority delivery.
-          </p>
-        </div>
 
-        {/* Feature Highlights */}
-        <div className="space-y-2.5 p-3.5 rounded-xl bg-slate-950/70 border border-slate-800/90 text-xs relative z-10">
-          <div className="flex items-start gap-2.5 text-slate-200">
-            <CheckCircle2Icon className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-            <span><strong className="text-white font-semibold">Unlimited Active Campaigns</strong> on all posts & reels</span>
+          {/* Features */}
+          <div className="space-y-2.5">
+            {[
+              { label: "Unlimited Active Campaigns", sub: "on all posts & reels" },
+              { label: "Unlimited Automated DMs", sub: "with link auto-delivery" },
+              { label: "Priority Delivery Queue", sub: "< 1.5s response speed" },
+              { label: "Official Meta Graph API", sub: "100% account protection" },
+            ].map((feat) => (
+              <div key={feat.label} className="flex items-start gap-3 text-sm">
+                <CheckCircle2Icon className="w-4 h-4 text-accent-emerald shrink-0 mt-0.5" />
+                <span className="text-surface-700">
+                  <strong className="text-surface-900 font-semibold">{feat.label}</strong>
+                  {" "}{feat.sub}
+                </span>
+              </div>
+            ))}
           </div>
-          <div className="flex items-start gap-2.5 text-slate-200">
-            <CheckCircle2Icon className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-            <span><strong className="text-white font-semibold">Unlimited Automated DMs</strong> with link auto-delivery</span>
-          </div>
-          <div className="flex items-start gap-2.5 text-slate-200">
-            <CheckCircle2Icon className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-            <span><strong className="text-white font-semibold">Priority Delivery Queue</strong> (&lt; 2s response speed)</span>
-          </div>
-          <div className="flex items-start gap-2.5 text-slate-200">
-            <CheckCircle2Icon className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-            <span><strong className="text-white font-semibold">Official Meta Graph API</strong> & 100% account safety</span>
-          </div>
-        </div>
 
-        {/* Trust Badges Bar */}
-        <div className="grid grid-cols-3 gap-2 py-1 text-center relative z-10">
-          <div className="p-2 rounded-lg bg-slate-950/40 border border-slate-800/60 flex flex-col items-center justify-center gap-1">
-            <ShieldCheckIcon className="w-4 h-4 text-indigo-400" />
-            <span className="text-[10px] font-medium text-slate-300">256-Bit SSL</span>
+          {/* Trust badges */}
+          <div className="grid grid-cols-3 gap-2">
+            {[
+              { icon: ShieldCheckIcon, label: "256-Bit SSL", color: "text-brand-600" },
+              { icon: ZapIcon, label: "Instant Access", color: "text-amber-500" },
+              { icon: SparklesIcon, label: "Cancel Anytime", color: "text-accent-violet" },
+            ].map(({ icon: Icon, label, color }) => (
+              <div key={label} className="p-2.5 rounded-xl bg-surface-50 border border-surface-200 flex flex-col items-center gap-1.5 text-center">
+                <Icon className={`w-4 h-4 ${color}`} />
+                <span className="text-[10px] font-semibold text-surface-600">{label}</span>
+              </div>
+            ))}
           </div>
-          <div className="p-2 rounded-lg bg-slate-950/40 border border-slate-800/60 flex flex-col items-center justify-center gap-1">
-            <ZapIcon className="w-4 h-4 text-amber-400 fill-amber-400" />
-            <span className="text-[10px] font-medium text-slate-300">Instant Access</span>
-          </div>
-          <div className="p-2 rounded-lg bg-slate-950/40 border border-slate-800/60 flex flex-col items-center justify-center gap-1">
-            <SparklesIcon className="w-4 h-4 text-ig-pink" />
-            <span className="text-[10px] font-medium text-slate-300">Cancel Anytime</span>
-          </div>
-        </div>
 
-        {/* Error Alert */}
-        {errorMessage && (
-          <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2 relative z-10 animate-fade-in">
-            <AlertTriangleIcon className="w-4 h-4 shrink-0 text-rose-400" />
-            <span>{errorMessage}</span>
-          </div>
-        )}
+          {/* Error */}
+          {errorMessage && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-xs flex items-center gap-2 animate-fade-in">
+              <AlertTriangleIcon className="w-4 h-4 shrink-0 text-rose-500" />
+              <span>{errorMessage}</span>
+            </div>
+          )}
 
-        {/* Action Button Section */}
-        <div className="space-y-3 pt-1 relative z-10">
-          <button
-            onClick={() => handleCheckout()}
-            disabled={isLoading}
-            type="button"
-            className="w-full inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl font-bold text-sm text-white bg-ig-gradient hover:opacity-95 active:scale-[0.99] transition-all shadow-[0_0_25px_rgba(225,48,108,0.4)] disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
-          >
-            {isLoading ? (
-              <>
-                <svg className="animate-spin h-4 w-4 text-white" viewBox="0 0 24 24" fill="none">
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                </svg>
-                <span>Connecting to Secure Gateway...</span>
-              </>
-            ) : (
-              <>
-                <ZapIcon className="w-4 h-4 fill-white text-white" />
-                <span>Upgrade to Pro • {shortPrice}</span>
-                <ArrowRightIcon className="w-4 h-4 text-white/80 ml-0.5" />
-              </>
-            )}
-          </button>
+          {/* CTA */}
+          <div className="space-y-3 pt-1">
+            <button
+              onClick={() => handleCheckout()}
+              disabled={isLoading}
+              type="button"
+              className="btn-brand w-full justify-center py-3.5 text-sm shadow-brand-lg"
+            >
+              {isLoading ? (
+                <>
+                  <svg className="animate-spin h-4 w-4 text-white" viewBox="0 0 24 24" fill="none">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+                  </svg>
+                  Connecting to Secure Gateway…
+                </>
+              ) : (
+                <>
+                  <ZapIcon className="w-4 h-4" />
+                  Upgrade to Pro · {currentButtonPrice}
+                  <ArrowRightIcon className="w-4 h-4 opacity-80" />
+                </>
+              )}
+            </button>
 
-          {/* Payment Gateway Trust Footer */}
-          <div className="text-center space-y-1">
-            <p className="text-[11px] text-slate-400 flex items-center justify-center gap-1.5">
+            <p className="text-center text-[11px] text-surface-400 flex items-center justify-center gap-1.5">
               <span>🔒</span>
-              <span>Secured by <strong>Cashfree Payments</strong></span>
-              <span className="text-slate-600">•</span>
-              <span className="text-slate-500">Supports UPI, Cards & NetBanking</span>
+              {isIndia ? (
+                <>
+                  Secured by <strong className="text-surface-600">Cashfree Payments</strong>
+                  <span>·</span>
+                  UPI, Cards & NetBanking
+                </>
+              ) : (
+                <>
+                  <strong className="text-surface-600">Global Checkout</strong>
+                  <span>·</span>
+                  Coming Soon for Global Creators
+                </>
+              )}
             </p>
           </div>
         </div>
-
       </div>
     </div>
   );

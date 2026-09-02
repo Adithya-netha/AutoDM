@@ -92,3 +92,103 @@ export async function verifyHmacSha256(
 
   return constantTimeEqual(computed, expected);
 }
+
+export interface MetaSignedRequestPayload {
+  algorithm?: string;
+  user_id?: string;
+  issued_at?: number;
+  issue_time?: number;
+}
+
+function base64UrlDecodeToString(input: string): string {
+  // Convert base64url to base64
+  let base64 = input.replace(/-/g, "+").replace(/_/g, "/");
+  while (base64.length % 4) {
+    base64 += "=";
+  }
+  if (typeof Buffer !== "undefined") {
+    return Buffer.from(base64, "base64").toString("utf8");
+  }
+  return atob(base64);
+}
+
+function base64UrlToBytes(input: string): Uint8Array {
+  let base64 = input.replace(/-/g, "+").replace(/_/g, "/");
+  while (base64.length % 4) {
+    base64 += "=";
+  }
+  if (typeof Buffer !== "undefined") {
+    return new Uint8Array(Buffer.from(base64, "base64"));
+  }
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+/**
+ * Parses and verifies a Meta signed_request using constant-time HMAC-SHA256 comparison.
+ * Resilient against both standard Meta format (<encoded_sig>.<payload>) and reverse (<payload>.<encoded_sig>).
+ */
+export async function parseMetaSignedRequest(
+  signedRequest: string,
+  appSecret: string,
+): Promise<MetaSignedRequestPayload | null> {
+  if (!signedRequest || !appSecret) return null;
+
+  const parts = signedRequest.split(".");
+  if (parts.length !== 2 || !parts[0] || !parts[1]) {
+    return null;
+  }
+
+  // Helper to verify payload given sig and payload chunks
+  const verifyPair = async (encodedSig: string, encodedPayload: string): Promise<MetaSignedRequestPayload | null> => {
+    try {
+      const sigBytes = base64UrlToBytes(encodedSig);
+      const encoder = new TextEncoder();
+      const keyData = encoder.encode(appSecret);
+      const key = await crypto.subtle.importKey(
+        "raw",
+        keyData,
+        { name: "HMAC", hash: "SHA-256" },
+        false,
+        ["sign"],
+      );
+
+      const payloadBytes = encoder.encode(encodedPayload);
+      const computedBuffer = await crypto.subtle.sign("HMAC", key, payloadBytes);
+      const computedBytes = new Uint8Array(computedBuffer);
+
+      if (!constantTimeEqual(sigBytes, computedBytes)) {
+        return null;
+      }
+
+      const decodedJson = base64UrlDecodeToString(encodedPayload);
+      const parsed = JSON.parse(decodedJson) as MetaSignedRequestPayload;
+
+      if (parsed.algorithm && parsed.algorithm !== "HMAC-SHA256") {
+        return null;
+      }
+
+      if (!parsed.user_id) {
+        return null;
+      }
+
+      return parsed;
+    } catch {
+      return null;
+    }
+  };
+
+  // Attempt standard Meta format: parts[0] = signature, parts[1] = payload
+  const standardResult = await verifyPair(parts[0], parts[1]);
+  if (standardResult) return standardResult;
+
+  // Attempt reverse format: parts[0] = payload, parts[1] = signature
+  const reverseResult = await verifyPair(parts[1], parts[0]);
+  if (reverseResult) return reverseResult;
+
+  return null;
+}

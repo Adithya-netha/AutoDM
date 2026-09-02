@@ -14,6 +14,11 @@
 // don't need to write Tables<'campaigns'> throughout the codebase.
 
 export { createNextServerClient, createServiceClient } from "./server.js";
+export {
+  fulfillProSubscription,
+  type FulfillSubscriptionParams,
+  type FulfillmentResult,
+} from "./fulfillment.js";
 
 // Re-export the generated Database interface + CLI helpers
 export type {
@@ -22,6 +27,7 @@ export type {
   TablesInsert,
   TablesUpdate,
   Enums,
+  Json,
 } from "./types.js";
 export { Constants } from "./types.js";
 
@@ -35,8 +41,8 @@ export type UserUpdate             = TablesUpdate<"users">;
 export type InstagramAccountRow    = Tables<"instagram_accounts">;
 export type InstagramAccountInsert = TablesInsert<"instagram_accounts">;
 export type InstagramAccountUpdate = TablesUpdate<"instagram_accounts">;
-/** Safe public projection — never exposes access_token to client code */
-export type InstagramAccountPublic = Omit<InstagramAccountRow, "access_token">;
+/** Safe public projection — tokens are isolated in instagram_tokens table */
+export type InstagramAccountPublic = InstagramAccountRow;
 
 export type InstagramTokenRow    = Tables<"instagram_tokens">;
 export type InstagramTokenInsert = TablesInsert<"instagram_tokens">;

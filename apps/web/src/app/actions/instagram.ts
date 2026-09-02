@@ -58,3 +58,24 @@ export async function startInstagramConnect() {
   redirect(authUrl);
 }
 
+export async function disconnectInstagramAccount(): Promise<{ success?: boolean; error?: string }> {
+  const cookieStore = await cookies();
+  const supabase = createNextServerClient(cookieStore);
+
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) {
+    return { error: 'Unauthorized. Please sign in.' };
+  }
+
+  try {
+    const { purgeUserDataByUserId } = await import('../../lib/data-deletion');
+    const { revalidatePath } = await import('next/cache');
+    await purgeUserDataByUserId(user.id);
+    revalidatePath('/dashboard');
+    return { success: true };
+  } catch (err) {
+    console.error('Failed to disconnect Instagram account:', err);
+    return { error: 'Failed to disconnect account. Please try again.' };
+  }
+}
+

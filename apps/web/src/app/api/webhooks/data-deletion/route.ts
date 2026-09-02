@@ -1,68 +1,17 @@
-// Meta "Data Deletion Request Callback" (Meta App Review requirement).
+// Meta "Data Deletion Request Callback" (Meta App Review & GDPR Compliance requirement).
 //
 // Flow (https://developers.facebook.com/docs/development/create-an-app/app-dashboard/data-deletion-callback):
-//   1. Meta POSTs a form-encoded body with a `signed_request` field:
-//      base64url(payloadJson) + "." + base64url(HMAC-SHA256(payloadJson, META_APP_SECRET))
-//   2. We verify the HMAC in constant time, record the request, and respond with
-//      { url, confirmation_code } so the user can track the deletion status.
-//
-// The actual data purge is executed by the operator from the recorded request
-// rows (see docs/MAINTENANCE_GUIDE.md).
+//   1. Meta POSTs a signed_request containing the Meta user ID (ig_business_account_id).
+//   2. We verify the HMAC in constant time, record the request in data_deletion_requests.
+//   3. We automatically execute the data purge (unsubscribe webhooks, delete tokens, campaigns, logs, and caches).
+//   4. We respond with { url, confirmation_code } per Meta's response contract.
 
 import { createServiceClient } from '@AutoDM/db';
 import { createLogger } from '@AutoDM/shared';
+import { parseMetaSignedRequest, purgeUserDataByMetaUserId } from '../../../../lib/data-deletion';
 import { NextResponse } from 'next/server';
-import crypto from 'crypto';
 
 const log = createLogger('Web.DataDeletion');
-
-interface SignedRequestPayload {
-  algorithm?: string;
-  user_id?: string;
-  issue_time?: number;
-}
-
-function base64UrlDecode(input: string): Buffer {
-  return Buffer.from(input, 'base64url');
-}
-
-/** Parses and verifies a Meta signed_request; returns the payload or null. */
-function parseSignedRequest(
-  signedRequest: string,
-  appSecret: string
-): SignedRequestPayload | null {
-  const parts = signedRequest.split('.');
-  if (parts.length !== 2 || !parts[0] || !parts[1]) {
-    return null;
-  }
-
-  const [encodedPayload, encodedSig] = parts;
-
-  let sig: Buffer;
-  let payloadBuf: Buffer;
-  try {
-    sig = base64UrlDecode(encodedSig);
-    payloadBuf = base64UrlDecode(encodedPayload);
-  } catch {
-    return null;
-  }
-
-  // Constant-time signature comparison (timing-safe)
-  const expected = crypto.createHmac('sha256', appSecret).update(encodedPayload).digest();
-  if (sig.length !== expected.length || !crypto.timingSafeEqual(sig, expected)) {
-    return null;
-  }
-
-  try {
-    const payload = JSON.parse(payloadBuf.toString('utf8')) as SignedRequestPayload;
-    if (payload.algorithm !== 'HMAC-SHA256') {
-      return null;
-    }
-    return payload;
-  } catch {
-    return null;
-  }
-}
 
 export async function POST(request: Request) {
   const appSecret = process.env.META_APP_SECRET;
@@ -72,9 +21,17 @@ export async function POST(request: Request) {
   }
 
   let signedRequest: string | undefined;
+
+  // Support both multipart/form-data & application/x-www-form-urlencoded, with JSON fallback
   try {
-    const form = await request.formData();
-    signedRequest = form.get('signed_request')?.toString() ?? undefined;
+    const contentType = request.headers.get('content-type') || '';
+    if (contentType.includes('application/json')) {
+      const json = await request.json();
+      signedRequest = json.signed_request || json.signedRequest;
+    } else {
+      const form = await request.formData();
+      signedRequest = form.get('signed_request')?.toString() ?? undefined;
+    }
   } catch {
     log.warn('Malformed data-deletion callback body');
     return NextResponse.json({ error: 'invalid_request' }, { status: 400 });
@@ -84,7 +41,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'missing_signed_request' }, { status: 400 });
   }
 
-  const payload = parseSignedRequest(signedRequest, appSecret);
+  const payload = parseMetaSignedRequest(signedRequest, appSecret);
   if (!payload?.user_id) {
     log.warn('Data-deletion signed_request failed verification');
     return NextResponse.json({ error: 'invalid_signed_request' }, { status: 403 });
@@ -109,10 +66,20 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'persistence_failed' }, { status: 500 });
   }
 
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL;
-  const statusUrl = appUrl ? `${appUrl}/data-deletion?code=${data.confirmation_code}` : undefined;
+  // Execute the data purge immediately (deletes tokens, campaigns, logs, evicts caches, sets status = 'completed')
+  try {
+    await purgeUserDataByMetaUserId(payload.user_id);
+  } catch (purgeErr) {
+    log.error('Purge execution encountered an error', { err: purgeErr, metaUserId: payload.user_id });
+  }
 
-  log.info('Data-deletion request recorded', { metaUserId: payload.user_id });
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://dropautopilot.com';
+  const statusUrl = `${appUrl}/data-deletion?code=${data.confirmation_code}`;
+
+  log.info('Data-deletion request processed successfully', {
+    metaUserId: payload.user_id,
+    confirmationCode: data.confirmation_code,
+  });
 
   // Response contract required by Meta
   return NextResponse.json({
@@ -124,3 +91,4 @@ export async function POST(request: Request) {
 export function GET() {
   return NextResponse.json({ error: 'method_not_allowed' }, { status: 405 });
 }
+

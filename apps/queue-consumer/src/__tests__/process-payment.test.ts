@@ -19,7 +19,7 @@ describe("processPayment - Subscription Fulfillment & Idempotency", () => {
     };
   });
 
-  it("should successfully fulfill a new payment and activate Pro plan", async () => {
+  it("should successfully fulfill a new monthly payment and activate Pro plan (30 days)", async () => {
     const job = {
       id: "job_1",
       data: {
@@ -60,6 +60,7 @@ describe("processPayment - Subscription Fulfillment & Idempotency", () => {
       }
       if (table === "subscriptions") {
         return {
+          select: selectMock,
           upsert: subUpsertMock,
         };
       }
@@ -74,7 +75,7 @@ describe("processPayment - Subscription Fulfillment & Idempotency", () => {
     const result = await processPayment(job, mockSupabase, mockRedis);
 
     expect(result.status).toBe("fulfilled");
-    expect(result.plan).toBe("pro");
+    expect(result.durationDays).toBe(30);
     expect(subUpsertMock).toHaveBeenCalledWith(
       expect.objectContaining({
         user_id: "user_uuid_1",
@@ -99,6 +100,51 @@ describe("processPayment - Subscription Fulfillment & Idempotency", () => {
     );
     expect(mockRedis.del).toHaveBeenCalledWith("cache:subscription:user_uuid_1");
     expect(mockRedis.del).toHaveBeenCalledWith("sub:user:user_uuid_1");
+  });
+
+  it("should successfully fulfill a yearly payment and extend subscription by 365 days (20% OFF)", async () => {
+    const job = {
+      id: "job_yearly",
+      data: {
+        provider: "cashfree" as const,
+        eventType: "PAYMENT_SUCCESS_WEBHOOK",
+        orderId: "cf_yr_ord_456",
+        paymentId: "pay_yearly_888",
+        amount: 7670, // 20% discounted annual price in INR
+        currency: "INR",
+        status: "SUCCESS" as const,
+        userId: "user_uuid_yearly",
+        paymentMethod: "upi",
+        paymentTime: "2026-09-01T12:00:00.000Z",
+        enqueuedAt: "2026-09-01T12:00:01.000Z",
+      } as PaymentQueueMessage,
+    } as Job<PaymentQueueMessage>;
+
+    const maybeSingleMock = vi.fn().mockResolvedValue({ data: null, error: null });
+    const eqMock = vi.fn().mockReturnValue({ maybeSingle: maybeSingleMock });
+    const selectMock = vi.fn().mockReturnValue({ eq: eqMock });
+    const eventInsertMock = vi.fn().mockResolvedValue({ error: null });
+    const subUpsertMock = vi.fn().mockResolvedValue({ error: null });
+    const txInsertMock = vi.fn().mockResolvedValue({ error: null });
+
+    mockSupabase.from.mockImplementation((table: string) => {
+      if (table === "webhook_events") {
+        return { select: selectMock, insert: eventInsertMock };
+      }
+      if (table === "subscriptions") {
+        return { select: selectMock, upsert: subUpsertMock };
+      }
+      if (table === "payment_transactions") {
+        return { insert: txInsertMock };
+      }
+      return {};
+    });
+
+    const result = await processPayment(job, mockSupabase, mockRedis);
+
+    expect(result.status).toBe("fulfilled");
+    expect(result.durationDays).toBe(365);
+    expect(result.renewsAt).toBe("2027-09-01T12:00:00.000Z"); // exactly 365 days later
   });
 
   it("should skip duplicate webhook deliveries (idempotency via select)", async () => {
@@ -126,7 +172,7 @@ describe("processPayment - Subscription Fulfillment & Idempotency", () => {
     const selectMock = vi.fn().mockReturnValue({ eq: eqMock });
 
     mockSupabase.from.mockImplementation((table: string) => {
-      if (table === "webhook_events") {
+      if (table === "webhook_events" || table === "subscriptions") {
         return { select: selectMock };
       }
       return {};
@@ -165,7 +211,7 @@ describe("processPayment - Subscription Fulfillment & Idempotency", () => {
     });
 
     mockSupabase.from.mockImplementation((table: string) => {
-      if (table === "webhook_events") {
+      if (table === "webhook_events" || table === "subscriptions") {
         return {
           select: selectMock,
           insert: eventInsertMock,

@@ -77,8 +77,9 @@ export function verifyCashfreeSignature(
     }
 
     return isValid;
-  } catch (error: any) {
-    log.error("Error verifying Cashfree webhook signature", { error: error.message });
+  } catch (error: unknown) {
+    const errorMsg = error instanceof Error ? error.message : String(error);
+    log.error("Error verifying Cashfree webhook signature", { error: errorMsg });
     return false;
   }
 }

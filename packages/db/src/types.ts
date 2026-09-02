@@ -321,11 +321,14 @@ export type Database = {
       subscriptions: {
         Row: {
           created_at: string
+          custom_plan_name: string | null
           dms_sent_this_month: number | null
           dodo_customer_id: string | null
           dodo_subscription_id: string | null
           id: string
           last_payment_at: string | null
+          max_campaigns: number | null
+          max_sends_per_month: number | null
           payment_provider: string | null
           plan: string
           provider_customer_id: string | null
@@ -339,11 +342,14 @@ export type Database = {
         }
         Insert: {
           created_at?: string
+          custom_plan_name?: string | null
           dms_sent_this_month?: number | null
           dodo_customer_id?: string | null
           dodo_subscription_id?: string | null
           id?: string
           last_payment_at?: string | null
+          max_campaigns?: number | null
+          max_sends_per_month?: number | null
           payment_provider?: string | null
           plan?: string
           provider_customer_id?: string | null
@@ -357,11 +363,14 @@ export type Database = {
         }
         Update: {
           created_at?: string
+          custom_plan_name?: string | null
           dms_sent_this_month?: number | null
           dodo_customer_id?: string | null
           dodo_subscription_id?: string | null
           id?: string
           last_payment_at?: string | null
+          max_campaigns?: number | null
+          max_sends_per_month?: number | null
           payment_provider?: string | null
           plan?: string
           provider_customer_id?: string | null

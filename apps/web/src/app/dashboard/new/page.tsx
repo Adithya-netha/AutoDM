@@ -1,4 +1,4 @@
-import { getEffectivePlan, isProActive, PLANS, type MediaItem } from '@AutoDM/shared';
+import { getEffectivePlan, isProActive, type MediaItem } from '@AutoDM/shared';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import CampaignBuilder from './components/CampaignBuilder';
@@ -7,7 +7,7 @@ import {
   getDashboardUser,
   getDashboardSubscription,
   getDashboardIgAccount,
-  getDashboardCampaigns,
+  getDashboardCampaignCount,
 } from '../../../lib/dashboard-queries';
 import {
   ArrowRightIcon,
@@ -15,6 +15,9 @@ import {
   InstagramIcon,
   AlertTriangleIcon,
 } from '../../../components/icons';
+
+import { resolveRegionalPricing } from '../../../lib/payments/geo';
+import { cookies, headers } from 'next/headers';
 
 const INITIAL_MEDIA_LIMIT = 24;
 
@@ -25,31 +28,34 @@ export default async function NewCampaignPage() {
     redirect('/login');
   }
 
-  const [subscription, igAccount, campaigns] = await Promise.all([
+  const reqHeaders = await headers();
+  const cookieStore = await cookies();
+  const regionalPlan = resolveRegionalPricing(reqHeaders, cookieStore);
+
+  const [subscription, igAccount, currentCount] = await Promise.all([
     getDashboardSubscription(user.id),
     getDashboardIgAccount(user.id),
-    getDashboardCampaigns(user.id, 1),
+    getDashboardCampaignCount(user.id),
   ]);
 
   const effectivePlan = getEffectivePlan(subscription);
   const isPro = isProActive(subscription);
-  const currentCount = campaigns.length;
 
   if (!igAccount || igAccount.connection_status !== 'connected') {
     return (
-      <div className="max-w-xl mx-auto py-12 text-center space-y-6">
-        <div className="w-16 h-16 rounded-2xl bg-[#111] border border-[#222] flex items-center justify-center text-white mx-auto">
+      <div className="max-w-md mx-auto py-16 text-center space-y-6 animate-fade-in">
+        <div className="w-16 h-16 rounded-2xl bg-surface-100 border border-surface-200 flex items-center justify-center mx-auto shadow-xs text-surface-500">
           <InstagramIcon className="w-8 h-8" />
         </div>
         <div className="space-y-2">
-          <h1 className="text-2xl font-semibold text-white">Instagram Account Required</h1>
-          <p className="text-sm text-slate-400">
+          <h1 className="text-xl font-bold text-surface-900">Instagram Account Required</h1>
+          <p className="text-xs sm:text-sm text-surface-500 leading-relaxed">
             Please connect your Instagram Professional (Creator or Business) account before creating DM campaigns.
           </p>
         </div>
         <Link
           href="/dashboard"
-          className="inline-flex items-center gap-2 px-6 py-3 rounded-xl font-medium text-sm text-black bg-white hover:bg-slate-200 transition-colors"
+          className="btn-brand px-6 py-2.5 text-xs sm:text-sm font-bold mx-auto shadow-brand-md"
         >
           <span>Connect Instagram on Dashboard</span>
           <ArrowRightIcon className="w-4 h-4" />
@@ -60,32 +66,32 @@ export default async function NewCampaignPage() {
 
   if (!isPro && currentCount >= effectivePlan.maxCampaigns) {
     return (
-      <div className="max-w-xl mx-auto py-12 text-center space-y-6">
-        <div className="w-16 h-16 rounded-2xl bg-[#111] border border-[#333] flex items-center justify-center text-amber-400 mx-auto">
+      <div className="max-w-md mx-auto py-16 text-center space-y-6 animate-fade-in">
+        <div className="w-16 h-16 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center mx-auto text-amber-600 shadow-xs">
           <AlertTriangleIcon className="w-8 h-8" />
         </div>
         <div className="space-y-2">
-          <h1 className="text-2xl font-semibold text-white">Campaign Limit Reached</h1>
-          <p className="text-sm text-slate-300">
-            The <strong>Free plan</strong> includes <strong>1 active campaign</strong>. You currently have {currentCount} active campaign.
+          <h1 className="text-xl font-bold text-surface-900">Campaign Limit Reached</h1>
+          <p className="text-xs sm:text-sm text-surface-600 leading-relaxed">
+            The <strong>{effectivePlan.name} plan</strong> includes <strong>{effectivePlan.maxCampaigns} campaign{effectivePlan.maxCampaigns === 1 ? '' : 's'}</strong>. You currently have {currentCount} campaign{currentCount === 1 ? '' : 's'}.
           </p>
-          <p className="text-xs text-slate-400">
-            Upgrade to AutoDM Pro to unlock unlimited campaigns for all your posts, reels, and product launches.
+          <p className="text-xs text-surface-500">
+            Upgrade to Pro for unlimited campaigns across all your posts, reels, and product launches.
           </p>
         </div>
         <div className="flex items-center justify-center gap-3">
           <Link
             href="/dashboard"
-            className="px-5 py-2.5 rounded-xl font-medium text-xs text-slate-300 hover:text-white bg-[#111] border border-[#222] transition-colors"
+            className="btn-secondary px-5 py-2.5 text-xs font-bold"
           >
             Back to Dashboard
           </Link>
           <Link
             href="/dashboard?upgrade=pro"
-            className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl font-medium text-xs text-black bg-white hover:bg-slate-200 transition-colors"
+            className="btn-brand px-5 py-2.5 text-xs font-bold shadow-brand-md"
           >
-            <SparklesIcon className="w-4 h-4 text-slate-950" />
-            <span>Upgrade to Pro (${PLANS.pro.priceUsdMonthly}/mo)</span>
+            <SparklesIcon className="w-4 h-4" />
+            <span>Upgrade to Pro · {regionalPlan.shortPrice}</span>
           </Link>
         </div>
       </div>
@@ -103,23 +109,26 @@ export default async function NewCampaignPage() {
   }
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto">
+    <div className="space-y-6 max-w-6xl mx-auto animate-fade-in">
       {/* Breadcrumb & Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-850 pb-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-5 border-b border-surface-200/80">
         <div>
-          <div className="flex items-center gap-2 text-xs text-slate-400 mb-1">
-            <Link href="/dashboard" className="hover:text-white transition-colors">
-              Dashboard
+          <div className="flex items-center gap-2 text-xs text-surface-400 mb-1">
+            <Link href="/dashboard" className="hover:text-brand-600 transition-colors">
+              Studio
             </Link>
             <span>/</span>
-            <span className="text-slate-200">New Campaign</span>
+            <span className="text-surface-700 font-semibold">New Automation</span>
           </div>
-          <h1 className="text-2xl font-semibold text-white">Create Comment Automation</h1>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-surface-900 tracking-tight">Create Comment Automation</h1>
         </div>
 
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-900 border border-slate-800 text-xs text-slate-300">
-          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-          <span>Meta Graph API Connected</span>
+        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200/80 text-xs font-semibold text-emerald-700 w-fit shadow-xs">
+          <span className="relative flex h-2 w-2">
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+          </span>
+          Meta Graph API Connected
         </div>
       </div>
 

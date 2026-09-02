@@ -12,7 +12,7 @@
 //     NEVER import into Client Components or pass to the browser.
 
 import { createServerClient as createSupabaseServerClient } from "@supabase/ssr";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient } from "@supabase/supabase-js";
 import type { Database } from "./types.js";
 
 // We use a lazy import approach for Next.js cookies() to avoid

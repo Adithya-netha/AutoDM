@@ -44,7 +44,7 @@ export async function getIgAccountContext(userId: string): Promise<IgAccountCont
 
   const { data: account } = await serviceClient
     .from('instagram_accounts')
-    .select('id, ig_business_account_id, connection_status')
+    .select('id, ig_business_account_id, connection_status, instagram_tokens(access_token)')
     .eq('user_id', userId)
     .order('connected_at', { ascending: false })
     .maybeSingle();
@@ -53,14 +53,20 @@ export async function getIgAccountContext(userId: string): Promise<IgAccountCont
     return null;
   }
 
-  // Tokens live exclusively in the service-role-only instagram_tokens table
-  const { data: tokenRow } = await serviceClient
-    .from('instagram_tokens')
-    .select('access_token')
-    .eq('account_id', account.id)
-    .maybeSingle();
+  // Extract access token from joined relation, falling back to direct query if needed
+  const tokens = Array.isArray(account.instagram_tokens)
+    ? account.instagram_tokens[0]
+    : account.instagram_tokens;
+  let accessToken = tokens?.access_token;
 
-  const accessToken = tokenRow?.access_token;
+  if (!accessToken) {
+    const { data: tokenRow } = await serviceClient
+      .from('instagram_tokens')
+      .select('access_token')
+      .eq('account_id', account.id)
+      .maybeSingle();
+    accessToken = tokenRow?.access_token;
+  }
 
   if (!accessToken) {
     return null;

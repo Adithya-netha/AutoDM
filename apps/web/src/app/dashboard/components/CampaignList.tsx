@@ -125,16 +125,17 @@ export default function CampaignList({
   };
 
   return (
-    <div className="space-y-6">
-      {/* Action Error Alert */}
+    <div className="space-y-5">
+
+      {/* ── Action Error ──────────────────────────────────────────── */}
       {actionError && (
-        <div className="flex items-start gap-3 p-4 rounded-2xl bg-rose-950/80 border border-rose-500/30 text-rose-300 text-sm font-medium animate-in fade-in">
-          <AlertTriangleIcon className="w-5 h-5 shrink-0 text-rose-400 mt-0.5" />
+        <div className="flex items-start gap-3 p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-sm font-medium animate-fade-in">
+          <AlertTriangleIcon className="w-4 h-4 shrink-0 text-rose-500 mt-0.5" />
           <span className="flex-1">{actionError}</span>
           <button
             type="button"
             onClick={() => setActionError(null)}
-            className="text-rose-400 hover:text-white transition-colors p-0.5"
+            className="text-rose-400 hover:text-rose-600 transition-colors cursor-pointer"
             aria-label="Dismiss error"
           >
             <XIcon className="w-4 h-4" />
@@ -142,110 +143,93 @@ export default function CampaignList({
         </div>
       )}
 
-      {/* Section Header & Filters Bar */}
+      {/* ── Header + Filters ─────────────────────────────────────── */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-black text-white flex items-center gap-2.5">
-            <span>Your Campaigns</span>
-            <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
+          <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+            Your Campaigns
+            <span className="badge bg-surface-100 text-surface-600 border border-surface-200">
               {campaigns.length} total
             </span>
           </h2>
-          <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
-            Active comment automations on your Instagram posts and reels.
+          <p className="text-xs text-surface-400 mt-0.5">
+            Comment automations running on your Instagram posts and reels.
           </p>
         </div>
 
-        <div className="flex items-center gap-3 flex-wrap">
-          {/* Status Filter Tabs */}
-          <div className="flex flex-wrap items-center p-1 rounded-xl bg-slate-900 border border-slate-800 text-xs font-bold overflow-x-auto w-full sm:w-auto">
-            <button
-              type="button"
-              onClick={() => setStatusFilter('all')}
-              className={`px-3 py-1.5 rounded-lg transition-all ${
-                statusFilter === 'all'
-                  ? 'bg-slate-800 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              All
-            </button>
-            <button
-              type="button"
-              onClick={() => setStatusFilter('active')}
-              className={`px-3 py-1.5 rounded-lg transition-all ${
-                statusFilter === 'active'
-                  ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-500/30'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Active
-            </button>
-            <button
-              type="button"
-              onClick={() => setStatusFilter('paused')}
-              className={`px-3 py-1.5 rounded-lg transition-all ${
-                statusFilter === 'paused'
-                  ? 'bg-slate-800 text-slate-300'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Paused
-            </button>
+        <div className="flex items-center gap-2.5 flex-wrap">
+          {/* Status filter tabs */}
+          <div className="flex items-center p-1 rounded-xl bg-surface-100 border border-surface-200 text-xs font-semibold">
+            {(['all', 'active', 'paused'] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setStatusFilter(f)}
+                className={`px-3 py-1.5 rounded-lg capitalize transition-all duration-150 cursor-pointer ${
+                  statusFilter === f
+                    ? f === 'active'
+                      ? 'bg-accent-emerald/10 text-accent-emerald'
+                      : 'bg-white text-surface-900 shadow-card'
+                    : 'text-surface-500 hover:text-surface-700'
+                }`}
+              >
+                {f}
+              </button>
+            ))}
           </div>
 
-          {/* Search Box */}
-          <div className="relative flex-1 min-w-[140px] sm:flex-none">
-            <SearchIcon className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+          {/* Search */}
+          <div className="relative">
+            <SearchIcon className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-surface-400 pointer-events-none" />
             <input
               type="text"
-              placeholder="Search keyword..."
+              placeholder="Search keyword…"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full sm:w-44 pl-8 pr-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-white placeholder-slate-500 text-xs focus:outline-none focus:ring-1 focus:ring-rose-500"
+              className="w-44 pl-8 pr-3 py-1.5 rounded-xl bg-white border border-surface-200 text-surface-900 placeholder-surface-400 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 transition-all"
             />
           </div>
 
-          {/* New Campaign Action */}
+          {/* New Campaign */}
           {isIgConnected && canCreateMore && (
             <Link
               href="/dashboard/new"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl font-bold text-xs text-white bg-ig-gradient hover:opacity-90 shadow-[0_0_15px_rgba(225,48,108,0.3)] hover:scale-105 transition-all"
+              className="btn-brand px-4 py-2 text-xs"
             >
               <PlusIcon className="w-3.5 h-3.5" />
-              <span>New Campaign</span>
+              New Campaign
             </Link>
           )}
         </div>
       </div>
 
-      {/* Campaigns Grid */}
+      {/* ── Campaign Grid ─────────────────────────────────────────── */}
       {filteredCampaigns.length === 0 ? (
-        <div className="rounded-3xl border border-white/10 bg-white/5 p-10 text-center relative overflow-hidden backdrop-blur-xl space-y-4 shadow-xl">
-          <div className="w-16 h-16 mx-auto rounded-2xl bg-ig-pink/20 border border-ig-pink/30 flex items-center justify-center text-ig-pink">
-            <SparklesIcon className="w-8 h-8" />
+        <div className="glass-card p-12 text-center space-y-4">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-brand-50 border border-brand-100 flex items-center justify-center shadow-xs">
+            <SparklesIcon className="w-7 h-7 text-brand-600" />
           </div>
-          <div className="space-y-1">
-            <h3 className="text-lg font-bold text-white">
-              {searchQuery || statusFilter !== 'all' ? 'No Matching Campaigns' : 'No Campaigns Created Yet'}
+          <div className="space-y-1.5">
+            <h3 className="text-base font-bold text-surface-900">
+              {searchQuery || statusFilter !== 'all' ? 'No Matching Campaigns Found' : 'No Campaigns Yet'}
             </h3>
-            <p className="text-xs sm:text-sm text-slate-400 max-w-md mx-auto">
+            <p className="text-xs sm:text-sm text-surface-500 max-w-md mx-auto leading-relaxed">
               {searchQuery || statusFilter !== 'all'
-                ? 'Try adjusting your search query or status filter.'
-                : 'Pick an Instagram post or reel, set a keyword trigger (like "LINK" or "GUIDE"), and start sending automated DMs.'}
+                ? 'Try adjusting your search query or switching the status filter tab above.'
+                : 'Pick an Instagram post or reel, set a trigger keyword (e.g. "LINK"), and start sending instant automated DMs.'}
             </p>
           </div>
           {isIgConnected ? (
             <Link
               href="/dashboard/new"
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl font-bold text-xs text-white bg-ig-gradient hover:opacity-90 hover:scale-105 shadow-[0_0_15px_rgba(225,48,108,0.4)] transition-all"
+              className="btn-brand px-6 py-2.5 text-xs sm:text-sm mx-auto shadow-brand-md"
             >
               <PlusIcon className="w-4 h-4" />
               <span>Create Your First Campaign</span>
             </Link>
           ) : (
-            <p className="text-xs text-rose-400 font-semibold">
-              Please connect your Instagram account above to launch automations.
+            <p className="text-xs text-rose-600 font-semibold bg-rose-50 px-4 py-2 rounded-xl border border-rose-200/70 inline-block">
+              Connect your Instagram account above to launch automations.
             </p>
           )}
         </div>
@@ -258,67 +242,62 @@ export default function CampaignList({
             return (
               <div
                 key={campaign.id}
-                className={`relative rounded-3xl border transition-all overflow-hidden flex flex-col justify-between backdrop-blur-xl ${
+                className={`glass-card flex flex-col justify-between transition-all duration-200 overflow-hidden hover:-translate-y-0.5 hover:shadow-card-hover ${
                   isActive
-                    ? 'bg-white/5 border-white/10 hover:border-white/20 shadow-xl hover:bg-white/10'
-                    : 'bg-white/5 border-white/5 opacity-70'
+                    ? 'border-surface-200/90'
+                    : 'border-surface-200/70 bg-surface-50/50'
                 }`}
               >
-                <div className="p-5 pb-3 space-y-4">
-                  {/* Status & Sent Counter */}
+                {/* Active status top border accent */}
+                <div className={`h-1 w-full ${isActive ? 'bg-accent-emerald' : 'bg-surface-300'}`} />
+
+                <div className="p-5 space-y-4">
+                  {/* Status + sent count */}
                   <div className="flex items-center justify-between">
-                    <span
-                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider ${
-                        isActive
-                          ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-500/30'
-                          : 'bg-slate-800/90 text-slate-400 border border-slate-700'
-                      }`}
-                    >
-                      <span
-                        className={`w-2 h-2 rounded-full ${
-                          isActive ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'
-                        }`}
-                      />
+                    <span className={`badge ${
+                      isActive
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80 shadow-xs'
+                        : 'bg-surface-100 text-surface-500 border border-surface-200'
+                    }`}>
+                      <span className={`w-1.5 h-1.5 rounded-full ${isActive ? 'bg-emerald-500 animate-pulse' : 'bg-surface-400'}`} />
                       {isActive ? 'Active' : 'Paused'}
                     </span>
 
-                    <div className="flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full bg-slate-800 text-slate-200 border border-slate-700/60">
-                      <SendIcon className="w-3.5 h-3.5 text-rose-400" />
-                      <span>{campaign.sent_count} sent</span>
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-surface-500">
+                      <SendIcon className="w-3.5 h-3.5 text-accent-pink" />
+                      <span>{campaign.sent_count.toLocaleString()} sent</span>
                     </div>
                   </div>
 
-                  {/* Thumbnail & Trigger Keyword */}
-                  <div className="flex gap-3">
+                  {/* Thumbnail + Keyword */}
+                  <div className="flex gap-3 items-start">
                     {campaign.trigger_post_thumbnail_url ? (
-                      <div className="w-16 h-16 rounded-2xl overflow-hidden bg-slate-800 shrink-0 border border-slate-700/50">
+                      <div className="w-14 h-14 rounded-xl overflow-hidden bg-surface-100 shrink-0 border border-surface-200 shadow-xs">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           src={campaign.trigger_post_thumbnail_url}
                           alt="Post thumbnail"
                           className="w-full h-full object-cover"
-                          onError={(e) => {
-                            (e.target as HTMLElement).style.display = 'none';
-                          }}
+                          onError={(e) => { (e.target as HTMLElement).style.display = 'none'; }}
                         />
                       </div>
                     ) : (
-                      <div className="w-16 h-16 rounded-2xl bg-slate-800 shrink-0 border border-slate-700/50 flex items-center justify-center text-slate-500">
-                        <InstagramIcon className="w-6 h-6" />
+                      <div className="w-14 h-14 rounded-xl bg-surface-100 shrink-0 border border-surface-200 flex items-center justify-center text-surface-400 shadow-xs">
+                        <InstagramIcon className="w-5 h-5" />
                       </div>
                     )}
 
                     <div className="flex-1 min-w-0">
-                      <div className="text-[11px] text-slate-400 mb-0.5">Trigger Keyword</div>
-                      <div className="inline-block px-2.5 py-1 rounded-lg bg-ig-gradient text-white font-mono font-bold text-xs truncate max-w-full shadow-sm">
-                        #{campaign.trigger_keyword.toUpperCase()}
+                      <div className="text-[11px] font-medium text-surface-400 mb-1">Trigger Keyword</div>
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-brand-600 text-white font-mono font-bold text-xs shadow-brand-sm">
+                        <span>#{campaign.trigger_keyword.toUpperCase()}</span>
                       </div>
                       {isSafeWebUrl(campaign.trigger_post_permalink) && (
                         <a
                           href={campaign.trigger_post_permalink as string}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-rose-400 mt-1 transition-colors"
+                          className="inline-flex items-center gap-1 text-[11px] text-surface-500 hover:text-brand-600 mt-1.5 transition-colors block"
                         >
                           <span>View on Instagram</span>
                           <ExternalLinkIcon className="w-3 h-3" />
@@ -327,19 +306,19 @@ export default function CampaignList({
                     </div>
                   </div>
 
-                  {/* Reply Message Preview */}
-                  <div className="rounded-2xl bg-slate-950/80 border border-slate-850 p-3.5 text-xs text-slate-300 leading-relaxed line-clamp-3">
+                  {/* Message preview */}
+                  <div className="rounded-xl bg-surface-50/80 border border-surface-200/80 p-3 text-xs text-surface-600 leading-relaxed line-clamp-3">
                     {campaign.reply_message}
                   </div>
 
                   {isSafeWebUrl(campaign.reply_link) && (
-                    <div className="text-[11px] text-slate-400 truncate flex items-center gap-1">
-                      <span className="text-slate-500">Link:</span>
+                    <div className="text-[11px] text-surface-500 truncate flex items-center gap-1 pt-0.5">
+                      <span className="font-semibold text-surface-400">Link:</span>
                       <a
                         href={campaign.reply_link as string}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-rose-300 hover:underline truncate"
+                        className="text-brand-600 hover:underline truncate"
                       >
                         {campaign.reply_link}
                       </a>
@@ -347,37 +326,30 @@ export default function CampaignList({
                   )}
                 </div>
 
-                {/* Footer Controls & Live Preview Trigger */}
-                <div className="px-5 py-3 bg-black/20 border-t border-white/5 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                {/* Footer Controls */}
+                <div className="px-5 py-3 bg-surface-50/90 border-t border-surface-100 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1">
                     <button
                       type="button"
                       onClick={() => handleToggle(campaign)}
                       disabled={isPending || isDeleting}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:opacity-50 ${
                         isActive
-                          ? 'text-slate-300 hover:text-amber-300 hover:bg-slate-800'
-                          : 'text-emerald-400 hover:text-emerald-300 hover:bg-emerald-950/40'
+                          ? 'text-surface-600 hover:text-amber-700 hover:bg-amber-50'
+                          : 'text-emerald-700 hover:bg-emerald-50'
                       }`}
                     >
                       {isActive ? (
-                        <>
-                          <PauseIcon className="w-3.5 h-3.5" />
-                          <span>Pause</span>
-                        </>
+                        <><PauseIcon className="w-3.5 h-3.5" /><span>Pause</span></>
                       ) : (
-                        <>
-                          <PlayIcon className="w-3.5 h-3.5" />
-                          <span>Resume</span>
-                        </>
+                        <><PlayIcon className="w-3.5 h-3.5" /><span>Resume</span></>
                       )}
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setPreviewModalCampaign(campaign)}
-                      className="px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-                      title="Preview live Instagram DM"
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold text-surface-600 hover:text-surface-900 hover:bg-surface-100 transition-colors cursor-pointer"
                     >
                       Preview DM
                     </button>
@@ -387,11 +359,11 @@ export default function CampaignList({
                     type="button"
                     onClick={() => setConfirmDeleteModal(campaign)}
                     disabled={isPending || isDeleting}
-                    className="p-1.5 text-slate-500 hover:text-rose-400 hover:bg-rose-950/30 rounded-xl transition-colors"
+                    className="p-1.5 text-surface-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
                     title="Delete Campaign"
                   >
                     {isDeleting ? (
-                      <RefreshCwIcon className="w-4 h-4 animate-spin text-rose-400" />
+                      <RefreshCwIcon className="w-4 h-4 animate-spin text-rose-500" />
                     ) : (
                       <Trash2Icon className="w-4 h-4" />
                     )}
@@ -403,20 +375,19 @@ export default function CampaignList({
         </div>
       )}
 
-      {/* Live Instagram DM Preview Modal */}
+      {/* ── DM Preview Modal ─────────────────────────────────────── */}
       {previewModalCampaign && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xl animate-in fade-in duration-200">
-          <div className="w-full max-w-sm rounded-3xl bg-slate-900/90 border border-white/10 p-6 shadow-2xl space-y-4 relative backdrop-blur-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-backdrop-fade">
+          <div className="w-full max-w-sm card p-6 shadow-card-hover space-y-4 animate-modal-pop">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-rose-300 flex items-center gap-1.5">
+              <span className="text-xs font-bold uppercase tracking-wider text-brand-600 flex items-center gap-1.5">
                 <SparklesIcon className="w-3.5 h-3.5" />
-                Live Instagram DM Preview
+                Live DM Preview
               </span>
               <button
                 type="button"
                 onClick={() => setPreviewModalCampaign(null)}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-white bg-slate-800 transition-colors"
-                title="Close"
+                className="p-1.5 rounded-lg text-surface-400 hover:text-surface-700 hover:bg-surface-100 transition-colors cursor-pointer"
               >
                 <XIcon className="w-4 h-4" />
               </button>
@@ -429,50 +400,48 @@ export default function CampaignList({
               postThumbnail={previewModalCampaign.trigger_post_thumbnail_url}
             />
 
-            <div className="text-center pt-1">
-              <button
-                type="button"
-                onClick={() => setPreviewModalCampaign(null)}
-                className="w-full py-2.5 rounded-xl font-bold text-xs text-slate-300 hover:text-white bg-slate-900 border border-slate-800 transition-colors"
-              >
-                Close Preview
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setPreviewModalCampaign(null)}
+              className="btn-secondary w-full justify-center py-2.5 text-xs"
+            >
+              Close Preview
+            </button>
           </div>
         </div>
       )}
 
-      {/* Delete Confirmation Modal */}
+      {/* ── Delete Confirm Modal ──────────────────────────────────── */}
       {confirmDeleteModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xl animate-in fade-in duration-200">
-          <div className="w-full max-w-md rounded-3xl bg-slate-900/90 border border-white/10 p-6 shadow-2xl space-y-4 backdrop-blur-2xl">
-            <div className="w-12 h-12 rounded-2xl bg-rose-500/20 border border-rose-500/30 flex items-center justify-center text-rose-400 shadow-sm">
-              <AlertTriangleIcon className="w-6 h-6" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-backdrop-fade">
+          <div className="w-full max-w-md card p-6 shadow-card-hover space-y-4 animate-modal-pop">
+            <div className="w-11 h-11 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center">
+              <AlertTriangleIcon className="w-5 h-5 text-rose-500" />
             </div>
 
-            <div className="space-y-1">
-              <h3 className="text-lg font-black text-white">Delete Automation Campaign?</h3>
-              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+            <div className="space-y-1.5">
+              <h3 className="text-base font-bold text-surface-900">Delete Campaign?</h3>
+              <p className="text-sm text-surface-600 leading-relaxed">
                 Are you sure you want to delete the automation for{' '}
-                <span className="font-mono text-rose-300 font-bold">
+                <span className="font-mono font-bold text-brand-600">
                   #{confirmDeleteModal.trigger_keyword}
                 </span>
-                ? New comments will no longer trigger direct messages.
+                ? New comments will no longer trigger DMs.
               </p>
             </div>
 
-            <div className="flex items-center justify-end gap-3 pt-2">
+            <div className="flex items-center justify-end gap-3 pt-1">
               <button
                 type="button"
                 onClick={() => setConfirmDeleteModal(null)}
-                className="px-4 py-2.5 text-xs font-bold text-slate-300 hover:text-white rounded-xl bg-slate-800 hover:bg-slate-750 transition-colors"
+                className="btn-secondary px-4 py-2.5 text-xs"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={() => handleDelete(confirmDeleteModal)}
-                className="px-4 py-2.5 text-xs font-bold text-white rounded-xl bg-ig-gradient hover:opacity-90 shadow-lg hover:scale-105 transition-all"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold text-white bg-rose-500 hover:bg-rose-600 shadow-sm transition-all cursor-pointer"
               >
                 Delete Campaign
               </button>

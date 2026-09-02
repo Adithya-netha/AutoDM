@@ -159,6 +159,9 @@ export async function matchAndEnqueueComments(
   }
   const dedupResults = await pipeline.exec();
 
+  // In-memory cache of resolved campaigns per media_id scoped to this webhook payload batch
+  const batchMediaCampaigns = new Map<string, ActiveCampaign[] | null>();
+
   for (let i = 0; i < comments.length; i++) {
     const comment = comments[i];
     const isNew = dedupResults && dedupResults[i] && dedupResults[i][1] === "OK";
@@ -169,7 +172,11 @@ export async function matchAndEnqueueComments(
     }
 
     try {
-      const campaigns = await loadCampaignsForMedia(supabase, redis, comment.media_id);
+      let campaigns = batchMediaCampaigns.get(comment.media_id);
+      if (campaigns === undefined) {
+        campaigns = await loadCampaignsForMedia(supabase, redis, comment.media_id);
+        batchMediaCampaigns.set(comment.media_id, campaigns);
+      }
 
       if (campaigns === null) {
         // Could not determine campaign state (lock contention timeout).
@@ -210,6 +217,9 @@ export async function matchAndEnqueueComments(
             campaignId: campaign.id,
             commentId: comment.comment_id,
           });
+
+          // A comment can only receive one private reply; break to prevent duplicate jobId collisions
+          break;
         }
       }
     } catch (err) {

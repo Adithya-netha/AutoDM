@@ -22,7 +22,7 @@ export default function ToastHandler() {
     if (payment === 'success') {
       setToast({
         type: 'success',
-        message: '🎉 Welcome to AutoDM Pro! Unlimited campaigns & DMs unlocked.',
+        message: '🎉 Welcome to Drop Autopilot Pro! Unlimited campaigns & DMs unlocked.',
       });
     } else if (payment === 'cancelled') {
       setToast({
@@ -77,34 +77,38 @@ export default function ToastHandler() {
   if (!toast) return null;
 
   return (
-    <div className="fixed bottom-6 right-6 z-50 max-w-md w-full animate-in fade-in slide-in-from-bottom-4 duration-300">
+    <div className="fixed bottom-6 right-6 z-50 max-w-md w-full animate-fade-in-up">
       <div
-        className={`p-4 rounded-xl border shadow-2xl backdrop-blur-xl flex items-start gap-3 text-sm font-medium ${
+        className={`p-4 rounded-xl border shadow-card-hover flex items-start gap-3 text-sm font-medium bg-white ${
           toast.type === 'success'
-            ? 'bg-emerald-950/90 border-emerald-500/30 text-emerald-200'
+            ? 'border-accent-emerald/30'
             : toast.type === 'error'
-            ? 'bg-rose-950/90 border-rose-500/30 text-rose-200'
-            : 'bg-slate-900/90 border-slate-700/50 text-slate-200'
+            ? 'border-rose-300'
+            : 'border-surface-200'
         }`}
       >
         <div className="mt-0.5 shrink-0">
           {toast.type === 'success' ? (
-            <CheckCircle2Icon className="w-5 h-5 text-emerald-400" />
+            <CheckCircle2Icon className="w-5 h-5 text-accent-emerald" />
           ) : toast.type === 'error' ? (
-            <AlertTriangleIcon className="w-5 h-5 text-rose-400" />
+            <AlertTriangleIcon className="w-5 h-5 text-rose-500" />
           ) : (
-            <div className="w-5 h-5 rounded-full bg-indigo-500/20 text-indigo-400 flex items-center justify-center text-xs">
+            <div className="w-5 h-5 rounded-full bg-brand-100 text-brand-600 flex items-center justify-center text-xs font-bold">
               i
             </div>
           )}
         </div>
-        <div className="flex-1 leading-snug">{toast.message}</div>
+        <div className={`flex-1 leading-snug ${
+          toast.type === 'success' ? 'text-surface-800' :
+          toast.type === 'error' ? 'text-rose-700' :
+          'text-surface-700'
+        }`}>{toast.message}</div>
         <button
           onClick={() => {
             setToast(null);
             window.history.replaceState({}, '', pathname);
           }}
-          className="text-slate-400 hover:text-white transition-colors p-1"
+          className="text-surface-400 hover:text-surface-700 transition-colors p-1 cursor-pointer"
           aria-label="Close notification"
         >
           <XIcon className="w-4 h-4" />

@@ -4,8 +4,7 @@ module.exports = {
   plugins: ["@typescript-eslint"],
   extends: [
     "eslint:recommended",
-    "plugin:@typescript-eslint/recommended",
-    "next/core-web-vitals"
+    "plugin:@typescript-eslint/recommended"
   ],
   ignorePatterns: ["dist", "node_modules", ".next", ".open-next"],
   rules: {
@@ -15,5 +14,21 @@ module.exports = {
     }],
     "@typescript-eslint/no-explicit-any": "warn",
     "react/no-unescaped-entities": "off"
-  }
+  },
+  overrides: [
+    {
+      files: ["apps/web/**/*.{ts,tsx,js,jsx}"],
+      extends: ["next/core-web-vitals"],
+      rules: {
+        "react/no-unescaped-entities": "off"
+      }
+    },
+    {
+      files: ["**/__tests__/**/*.{ts,tsx}", "**/*.test.{ts,tsx}"],
+      rules: {
+        "@typescript-eslint/no-explicit-any": "off"
+      }
+    }
+  ]
 };
+

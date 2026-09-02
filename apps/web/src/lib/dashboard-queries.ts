@@ -61,3 +61,14 @@ export const getDashboardCampaigns = cache(async (userId: string, limit: number)
     .limit(limit);
   return data ?? [];
 });
+
+/** Total campaign count for the user. Deduplicated per request. */
+export const getDashboardCampaignCount = cache(async (userId: string) => {
+  const cookieStore = await cookies();
+  const supabase = createNextServerClient(cookieStore);
+  const { count } = await supabase
+    .from('campaigns')
+    .select('*', { count: 'exact', head: true })
+    .eq('user_id', userId);
+  return count ?? 0;
+});

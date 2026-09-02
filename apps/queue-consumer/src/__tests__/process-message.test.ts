@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { processMessage } from "../process-message";
+import { processMessage, clearTokenMemoryCache } from "../process-message";
 import { DelayedError } from "bullmq";
 
 const mockSendPrivateReply = vi.fn().mockResolvedValue({ ok: true, id: "msg_123" });
@@ -25,6 +25,7 @@ describe("processMessage - Meta Rate Limiting & Error Handling", () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
+    clearTokenMemoryCache();
     mockSendPrivateReply.mockReset();
     mockSendPrivateReply.mockResolvedValue({ ok: true, id: "msg_123" });
 
@@ -142,6 +143,7 @@ describe("processMessage - Meta Rate Limiting & Error Handling", () => {
       sadd: vi.fn().mockResolvedValue(1),
       incr: vi.fn().mockResolvedValue(1),
       decr: vi.fn().mockResolvedValue(0),
+      expire: vi.fn().mockResolvedValue(1),
     };
 
 

@@ -25,8 +25,7 @@ export default async function DashboardLayout({
   const isIgConnected = igAccount?.connection_status === 'connected';
 
   return (
-    <div className="min-h-screen bg-transparent text-slate-100 flex flex-col antialiased selection:bg-rose-500/30 selection:text-rose-200 relative z-0">
-      {/* Optional: Add a subtle overlay to the dashboard if needed, but transparent is fine to show global glow */}
+    <div className="min-h-screen text-surface-900 flex flex-col antialiased" style={{backgroundColor: '#FAFAF8'}}>
       <Navbar
         userEmail={user.email}
         isPro={isPro}

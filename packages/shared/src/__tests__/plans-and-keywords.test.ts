@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { getEffectivePlan } from "../plans";
+import { getEffectivePlan, getLocalizedPlanPrice, getLocalizedPricingBundle } from "../plans";
 import { commentMatchesKeyword } from "../keyword";
 import { constantTimeEqual, verifyHmacSha256 } from "../crypto-compare";
 
@@ -9,7 +9,7 @@ describe("Shared Package Tests", () => {
       const freePlan = getEffectivePlan(null);
       expect(freePlan.id).toBe("free");
       expect(freePlan.maxCampaigns).toBe(1);
-      expect(freePlan.maxSendsPerMonth).toBe(100);
+      expect(freePlan.maxSendsPerMonth).toBe(1000);
 
       const pastDue = getEffectivePlan({ plan: "pro", status: "past_due" });
       expect(pastDue.id).toBe("free");
@@ -18,8 +18,82 @@ describe("Shared Package Tests", () => {
     it("returns pro plan when active", () => {
       const proPlan = getEffectivePlan({ plan: "pro", status: "active" });
       expect(proPlan.id).toBe("pro");
-      expect(proPlan.maxCampaigns).toBe(Infinity);
-      expect(proPlan.maxSendsPerMonth).toBe(Infinity);
+      expect(proPlan.maxCampaigns).toBe(1000);
+      expect(proPlan.maxSendsPerMonth).toBe(100000);
+    });
+
+    it("returns enterprise plan when active", () => {
+      const enterprisePlan = getEffectivePlan({ plan: "enterprise", status: "active" });
+      expect(enterprisePlan.id).toBe("enterprise");
+      expect(enterprisePlan.name).toBe("Enterprise");
+      expect(enterprisePlan.maxCampaigns).toBe(5000);
+      expect(enterprisePlan.maxSendsPerMonth).toBe(500000);
+    });
+
+    it("respects custom database quota overrides and custom plan names", () => {
+      const customVipPlan = getEffectivePlan({
+        plan: "enterprise",
+        status: "active",
+        custom_plan_name: "Agency VIP Scale Plan",
+        max_campaigns: 10000,
+        max_sends_per_month: 1000000,
+      });
+      expect(customVipPlan.id).toBe("enterprise");
+      expect(customVipPlan.name).toBe("Agency VIP Scale Plan");
+      expect(customVipPlan.maxCampaigns).toBe(10000);
+      expect(customVipPlan.maxSendsPerMonth).toBe(1000000);
+    });
+  });
+
+  describe("getLocalizedPlanPrice & getLocalizedPricingBundle", () => {
+    it("resolves India INR monthly & exact 20% discounted yearly pricing with Cashfree", () => {
+      const monthly = getLocalizedPlanPrice("IN", "monthly");
+      expect(monthly.isIndia).toBe(true);
+      expect(monthly.currency).toBe("INR");
+      expect(monthly.symbol).toBe("₹");
+      expect(monthly.amount).toBe(799);
+      expect(monthly.provider).toBe("cashfree");
+      expect(monthly.billingInterval).toBe("monthly");
+
+      const yearly = getLocalizedPlanPrice("IN", "yearly");
+      expect(yearly.isIndia).toBe(true);
+      expect(yearly.currency).toBe("INR");
+      expect(yearly.amount).toBe(7670.4); // 20% off ₹9,588
+      expect(yearly.monthlyEquivalent).toBe(639.2);
+      expect(yearly.savingsAmount).toBe(1917.6);
+      expect(yearly.discountPercent).toBe(20);
+      expect(yearly.displayPrice).toBe("₹639.20/month");
+      expect(yearly.annualTotalDisplay).toBe("₹7670.40/year");
+      expect(yearly.provider).toBe("cashfree");
+      expect(yearly.billingInterval).toBe("yearly");
+    });
+
+    it("resolves Global USD monthly & exact 20% discounted yearly pricing with Dodo", () => {
+      const monthly = getLocalizedPlanPrice("US", "monthly");
+      expect(monthly.isIndia).toBe(false);
+      expect(monthly.currency).toBe("USD");
+      expect(monthly.symbol).toBe("$");
+      expect(monthly.amount).toBe(9);
+      expect(monthly.provider).toBe("dodo");
+
+      const yearly = getLocalizedPlanPrice("US", "yearly");
+      expect(yearly.isIndia).toBe(false);
+      expect(yearly.currency).toBe("USD");
+      expect(yearly.amount).toBe(86.4); // 20% off $108
+      expect(yearly.monthlyEquivalent).toBe(7.2);
+      expect(yearly.savingsAmount).toBe(21.6);
+      expect(yearly.discountPercent).toBe(20);
+      expect(yearly.displayPrice).toBe("$7.20/month");
+      expect(yearly.annualTotalDisplay).toBe("$86.40/year");
+      expect(yearly.provider).toBe("dodo");
+    });
+
+    it("generates full pricing bundle with both intervals for UI rendering", () => {
+      const bundle = getLocalizedPricingBundle("IN");
+      expect(bundle.isIndia).toBe(true);
+      expect(bundle.monthly.amount).toBe(799);
+      expect(bundle.yearly.amount).toBe(7670.4);
+      expect(bundle.discountPercent).toBe(20);
     });
   });
 
@@ -68,4 +142,3 @@ describe("Shared Package Tests", () => {
     });
   });
 });
-

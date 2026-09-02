@@ -51,12 +51,12 @@ export async function createCashfreePaymentLink(params: CreateCashfreeLinkParams
     link_id: params.linkId,
     link_amount: params.linkAmount,
     link_currency: params.linkCurrency || "INR",
-    link_purpose: params.purpose || "AutoDM Pro Plan",
+    link_purpose: params.purpose || "Drop Autopilot Pro Plan",
     customer_details: {
       customer_id: params.customerId,
       customer_email: params.customerEmail,
       customer_phone: phone,
-      customer_name: params.customerName || "AutoDM Creator",
+      customer_name: params.customerName || "Drop Autopilot Creator",
     },
     link_meta: {
       return_url: params.returnUrl,
@@ -134,13 +134,13 @@ export async function createCashfreeOrder(params: {
       customer_id: params.customerId,
       customer_email: params.customerEmail,
       customer_phone: phone,
-      customer_name: params.customerName || "AutoDM Creator",
+      customer_name: params.customerName || "Drop Autopilot Creator",
     },
     order_meta: {
       return_url: params.returnUrl,
       ...(params.notifyUrl ? { notify_url: params.notifyUrl } : {}),
     },
-    order_note: params.orderNote || "AutoDM Pro Creator Plan",
+    order_note: params.orderNote || "Drop Autopilot Pro Creator Plan",
   };
 
   const response = await fetch(`${CASHFREE_BASE_URL}/orders`, {

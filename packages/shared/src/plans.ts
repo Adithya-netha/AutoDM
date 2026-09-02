@@ -1,78 +1,254 @@
 // packages/shared/src/plans.ts
-// Single source of truth for plan limits and helpers.
-// Spec reference: §5.6
-// Change plan limits HERE ONLY — no scattered magic numbers.
+// Single source of truth for plan limits, quotas, and server-side pricing resolution.
+// Hybrid Architecture: Dynamically resolves from database subscription overrides and process.env.
 
-export const PLANS = {
-  free: {
-    id: "free" as const,
-    name: "Free",
-    maxCampaigns: 1,
-    maxSendsPerMonth: 100,
-    priceUsdMonthly: 0,
-    priceInrMonthly: 0,
-  },
-  pro: {
-    id: "pro" as const,
-    name: "Pro",
-    maxCampaigns: Number.POSITIVE_INFINITY,
-    maxSendsPerMonth: Number.POSITIVE_INFINITY,
-    priceUsdMonthly: 9,
-    priceInrMonthly: 799,
-  },
-} as const;
+export type PlanKey = "free" | "pro" | "enterprise";
+export type BillingInterval = "monthly" | "yearly";
 
-export type PlanKey = keyof typeof PLANS;
+export interface PlanLimits {
+  id: PlanKey;
+  name: string;
+  maxCampaigns: number;
+  maxSendsPerMonth: number;
+}
 
 /**
- * Returns true only when the subscription is on the pro plan
- * AND its status is 'active'. on_hold / cancelled / expired = NOT pro.
+ * Dynamically resolves baseline plan limits directly from environment variables.
+ */
+export function getPlanLimits(planKey: PlanKey): PlanLimits {
+  if (planKey === "enterprise") {
+    const maxCampaigns =
+      typeof process !== "undefined" && process.env?.ENTERPRISE_PLAN_MAX_CAMPAIGNS
+        ? Number(process.env.ENTERPRISE_PLAN_MAX_CAMPAIGNS) || 5000
+        : 5000;
+
+    const maxSendsPerMonth =
+      typeof process !== "undefined" && process.env?.ENTERPRISE_PLAN_MAX_SENDS
+        ? Number(process.env.ENTERPRISE_PLAN_MAX_SENDS) || 500000
+        : 500000;
+
+    return {
+      id: "enterprise",
+      name: "Enterprise",
+      maxCampaigns,
+      maxSendsPerMonth,
+    };
+  }
+
+  if (planKey === "pro") {
+    const maxCampaigns =
+      typeof process !== "undefined" && process.env?.PRO_PLAN_MAX_CAMPAIGNS
+        ? Number(process.env.PRO_PLAN_MAX_CAMPAIGNS) || 1000
+        : 1000;
+
+    const maxSendsPerMonth =
+      typeof process !== "undefined" && process.env?.PRO_PLAN_MAX_SENDS
+        ? Number(process.env.PRO_PLAN_MAX_SENDS) || 100000
+        : 100000;
+
+    return {
+      id: "pro",
+      name: "Pro",
+      maxCampaigns,
+      maxSendsPerMonth,
+    };
+  }
+
+  const maxCampaigns =
+    typeof process !== "undefined" && process.env?.FREE_PLAN_MAX_CAMPAIGNS
+      ? Number(process.env.FREE_PLAN_MAX_CAMPAIGNS) || 1
+      : 1;
+
+  const maxSendsPerMonth =
+    typeof process !== "undefined" && process.env?.FREE_PLAN_MAX_SENDS
+      ? Number(process.env.FREE_PLAN_MAX_SENDS) || 1000
+      : 1000;
+
+  return {
+    id: "free",
+    name: "Free",
+    maxCampaigns,
+    maxSendsPerMonth,
+  };
+}
+
+/**
+ * Dynamic PLANS mapping with getters that evaluate process.env on every access.
+ */
+export const PLANS = {
+  get free(): PlanLimits {
+    return getPlanLimits("free");
+  },
+  get pro(): PlanLimits {
+    return getPlanLimits("pro");
+  },
+  get enterprise(): PlanLimits {
+    return getPlanLimits("enterprise");
+  },
+};
+
+/**
+ * Returns true only when the subscription is on pro or enterprise plan
+ * AND its status is 'active'. on_hold / cancelled / expired = NOT active paid.
  */
 export function isProActive(sub: {
-  plan: string;
-  status: string;
-} | null): boolean {
-  return sub?.plan === "pro" && sub?.status === "active";
+  plan?: string | null;
+  status?: string | null;
+} | null | undefined): boolean {
+  return (sub?.plan === "pro" || sub?.plan === "enterprise") && sub?.status === "active";
 }
 
 /**
  * Returns the effective plan limits for a subscription.
- * Falls back to free limits for any non-active-pro state.
+ * Checks for custom per-user database overrides first, then plan baseline, then environment defaults.
  */
 export function getEffectivePlan(sub: {
-  plan: string;
-  status: string;
-} | null) {
-  return isProActive(sub) ? PLANS.pro : PLANS.free;
+  plan?: string | null;
+  status?: string | null;
+  max_campaigns?: number | null;
+  max_sends_per_month?: number | null;
+  custom_plan_name?: string | null;
+} | null | undefined): PlanLimits {
+  const isPaidActive = isProActive(sub);
+  const planKey: PlanKey = isPaidActive ? (sub?.plan === "enterprise" ? "enterprise" : "pro") : "free";
+  const baseLimits = getPlanLimits(planKey);
+
+  const customCampaigns =
+    typeof sub?.max_campaigns === "number" && sub.max_campaigns > 0
+      ? sub.max_campaigns
+      : undefined;
+
+  const customSends =
+    typeof sub?.max_sends_per_month === "number" && sub.max_sends_per_month > 0
+      ? sub.max_sends_per_month
+      : undefined;
+
+  const customName = (sub?.custom_plan_name || "").trim() || baseLimits.name;
+
+  return {
+    id: baseLimits.id,
+    name: customName,
+    maxCampaigns: customCampaigns ?? baseLimits.maxCampaigns,
+    maxSendsPerMonth: customSends ?? baseLimits.maxSendsPerMonth,
+  };
+}
+
+export interface LocalizedPlanPrice {
+  isIndia: boolean;
+  currency: "INR" | "USD";
+  symbol: string;
+  provider: "cashfree" | "dodo";
+  billingInterval: BillingInterval;
+  amount: number;
+  monthlyPrice: number;
+  yearlyPrice: number;
+  monthlyEquivalent: number;
+  fullAnnualPrice: number;
+  savingsAmount: number;
+  discountPercent: number;
+  displayPrice: string;
+  shortPrice: string;
+  annualTotalDisplay: string;
+}
+
+export interface LocalizedPricingBundle {
+  isIndia: boolean;
+  currency: "INR" | "USD";
+  symbol: string;
+  provider: "cashfree" | "dodo";
+  discountPercent: number;
+  monthly: LocalizedPlanPrice;
+  yearly: LocalizedPlanPrice;
 }
 
 /**
- * Resolves localized pricing and default payment provider based on country code.
- * India ('IN') -> INR (₹799/mo) with Cashfree.
- * All other countries -> USD ($9/mo) with Dodo Payments.
+ * Resolves localized pricing for a specific billing interval strictly from environment variables.
+ * India ('IN') -> INR with Cashfree.
+ * All other countries -> USD with Dodo Payments.
  */
-export function getLocalizedPlanPrice(countryCode?: string | null) {
-  const isIndia = (countryCode || "").trim().toUpperCase() === "IN";
-  const inrPrice = typeof process !== "undefined" && process.env?.PRO_PRICE_INR
-    ? Number(process.env.PRO_PRICE_INR) || PLANS.pro.priceInrMonthly
-    : PLANS.pro.priceInrMonthly;
-  const usdPrice = typeof process !== "undefined" && process.env?.PRO_PRICE_USD
-    ? Number(process.env.PRO_PRICE_USD) || PLANS.pro.priceUsdMonthly
-    : PLANS.pro.priceUsdMonthly;
+export function formatCurrencyAmount(amount: number): string {
+  if (Number.isInteger(amount)) {
+    return amount.toString();
+  }
+  return amount.toFixed(2);
+}
 
-  const amount = isIndia ? inrPrice : usdPrice;
+export function getLocalizedPlanPrice(
+  countryCode?: string | null,
+  billingInterval: BillingInterval = "monthly"
+): LocalizedPlanPrice {
+  const isIndia = (countryCode || "").trim().toUpperCase() === "IN";
+
+  // 1. Dynamic discount percentage from process.env (default: 20%)
+  const discountPercent =
+    typeof process !== "undefined" && process.env?.PRO_YEARLY_DISCOUNT_PERCENT
+      ? Math.max(0, Math.min(100, Number(process.env.PRO_YEARLY_DISCOUNT_PERCENT) || 20))
+      : 20;
+
+  // 2. Base monthly plan price from process.env
+  const inrMonthly =
+    typeof process !== "undefined" && process.env?.PRO_PRICE_INR
+      ? Number(process.env.PRO_PRICE_INR) || 799
+      : 799;
+
+  const usdMonthly =
+    typeof process !== "undefined" && process.env?.PRO_PRICE_USD
+      ? Number(process.env.PRO_PRICE_USD) || 9
+      : 9;
+
   const currency = isIndia ? ("INR" as const) : ("USD" as const);
   const symbol = isIndia ? "₹" : "$";
   const provider = isIndia ? ("cashfree" as const) : ("dodo" as const);
+
+  const monthlyPrice = isIndia ? inrMonthly : usdMonthly;
+
+  // 3. Exact Dynamic Annual Discount calculation without rounding
+  const fullAnnualPrice = Number((monthlyPrice * 12).toFixed(2));
+  const yearlyPrice = Number((fullAnnualPrice * (1 - discountPercent / 100)).toFixed(2));
+  const monthlyEquivalent = Number((monthlyPrice * (1 - discountPercent / 100)).toFixed(2));
+  const savingsAmount = Number(Math.max(0, fullAnnualPrice - yearlyPrice).toFixed(2));
+
+  const isYearly = billingInterval === "yearly";
+  const amount = isYearly ? yearlyPrice : monthlyPrice;
+
+  const formattedEquivalent = formatCurrencyAmount(monthlyEquivalent);
+  const formattedAmount = formatCurrencyAmount(amount);
+  const formattedYearly = formatCurrencyAmount(yearlyPrice);
 
   return {
     isIndia,
     currency,
     symbol,
-    amount,
     provider,
-    displayPrice: `${symbol}${amount}/month`,
-    shortPrice: `${symbol}${amount}/mo`,
+    billingInterval,
+    amount,
+    monthlyPrice,
+    yearlyPrice,
+    monthlyEquivalent,
+    fullAnnualPrice,
+    savingsAmount,
+    discountPercent,
+    displayPrice: isYearly ? `${symbol}${formattedEquivalent}/month` : `${symbol}${formattedAmount}/month`,
+    shortPrice: isYearly ? `${symbol}${formattedEquivalent}/mo` : `${symbol}${formattedAmount}/mo`,
+    annualTotalDisplay: `${symbol}${formattedYearly}/year`,
   };
 }
 
+/**
+ * Returns both monthly and yearly server-calculated pricing bundles for a user location.
+ * Used by Server Components to pass full pricing state to client modals.
+ */
+export function getLocalizedPricingBundle(countryCode?: string | null): LocalizedPricingBundle {
+  const monthly = getLocalizedPlanPrice(countryCode, "monthly");
+  const yearly = getLocalizedPlanPrice(countryCode, "yearly");
+
+  return {
+    isIndia: monthly.isIndia,
+    currency: monthly.currency,
+    symbol: monthly.symbol,
+    provider: monthly.provider,
+    discountPercent: yearly.discountPercent,
+    monthly,
+    yearly,
+  };
+}
