@@ -60,7 +60,7 @@ export function renderSignupVerificationEmail({
       box-shadow: 0 4px 12px rgba(0, 0, 0, 0.03);
     }
     .header {
-      background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
+      background: linear-gradient(135deg, #D62976 0%, #962FBF 100%);
       padding: 24px;
       text-align: center;
     }
@@ -104,14 +104,14 @@ export function renderSignupVerificationEmail({
     }
     .btn {
       display: inline-block;
-      background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
+      background: linear-gradient(135deg, #D62976 0%, #962FBF 100%);
       color: #ffffff !important;
       font-size: 14px;
       font-weight: 700;
       text-decoration: none;
       padding: 13px 28px;
       border-radius: 12px;
-      box-shadow: 0 4px 12px rgba(79, 70, 229, 0.25);
+      box-shadow: 0 4px 14px rgba(214, 41, 118, 0.3);
     }
     .fallback-box {
       margin-top: 24px;
@@ -131,7 +131,7 @@ export function renderSignupVerificationEmail({
     }
     .fallback-url {
       font-size: 12px;
-      color: #4f46e5;
+      color: #C22665;
       font-family: monospace;
     }
     .footer {
@@ -149,7 +149,7 @@ export function renderSignupVerificationEmail({
   <div class="wrapper">
     <div class="container">
       <div class="header">
-        <span class="logo-badge">✦</span>
+        <span class="logo-badge">✈</span>
         <span class="brand-name">Drop Autopilot</span>
       </div>
       <div class="content">
@@ -242,11 +242,11 @@ export function renderPasswordResetEmail({
       width: 36px;
       height: 36px;
       border-radius: 10px;
-      background: linear-gradient(135deg, #f97316 0%, #ec4899 50%, #8b5cf6 100%);
+      background: linear-gradient(135deg, #D62976 0%, #962FBF 100%);
       text-align: center;
       line-height: 36px;
       color: #ffffff;
-      font-size: 18px;
+      font-size: 16px;
       font-weight: bold;
     }
     .brand-name {
@@ -279,14 +279,14 @@ export function renderPasswordResetEmail({
     }
     .btn {
       display: inline-block;
-      background: linear-gradient(135deg, #f97316 0%, #ea580c 100%);
+      background: linear-gradient(135deg, #D62976 0%, #962FBF 100%);
       color: #ffffff !important;
       text-decoration: none;
       font-size: 14px;
       font-weight: 700;
       padding: 14px 32px;
       border-radius: 12px;
-      box-shadow: 0 4px 14px rgba(249, 115, 22, 0.35);
+      box-shadow: 0 4px 14px rgba(214, 41, 118, 0.35);
     }
     .fallback-box {
       background-color: #fafaf9;
@@ -305,7 +305,7 @@ export function renderPasswordResetEmail({
     }
     .fallback-url {
       font-size: 12px;
-      color: #ea580c;
+      color: #C22665;
       word-break: break-all;
       font-family: monospace;
       line-height: 1.4;
@@ -324,7 +324,7 @@ export function renderPasswordResetEmail({
   <div class="wrapper">
     <div class="container">
       <div class="header">
-        <span class="logo-badge">✦</span>
+        <span class="logo-badge">✈</span>
         <span class="brand-name">Drop Autopilot</span>
       </div>
       <div class="content">

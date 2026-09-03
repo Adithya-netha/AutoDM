@@ -18,6 +18,10 @@ const log = createLogger("Queue");
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const REDIS_URL = process.env.REDIS_URL || "redis://localhost:6379";
+if (!process.env.REDIS_URL && process.env.NODE_ENV === "production") {
+  log.error("CRITICAL: REDIS_URL is not set in production — refusing insecure localhost fallback");
+  process.exit(1);
+}
 const QUEUE_CONCURRENCY = parseInt(process.env.QUEUE_CONCURRENCY || "50", 10);
 
 /**
@@ -104,6 +108,8 @@ const paymentWorker = new Worker<PaymentQueueMessage>(
     connection: bullmqConnection,
     concurrency: 5,
     lockDuration: 30000,
+    // Transient DB/Cashfree failures retry with backoff instead of dropping money.
+    limiter: { max: 20, duration: 1000 },
   }
 );
 
@@ -111,8 +117,22 @@ paymentWorker.on("error", (err) => log.error("Payment worker error", { err }));
 paymentWorker.on("completed", (job) => {
   log.info("Payment fulfillment completed", { jobId: job.id, userId: job.data.userId, paymentId: job.data.paymentId });
 });
-paymentWorker.on("failed", (job, err) => {
+paymentWorker.on("failed", async (job, err) => {
   log.error("Payment fulfillment failed", { jobId: job?.id, userId: job?.data.userId, err });
+  // Mirror SEND_QUEUE behavior: persist exhausted payment jobs for manual replay.
+  const maxAttempts = job?.opts?.attempts ?? DEFAULT_QUEUE_MAX_ATTEMPTS;
+  const isFinalAttempt = (job?.attemptsMade ?? 0) >= maxAttempts - 1;
+  if (job && isFinalAttempt) {
+    try {
+      await supabase.from("dead_letters").insert({
+        queue_name: "PAYMENT_QUEUE",
+        payload: job.data as unknown as Json,
+        error: err.message || "Exhausted payment retries",
+      });
+    } catch (dbErr) {
+      log.error("Failed to write payment dead letter", { err: dbErr, jobId: job.id });
+    }
+  }
 });
 
 // =========================================================================
@@ -288,12 +308,21 @@ const syncInterval = setInterval(syncStatsToSupabase, 5 * 60 * 1000);
 // =========================================================================
 const healthServer =
   HEALTH_PORT > 0
-    ? createServer((_req, res) => {
-        res.writeHead(200, { "Content-Type": "application/json" });
+    ? createServer(async (_req, res) => {
+        let redisOk = false;
+        try {
+          redisOk = (await statsConnection.ping()) === "PONG";
+        } catch {
+          redisOk = false;
+        }
+        const ok = worker.isRunning() && paymentWorker.isRunning() && redisOk;
+        res.writeHead(ok ? 200 : 503, { "Content-Type": "application/json" });
         res.end(
           JSON.stringify({
-            status: worker.isRunning() ? "ok" : "degraded",
+            status: ok ? "ok" : "degraded",
             workerRunning: worker.isRunning(),
+            paymentWorkerRunning: paymentWorker.isRunning(),
+            redisOk,
             uptimeSec: Math.round(process.uptime()),
           })
         );

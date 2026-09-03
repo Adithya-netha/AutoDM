@@ -4,9 +4,9 @@ import { createNextServerClient } from '@AutoDM/db';
 import { getEffectivePlan, type CreateCampaignInput, type MediaItem } from '@AutoDM/shared';
 import { cookies } from 'next/headers';
 import { revalidatePath } from 'next/cache';
-import { fetchRecentMedia, fetchRecentMediaDeep } from '../../lib/ig-media';
-import { getWebRedis, ensureConnected } from '../../lib/redis';
-import { checkUserActionRateLimit } from '../../lib/rate-limit';
+import { fetchRecentMedia, fetchRecentMediaDeep } from '@/lib/ig-media';
+import { getWebRedis, ensureConnected } from '@/lib/redis';
+import { checkUserActionRateLimit } from '@/lib/rate-limit';
 
 // Instagram media ids are alphanumeric with dashes/underscores; validating
 // keeps them safe for use inside Redis cache keys and Graph API paths.
@@ -189,7 +189,7 @@ function findMediaMatch(mediaList: MediaItem[], rawInput: string, targetShortcod
 
 
 /**
- * Creates a new AutoDM campaign.
+ * Creates a new Drop Autopilot campaign.
  * Validates plan limits (e.g. Free tier 1 active campaign max) and inputs.
  */
 export async function createCampaign(input: CreateCampaignInput): Promise<{ success?: boolean; error?: string; campaignId?: string }> {

@@ -2,8 +2,8 @@
 
 import { createNextServerClient, createServiceClient } from '@AutoDM/db';
 import { cookies, headers } from 'next/headers';
-import { getWebRedis, ensureConnected } from '../../lib/redis';
-import { sendSignupVerificationEmail, sendPasswordResetEmail } from '../../lib/email/resend';
+import { getWebRedis, ensureConnected } from '@/lib/redis';
+import { sendSignupVerificationEmail, sendPasswordResetEmail } from '@/lib/email/resend';
 
 async function getClientIp(): Promise<string> {
   try {
@@ -165,7 +165,7 @@ export async function signInWithPassword(email: string, password: string): Promi
   if (error) {
     const msg = error.message.toLowerCase();
     if (msg.includes('email not confirmed') || error.code === 'email_not_confirmed') {
-      console.warn('[Auth] Sign-in rejected: email not confirmed for:', cleanEmail);
+      console.warn('[Auth] Sign-in rejected: email not confirmed');
       return { error: 'email_not_confirmed', email: cleanEmail };
     }
 
@@ -177,7 +177,7 @@ export async function signInWithPassword(email: string, password: string): Promi
   // 2. Clear email rate limit strikes upon successful login
   await clearEmailAuthRateLimit(cleanEmail);
 
-  console.log(`[Auth] Sign-in successful for: ${cleanEmail}`);
+  console.log('[Auth] Sign-in successful');
   return { success: true };
 }
 
@@ -249,7 +249,7 @@ export async function signUpWithPassword(email: string, password: string): Promi
     }
   }
 
-  console.log(`[Auth] Signup verification dispatched via Resend for: ${cleanEmail}`);
+  console.log('[Auth] Signup verification dispatched via Resend');
   return { success: true, email: cleanEmail, needsVerification: true };
 }
 
@@ -301,7 +301,7 @@ export async function resendVerificationEmail(email: string): Promise<{
     return { error: 'Failed to send verification email. Please try again later.' };
   }
 
-  console.log(`[Auth] Verification email resent via Resend to: ${cleanEmail}`);
+  console.log('[Auth] Verification email resent via Resend');
   return { success: true };
 }
 
@@ -362,7 +362,7 @@ export async function requestPasswordReset(email: string): Promise<{
     return { error: 'Failed to send password reset email. Please try again later.' };
   }
 
-  console.log(`[Auth] Password reset email dispatched via Resend for: ${cleanEmail}`);
+  console.log('[Auth] Password reset email dispatched via Resend');
   return { success: true, email: cleanEmail };
 }
 
@@ -406,7 +406,7 @@ export async function deleteAccount(): Promise<{ success?: boolean; error?: stri
   }
 
   try {
-    const { deleteUserAccountPermanently } = await import('../../lib/data-deletion');
+    const { deleteUserAccountPermanently } = await import('@/lib/data-deletion');
     const result = await deleteUserAccountPermanently(user.id);
     if (!result.success) {
       return { error: result.error || 'Failed to delete account.' };

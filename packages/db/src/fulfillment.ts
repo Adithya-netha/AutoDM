@@ -17,6 +17,8 @@ export interface FulfillSubscriptionParams {
   currency?: string;
   paymentTime?: string;
   isYearly?: boolean;
+  paymentMethod?: string;
+  rawPayload?: unknown;
 }
 
 export interface FulfillmentResult {
@@ -45,9 +47,12 @@ export async function fulfillProSubscription(
   } = params;
 
   // 1. Idempotency check: has this payment already been processed?
+  // Scoped by (source, external_id) — the DB unique key — so a Cashfree
+  // `pay_X` can never collide with a Dodo `pay_X`.
   const { data: existingEvent } = await supabase
     .from("webhook_events")
     .select("id, processed_at")
+    .eq("source", provider)
     .eq("external_id", paymentId)
     .maybeSingle();
 
@@ -102,10 +107,13 @@ export async function fulfillProSubscription(
   const existingRenewsAt = currentSub?.renews_at ? new Date(currentSub.renews_at).getTime() : 0;
   const isCurrentlyActive = currentSub?.status === "active" && existingRenewsAt > now;
 
-  // Additively extend if user already has an active, unexpired subscription
-  const baseTime = isCurrentlyActive
-    ? existingRenewsAt
-    : (paymentTime ? new Date(paymentTime).getTime() : now);
+  // Additively extend if user already has an active, unexpired subscription.
+  // paymentTime comes from the provider webhook — clamp it to [now-24h, now+5m]
+  // so a forged/backdated event_time can't shift renews_at arbitrarily.
+  let claimedTime = paymentTime ? new Date(paymentTime).getTime() : now;
+  if (!Number.isFinite(claimedTime)) claimedTime = now;
+  claimedTime = Math.min(Math.max(claimedTime, now - 24 * 60 * 60 * 1000), now + 5 * 60 * 1000);
+  const baseTime = isCurrentlyActive ? existingRenewsAt : claimedTime;
   const renewsAt = new Date(baseTime + durationDays * 24 * 60 * 60 * 1000).toISOString();
 
   // 4. Update / Upsert user's subscription record to 'pro' & 'active'
@@ -131,18 +139,21 @@ export async function fulfillProSubscription(
   }
 
   // 5. Record transaction receipt for accounting audit trail
-  const { error: txError } = await supabase
-    .from("payment_transactions")
-    .insert({
-      user_id: userId,
-      provider,
-      payment_id: paymentId,
-      order_id: orderId,
-      amount,
-      currency,
-      status: "success",
-      created_at: new Date().toISOString(),
-    });
+  // payment_transactions has no UNIQUE(order_id/payment_id) — treat 23505 as
+  // benign (concurrent duplicate), anything else surfaces loudly.
+  const { error: txError } = await supabase.from("payment_transactions").insert({
+    user_id: userId,
+    provider,
+    payment_id: paymentId,
+    order_id: orderId,
+    amount,
+    currency,
+    status: "success",
+    // Columns exist in 20260901000000_multi_provider_payments migration.
+    payment_method: (params as { paymentMethod?: string }).paymentMethod ?? null,
+    raw_payload: (params as { rawPayload?: unknown }).rawPayload ?? null,
+    created_at: new Date().toISOString(),
+  } as never);
 
   if (txError && txError.code !== "23505") {
     // Unique violation on tx is non-fatal; any other error should be surfaced

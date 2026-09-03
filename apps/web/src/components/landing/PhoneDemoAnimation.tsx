@@ -1,18 +1,20 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   InstagramIcon,
   HeartIcon,
   CheckCircle2Icon,
-  ShieldCheckIcon,
-  ZapIcon,
-  TrendingUpIcon,
   LinkIcon,
   MusicIcon,
   CameraIcon,
   MicIcon,
-} from '../icons';
+  ChatBubbleIcon,
+  SendIcon,
+  ChevronLeftIcon,
+  PhoneCallIcon,
+} from '@/components/icons';
+import PhoneFrame from '@/components/ui/PhoneFrame';
 
 interface DemoPreset {
   id: string;
@@ -113,16 +115,16 @@ const PRESETS: DemoPreset[] = [
 type Step = 1 | 2 | 3;
 
 export default function PhoneDemoAnimation() {
-  const [selectedPreset, setSelectedPreset] = useState<DemoPreset>(PRESETS[0]);
+  // Single story, auto-playing on a loop — no taps needed
+  const preset = PRESETS[0];
   const [currentStep, setCurrentStep] = useState<Step>(1);
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false);
   const [typedComment, setTypedComment] = useState<string>('');
   const [isTyping, setIsTyping] = useState<boolean>(false);
   const [commentPosted, setCommentPosted] = useState<boolean>(false);
   const [isCommentTapped, setIsCommentTapped] = useState<boolean>(false);
-  const [isUserInteracting, setIsUserInteracting] = useState<boolean>(false);
 
-  // Animation timeline for step 1, 2, 3
+  // Auto-play timeline: reel → comment → notification → DM, then loops
   useEffect(() => {
     let tapTimeout: ReturnType<typeof setTimeout> | undefined;
     let openDrawerTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -131,14 +133,6 @@ export default function PhoneDemoAnimation() {
     let typeInterval: ReturnType<typeof setInterval> | undefined;
     let nextStepTimeout: ReturnType<typeof setTimeout> | undefined;
 
-    // If user recently interacted, pause the automated step cycling for 8s
-    if (isUserInteracting) {
-      const resumeTimeout = setTimeout(() => {
-        setIsUserInteracting(false);
-      }, 8000);
-      return () => clearTimeout(resumeTimeout);
-    }
-
     if (currentStep === 1) {
       setIsDrawerOpen(false);
       setIsCommentTapped(false);
@@ -146,20 +140,20 @@ export default function PhoneDemoAnimation() {
       setIsTyping(false);
       setCommentPosted(false);
 
-      // 1. After 700ms: Simulate user tapping the comments icon on the Reel
+      // 1. After 700ms: follower taps the comments icon on the Reel
       tapTimeout = setTimeout(() => {
         setIsCommentTapped(true);
       }, 700);
 
-      // 2. After 1000ms: Open comments bottom sheet
+      // 2. After 1000ms: comments sheet slides up
       openDrawerTimeout = setTimeout(() => {
         setIsDrawerOpen(true);
       }, 1000);
 
-      // 3. After 1400ms: Start typing keyword
+      // 3. After 1400ms: follower types the keyword
       startTypingTimeout = setTimeout(() => {
         setIsTyping(true);
-        const targetText = selectedPreset.keyword;
+        const targetText = preset.keyword;
         let currentIndex = 0;
 
         typeInterval = setInterval(() => {
@@ -169,7 +163,7 @@ export default function PhoneDemoAnimation() {
           } else {
             if (typeInterval) clearInterval(typeInterval);
             setIsTyping(false);
-            // 4. After typing finishes: trigger post
+            // 4. After typing finishes: comment posts
             postTimeout = setTimeout(() => {
               setCommentPosted(true);
             }, 350);
@@ -177,7 +171,7 @@ export default function PhoneDemoAnimation() {
         }, 150);
       }, 1400);
 
-      // 5. After 3800ms: Progress to Step 2 (Notification)
+      // 5. After 3800ms: move to the DM notification
       nextStepTimeout = setTimeout(() => {
         setCurrentStep(2);
       }, 3800);
@@ -201,336 +195,25 @@ export default function PhoneDemoAnimation() {
       if (typeInterval) clearInterval(typeInterval);
       if (nextStepTimeout) clearTimeout(nextStepTimeout);
     };
-  }, [currentStep, selectedPreset, isUserInteracting]);
-
-  const handleStepClick = useCallback((step: Step) => {
-    setIsUserInteracting(true);
-    setCurrentStep(step);
-    if (step === 1) {
-      setIsDrawerOpen(true);
-      setCommentPosted(true);
-      setTypedComment(selectedPreset.keyword);
-    } else if (step === 2) {
-      setIsDrawerOpen(true);
-      setCommentPosted(true);
-    }
-  }, [selectedPreset.keyword]);
-
-  const handlePresetSelect = (preset: DemoPreset) => {
-    setIsUserInteracting(true);
-    setSelectedPreset(preset);
-    setCurrentStep(1);
-  };
+  }, [currentStep, preset]);
 
   return (
-    <div className="w-full max-w-5xl mx-auto">
-      
-      {/* ── Preset Category Switcher ── */}
-      <div className="flex flex-wrap items-center justify-center gap-2 mb-12 p-1.5 bg-surface-100/70 backdrop-blur-md rounded-2xl border border-surface-200/80 max-w-2xl mx-auto shadow-inner">
-        {PRESETS.map((preset) => {
-          const isSelected = selectedPreset.id === preset.id;
-          return (
-            <button
-              key={preset.id}
-              type="button"
-              onClick={() => handlePresetSelect(preset)}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer flex items-center gap-2 ${
-                isSelected
-                  ? 'bg-white text-surface-900 shadow-brand-sm scale-[1.02] border border-brand-200'
-                  : 'text-surface-600 hover:text-surface-900 hover:bg-white/60'
-              }`}
-            >
-              <span className="font-semibold">{preset.name}</span>
-              <span
-                className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
-                  isSelected ? 'bg-brand-50 text-brand-700 border border-brand-200' : 'bg-surface-200/70 text-surface-500'
-                }`}
-              >
-                #{preset.keyword}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+    <div className="w-full max-w-5xl mx-auto flex flex-col items-center gap-10">
 
-      {/* ── Main Grid: Left Roadmap Steps / Right Full-Screen iPhone 16 Pro ── */}
-      <div className="grid lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-        
-        {/* Left 6 Cols: Step Cards Roadmap */}
-        <div className="lg:col-span-6 space-y-6 order-2 lg:order-1">
-          
-          <div className="space-y-2 text-center lg:text-left">
-            <span className="badge bg-brand-50 text-brand-700 border border-brand-200 text-xs font-bold shadow-xs">
-              Interactive Walkthrough
-            </span>
-            <h3 className="text-2xl sm:text-3xl font-extrabold text-surface-900 tracking-tight">
-              How <span className="text-transparent bg-clip-text bg-brand-gradient">Drop Autopilot</span> Works
-            </h3>
-            <p className="text-sm text-surface-600 leading-relaxed">
-              Turn your Instagram comments into sales, leads, and sign-ups on 100% autopilot. Click any step to preview:
-            </p>
-          </div>
+      {/* ── Centered auto-playing iPhone demo ── */}
+      <div className="flex justify-center w-full">
 
-          {/* Interactive Step Cards */}
-          <div className="space-y-3 relative">
-            
-            {/* Step 1 Card */}
-            <div
-              onClick={() => handleStepClick(1)}
-              className={`p-4 sm:p-4.5 rounded-2xl border transition-all duration-200 cursor-pointer relative overflow-hidden ${
-                currentStep === 1
-                  ? 'bg-white border-brand-400 shadow-brand-md ring-2 ring-brand-500/15 scale-[1.01]'
-                  : 'bg-white/80 border-surface-200 hover:bg-white hover:border-surface-300 hover:shadow-xs'
-              }`}
-            >
-              <div className="flex items-start gap-3.5">
-                <div
-                  className={`w-9 h-9 rounded-xl flex items-center justify-center font-extrabold text-xs shrink-0 transition-all ${
-                    currentStep === 1
-                      ? 'bg-brand-gradient text-white shadow-brand-sm'
-                      : 'bg-surface-100 text-surface-500 border border-surface-200'
-                  }`}
-                >
-                  01
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="text-sm font-bold text-surface-900">Follower comments your keyword</div>
-                    {currentStep === 1 && (
-                      <span className="badge bg-brand-50 text-brand-700 border border-brand-200/80 text-[10px] font-bold flex items-center gap-1.5 shadow-xs">
-                        <span className="relative flex h-2 w-2">
-                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                          <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-                        </span>
-                        Step 1 · Trigger
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-xs text-surface-500 mt-1 leading-relaxed">
-                    Your follower leaves a comment with your designated keyword{' '}
-                    <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-brand-50 text-brand-700 border border-brand-200 font-mono font-bold text-[11px]">
-                      #{selectedPreset.keyword}
-                    </span>{' '}
-                    on your Reel or post.
-                  </div>
-                </div>
-              </div>
-              {currentStep === 1 && (
-                <div className="absolute bottom-0 left-0 right-0 h-1 bg-brand-gradient" />
-              )}
-            </div>
-
-            {/* Step 2 Card */}
-            <div
-              onClick={() => handleStepClick(2)}
-              className={`p-4 sm:p-4.5 rounded-2xl border transition-all duration-200 cursor-pointer relative overflow-hidden ${
-                currentStep === 2
-                  ? 'bg-white border-brand-400 shadow-brand-md ring-2 ring-brand-500/15 scale-[1.01]'
-                  : 'bg-white/80 border-surface-200 hover:bg-white hover:border-surface-300 hover:shadow-xs'
-              }`}
-            >
-              <div className="flex items-start gap-3.5">
-                <div
-                  className={`w-9 h-9 rounded-xl flex items-center justify-center font-extrabold text-xs shrink-0 transition-all ${
-                    currentStep === 2
-                      ? 'bg-brand-gradient text-white shadow-brand-sm'
-                      : 'bg-surface-100 text-surface-500 border border-surface-200'
-                  }`}
-                >
-                  02
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="text-sm font-bold text-surface-900">Drop Autopilot sends the message instantly</div>
-                    {currentStep === 2 && (
-                      <span className="badge bg-brand-50 text-brand-700 border border-brand-200/80 text-[10px] font-bold flex items-center gap-1.5 shadow-xs">
-                        <span className="relative flex h-2 w-2">
-                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                          <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-                        </span>
-                        Step 2 · Delivery
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-xs text-surface-500 mt-1 leading-relaxed">
-                    Drop Autopilot immediately detects the comment via official Meta webhooks and sends your customized message and link straight to their DMs in under 1.5 seconds.
-                  </div>
-                </div>
-              </div>
-              {currentStep === 2 && (
-                <div className="absolute bottom-0 left-0 right-0 h-1 bg-brand-gradient" />
-              )}
-            </div>
-
-            {/* Step 3 Card */}
-            <div
-              onClick={() => handleStepClick(3)}
-              className={`p-4 sm:p-4.5 rounded-2xl border transition-all duration-200 cursor-pointer relative overflow-hidden ${
-                currentStep === 3
-                  ? 'bg-white border-brand-400 shadow-brand-md ring-2 ring-brand-500/15 scale-[1.01]'
-                  : 'bg-white/80 border-surface-200 hover:bg-white hover:border-surface-300 hover:shadow-xs'
-              }`}
-            >
-              <div className="flex items-start gap-3.5">
-                <div
-                  className={`w-9 h-9 rounded-xl flex items-center justify-center font-extrabold text-xs shrink-0 transition-all ${
-                    currentStep === 3
-                      ? 'bg-brand-gradient text-white shadow-brand-sm'
-                      : 'bg-surface-100 text-surface-500 border border-surface-200'
-                  }`}
-                >
-                  03
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="text-sm font-bold text-surface-900">Follower opens your link &amp; converts</div>
-                    {currentStep === 3 && (
-                      <span className="badge bg-brand-50 text-brand-700 border border-brand-200/80 text-[10px] font-bold flex items-center gap-1.5 shadow-xs">
-                        <span className="relative flex h-2 w-2">
-                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                          <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-                        </span>
-                        Step 3 · Conversion
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-xs text-surface-500 mt-1 leading-relaxed">
-                    They receive your message within seconds, tap the rich preview link card, and access your resource, store, or landing page without waiting.
-                  </div>
-                </div>
-              </div>
-              {currentStep === 3 && (
-                <div className="absolute bottom-0 left-0 right-0 h-1 bg-brand-gradient" />
-              )}
-            </div>
-          </div>
-
-          {/* ── High-Converting Meta Graph API Security & Trust Card ── */}
-          <div className="glass-card p-5 space-y-3.5 border-surface-200/90 shadow-sm">
-            <div className="flex items-center justify-between pb-2 border-b border-surface-100">
-              <div className="flex items-center gap-2">
-                <div className="w-6 h-6 rounded-lg bg-emerald-50 text-accent-emerald flex items-center justify-center shadow-xs border border-emerald-200/60">
-                  <ShieldCheckIcon className="w-3.5 h-3.5" />
-                </div>
-                <span className="text-xs font-bold text-surface-900 tracking-tight">
-                  Official Meta Graph API Protection
-                </span>
-              </div>
-              <span className="badge bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-[10px] font-bold shadow-xs">
-                Zero Ban Risk
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-surface-600 leading-snug">
-              <div className="flex items-start gap-2">
-                <CheckCircle2Icon className="w-4 h-4 text-accent-emerald shrink-0 mt-0.5" />
-                <span>
-                  <strong className="text-surface-900 font-semibold">Zero Password Sharing</strong> &mdash; Connect via official Meta OAuth 2.0. We never see your credentials.
-                </span>
-              </div>
-              <div className="flex items-start gap-2">
-                <CheckCircle2Icon className="w-4 h-4 text-accent-emerald shrink-0 mt-0.5" />
-                <span>
-                  <strong className="text-surface-900 font-semibold">Smart Rate Pacing</strong> &mdash; Intelligent throttles protect your account from Meta hourly limits.
-                </span>
-              </div>
-              <div className="flex items-start gap-2">
-                <CheckCircle2Icon className="w-4 h-4 text-accent-emerald shrink-0 mt-0.5" />
-                <span>
-                  <strong className="text-surface-900 font-semibold">100% Cloud-Powered</strong> &mdash; Runs 24/7 on servers without browser extensions or leaving your PC on.
-                </span>
-              </div>
-              <div className="flex items-start gap-2">
-                <CheckCircle2Icon className="w-4 h-4 text-accent-emerald shrink-0 mt-0.5" />
-                <span>
-                  <strong className="text-surface-900 font-semibold">Instant Link Cards</strong> &mdash; Follower receives rich, clickable card attachments straight in their DM.
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Micro Proof Chips */}
-          <div className="flex flex-wrap items-center gap-2.5 pt-1">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-surface-200 text-xs font-semibold text-surface-700 shadow-xs">
-              <CheckCircle2Icon className="w-3.5 h-3.5 text-accent-emerald shrink-0" />
-              <span>Verified Meta Partner API</span>
-            </div>
-            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-surface-200 text-xs font-semibold text-surface-700 shadow-xs">
-              <ZapIcon className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-              <span>&lt; 1.5s Instant Delivery</span>
-            </div>
-            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-surface-200 text-xs font-semibold text-surface-700 shadow-xs">
-              <TrendingUpIcon className="w-3.5 h-3.5 text-brand-600 shrink-0" />
-              <span>340% Higher Click Rate</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Right 6 Cols: Clean Edge-to-Edge iPhone 16 Pro Mockup */}
-        <div className="lg:col-span-6 flex justify-center order-1 lg:order-2">
+        {/* iPhone 16 Pro mockup — plays the follower story on loop */}
+        <div className="flex justify-center">
           
           {/* ══════════════════════════════════════════════════════════════════════════════ */}
-          {/* iPHONE 16 PRO HARDWARE CHASSIS (Clean Bezel & Floating Dynamic Island)         */}
+          {/* iPHONE 16 PRO HARDWARE CHASSIS (PhoneFrame Reusable Primitive)                 */}
           {/* ══════════════════════════════════════════════════════════════════════════════ */}
-          <div className="relative select-none py-2">
-            
-            {/* Left Hardware Buttons: Action Button + Volume Up + Volume Down */}
-            <div className="absolute -left-[3px] top-[108px] w-[3px] h-[24px] bg-[#3a393d] rounded-l-sm" />
-            <div className="absolute -left-[3px] top-[148px] w-[3px] h-[45px] bg-[#3a393d] rounded-l-sm" />
-            <div className="absolute -left-[3px] top-[204px] w-[3px] h-[45px] bg-[#3a393d] rounded-l-sm" />
-
-            {/* Right Hardware Buttons: Power / Siri Button + Camera Control */}
-            <div className="absolute -right-[3px] top-[160px] w-[3px] h-[68px] bg-[#3a393d] rounded-r-sm" />
-            <div className="absolute -right-[3px] top-[300px] w-[3px] h-[48px] bg-[#3a393d] rounded-r-sm" />
-
-            {/* Titanium Body Outer Ring */}
-            <div className="relative w-[320px] sm:w-[336px] max-w-full h-[668px] rounded-[52px] bg-gradient-to-b from-[#4a494e] via-[#2d2c30] to-[#424145] p-[3px] shadow-[0_30px_90px_-20px_rgba(0,0,0,0.65),0_0_0_1px_rgba(255,255,255,0.12)]">
-              
-              {/* Ultra-Thin 2.5px Black OLED Bezel */}
-              <div className="w-full h-full rounded-[49px] bg-black p-[2.5px] relative overflow-hidden">
-                
-                {/* ── True iPhone 16 Pro Dynamic Island (Floats cleanly over screen) ── */}
-                <div className="absolute top-2.5 left-1/2 -translate-x-1/2 w-[96px] h-[26px] bg-black rounded-full z-30 flex items-center justify-between px-3 shadow-md pointer-events-none ring-1 ring-white/10">
-                  {/* Camera lens optical reflection */}
-                  <div className="w-2.5 h-2.5 rounded-full bg-[#0d0d12] ring-1 ring-blue-950/60" />
-                  {/* Proximity / light sensor */}
-                  <div className="w-2.5 h-2.5 rounded-full bg-[#080808]" />
-                </div>
-
-                {/* ── Dynamic Floating iOS Status Bar ── */}
-                <div
-                  className={`absolute top-0 inset-x-0 h-10 px-6 pt-1 flex items-center justify-between text-[12px] font-semibold z-20 pointer-events-none transition-colors duration-300 ${
-                    currentStep === 3 ? 'text-surface-900' : 'text-white'
-                  }`}
-                >
-                  <span className="font-bold tracking-tight">9:41</span>
-                  <div className="flex items-center gap-1.5 text-[11px]">
-                    {/* Cellular signal bars */}
-                    <div className="flex items-end gap-[1.5px] h-2.5">
-                      <div className={`w-[2px] h-1 rounded-[0.5px] ${currentStep === 3 ? 'bg-surface-900' : 'bg-white'}`} />
-                      <div className={`w-[2px] h-1.5 rounded-[0.5px] ${currentStep === 3 ? 'bg-surface-900' : 'bg-white'}`} />
-                      <div className={`w-[2px] h-2 rounded-[0.5px] ${currentStep === 3 ? 'bg-surface-900' : 'bg-white'}`} />
-                      <div className={`w-[2px] h-2.5 rounded-[0.5px] ${currentStep === 3 ? 'bg-surface-900' : 'bg-white'}`} />
-                    </div>
-                    <span className="font-bold text-[10px]">5G</span>
-                    {/* Battery icon */}
-                    <div className={`w-5 h-2.5 border rounded-[3px] p-[1px] flex items-center relative ml-0.5 ${
-                      currentStep === 3 ? 'border-surface-900' : 'border-white'
-                    }`}>
-                      <div className={`w-full h-full rounded-[1px] ${
-                        currentStep === 3 ? 'bg-surface-900' : 'bg-white'
-                      }`} />
-                      <div className={`absolute -right-[2.5px] top-1/2 -translate-y-1/2 w-[1.5px] h-1 rounded-r-sm ${
-                        currentStep === 3 ? 'bg-surface-900' : 'border-white bg-white'
-                      }`} />
-                    </div>
-                  </div>
-                </div>
-
-                {/* ══════════════════════════════════════════════════════════════════ */}
-                {/* 100% FULL-BLEED DISPLAY VIEWPORT                                   */}
-                {/* ══════════════════════════════════════════════════════════════════ */}
-                <div className="w-full h-full rounded-[46px] overflow-hidden relative">
+          <PhoneFrame
+            theme={currentStep === 3 ? 'light' : 'dark'}
+            className="py-2"
+            frameClassName="w-[320px] sm:w-[336px] max-w-full h-[668px]"
+          >
                   
                   {/* ────────────────────────────────────────────────────────────── */}
                   {/* SCREEN 1 & 2: REEL WITH ANIMATED OPENING COMMENTS DRAWER       */}
@@ -541,7 +224,7 @@ export default function PhoneDemoAnimation() {
                         ? 'opacity-0 scale-95 pointer-events-none'
                         : 'opacity-100 scale-100'
                     }`}
-                    style={{ background: selectedPreset.reelBg }}
+                    style={{ background: preset.reelBg }}
                   >
                     {/* Reel Top Bar (Positioned under Dynamic Island) */}
                     <div className="flex items-center justify-between px-4 py-1 text-white z-20">
@@ -556,10 +239,10 @@ export default function PhoneDemoAnimation() {
                         <span>CREATOR REEL · 1080p</span>
                       </div>
                       <h4 className="text-xl font-extrabold tracking-tight drop-shadow-md leading-snug">
-                        {selectedPreset.reelHook}
+                        {preset.reelHook}
                       </h4>
                       <p className="text-xs text-white/80 max-w-[240px] mx-auto leading-relaxed">
-                        {selectedPreset.reelCaption}
+                        {preset.reelCaption}
                       </p>
                     </div>
 
@@ -569,22 +252,17 @@ export default function PhoneDemoAnimation() {
                         <div className="w-10 h-10 rounded-full bg-black/40 backdrop-blur-md flex items-center justify-center">
                           <HeartIcon className="w-5 h-5 text-rose-500" />
                         </div>
-                        <span className="text-[10px] font-bold">{selectedPreset.reelLikes}</span>
+                        <span className="text-[10px] font-bold">{preset.reelLikes}</span>
                       </div>
 
-                      {/* Comment Icon with Click / Tap Animation Indicator */}
-                      <div
-                        onClick={() => setIsDrawerOpen(true)}
-                        className="flex flex-col items-center gap-0.5 cursor-pointer relative"
-                      >
+                      {/* Comment Icon with Tap Animation Indicator */}
+                      <div className="flex flex-col items-center gap-0.5 relative">
                         <div className={`w-9 h-9 rounded-full bg-black/40 backdrop-blur-md flex items-center justify-center transition-all ${
                           isCommentTapped ? 'scale-125 bg-blue-600/80 ring-2 ring-white' : ''
                         }`}>
-                          <svg className="w-5 h-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                          </svg>
+                          <ChatBubbleIcon className="w-5 h-5 text-white" />
                         </div>
-                        <span className="text-[10px] font-bold">{selectedPreset.reelComments}</span>
+                        <span className="text-[10px] font-bold">{preset.reelComments}</span>
 
                         {/* Tap hint wave */}
                         {isCommentTapped && (
@@ -594,31 +272,28 @@ export default function PhoneDemoAnimation() {
 
                       <div className="flex flex-col items-center gap-0.5">
                         <div className="w-9 h-9 rounded-full bg-black/40 backdrop-blur-md flex items-center justify-center">
-                          <svg className="w-5 h-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                            <path d="m22 2-7 20-4-9-9-4Z" />
-                            <path d="M22 2 11 13" />
-                          </svg>
+                          <SendIcon className="w-5 h-5 text-white" />
                         </div>
-                        <span className="text-[10px] font-bold">{selectedPreset.reelShares}</span>
+                        <span className="text-[10px] font-bold">{preset.reelShares}</span>
                       </div>
                     </div>
 
                     {/* Reel Creator Info Row (at bottom before drawer opens) */}
                     <div className="px-4 pb-8 pt-3 bg-gradient-to-t from-black/90 via-black/40 to-transparent text-white z-10 flex items-center gap-2.5">
-                      <div className={`w-8 h-8 rounded-full bg-gradient-to-tr ${selectedPreset.creatorAvatar} p-[1.5px] shrink-0`}>
+                      <div className={`w-8 h-8 rounded-full bg-gradient-to-tr ${preset.creatorAvatar} p-[1.5px] shrink-0`}>
                         <div className="w-full h-full rounded-full bg-black flex items-center justify-center text-[10px] font-bold">
-                          {selectedPreset.creatorHandle[0]?.toUpperCase()}
+                          {preset.creatorHandle[0]?.toUpperCase()}
                         </div>
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="text-xs font-bold flex items-center gap-1">
-                          @{selectedPreset.creatorHandle}
+                          @{preset.creatorHandle}
                           <span className="w-3 h-3 rounded-full bg-blue-500 text-white text-[7px] flex items-center justify-center font-bold">✓</span>
                           <span className="text-[10px] text-blue-400 font-semibold ml-1">Follow</span>
                         </div>
                         <div className="text-[9px] text-white/70 truncate flex items-center gap-1">
                           <MusicIcon className="w-3 h-3 text-white/80" />
-                          <span>{selectedPreset.audioName}</span>
+                          <span>{preset.audioName}</span>
                         </div>
                       </div>
                     </div>
@@ -634,16 +309,11 @@ export default function PhoneDemoAnimation() {
                         <div className="w-9 h-1 bg-zinc-600 rounded-full mb-2" />
                         <div className="w-full flex items-center justify-between">
                           <span className="text-xs font-extrabold tracking-tight">
-                            Comments <span className="text-zinc-400 font-normal">({selectedPreset.reelComments})</span>
+                            Comments <span className="text-zinc-400 font-normal">({preset.reelComments})</span>
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => setIsDrawerOpen(false)}
-                            className="text-zinc-400 text-xs cursor-pointer hover:text-white p-1"
-                            aria-label="Close comments"
-                          >
+                          <span className="text-zinc-400 text-xs p-1" aria-hidden="true">
                             ✕
-                          </button>
+                          </span>
                         </div>
                       </div>
 
@@ -691,13 +361,13 @@ export default function PhoneDemoAnimation() {
                         {/* Follower's Live Posted Comment */}
                         {commentPosted && (
                           <div className="flex items-start gap-2.5 animate-fadeIn bg-white/5 p-2 rounded-xl border border-white/10">
-                            <div className={`w-7 h-7 rounded-full bg-gradient-to-tr ${selectedPreset.commentUserAvatar} p-[1px] shrink-0 text-[10px] font-bold flex items-center justify-center`}>
+                            <div className={`w-7 h-7 rounded-full bg-gradient-to-tr ${preset.commentUserAvatar} p-[1px] shrink-0 text-[10px] font-bold flex items-center justify-center`}>
                               S
                             </div>
                             <div className="flex-1 min-w-0">
                               <div className="text-[11px]">
-                                <span className="font-bold text-white mr-1.5">{selectedPreset.commentUser}</span>
-                                <span className="text-amber-300 font-mono font-bold">{selectedPreset.keyword}</span>
+                                <span className="font-bold text-white mr-1.5">{preset.commentUser}</span>
+                                <span className="text-amber-300 font-mono font-bold">{preset.keyword}</span>
                               </div>
                               <div className="flex items-center gap-3 text-[10px] text-zinc-300 mt-0.5">
                                 <span className="text-emerald-400 font-semibold">Just now</span>
@@ -711,7 +381,7 @@ export default function PhoneDemoAnimation() {
 
                       {/* Instagram Comment Input Bar (Inside the Comment Section) */}
                       <div className="px-3 pt-2 pb-6 bg-[#18181b] border-t border-white/10 flex items-center gap-2 shrink-0">
-                        <div className={`w-7 h-7 rounded-full bg-gradient-to-tr ${selectedPreset.commentUserAvatar} text-[10px] font-bold flex items-center justify-center shrink-0`}>
+                        <div className={`w-7 h-7 rounded-full bg-gradient-to-tr ${preset.commentUserAvatar} text-[10px] font-bold flex items-center justify-center shrink-0`}>
                           S
                         </div>
                         
@@ -724,17 +394,12 @@ export default function PhoneDemoAnimation() {
                               </span>
                             ) : (
                               <span className="text-zinc-400 text-xs">
-                                Add a comment for {selectedPreset.creatorHandle}...
+                                Add a comment for {preset.creatorHandle}...
                               </span>
                             )}
                           </div>
 
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsUserInteracting(true);
-                              setCurrentStep(2);
-                            }}
+                          <span
                             className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full transition-all ${
                               typedComment
                                 ? 'bg-blue-500 text-white shadow-sm scale-105'
@@ -742,7 +407,7 @@ export default function PhoneDemoAnimation() {
                             }`}
                           >
                             Post
-                          </button>
+                          </span>
                         </div>
                       </div>
 
@@ -761,29 +426,22 @@ export default function PhoneDemoAnimation() {
                   >
                     {/* Top DM Navigation Header */}
                     <div className="px-3.5 py-2 border-b border-surface-200 flex items-center justify-between bg-white/95 backdrop-blur-md shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsUserInteracting(true);
-                          setCurrentStep(1);
-                        }}
-                        className="text-surface-900 flex items-center gap-1 cursor-pointer pr-1"
-                        aria-label="Back to reel"
+                      <span
+                        className="text-surface-900 flex items-center gap-1 pr-1"
+                        aria-hidden="true"
                       >
-                        <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                          <path d="m15 18-6-6 6-6" />
-                        </svg>
-                      </button>
+                        <ChevronLeftIcon className="w-5 h-5" />
+                      </span>
 
                       <div className="flex items-center gap-2">
-                        <div className={`w-8 h-8 rounded-full bg-gradient-to-tr ${selectedPreset.creatorAvatar} p-[1.5px]`}>
+                        <div className={`w-8 h-8 rounded-full bg-gradient-to-tr ${preset.creatorAvatar} p-[1.5px]`}>
                           <div className="w-full h-full rounded-full bg-white flex items-center justify-center text-[11px] font-bold text-surface-900">
-                            {selectedPreset.creatorHandle[0]?.toUpperCase()}
+                            {preset.creatorHandle[0]?.toUpperCase()}
                           </div>
                         </div>
                         <div>
                           <div className="text-xs font-bold text-surface-900 flex items-center gap-1">
-                            {selectedPreset.creatorHandle}
+                            {preset.creatorHandle}
                             <span className="w-3 h-3 rounded-full bg-blue-500 text-white text-[7px] flex items-center justify-center font-bold">✓</span>
                           </div>
                           <div className="text-[10px] text-surface-500">Active now</div>
@@ -791,9 +449,7 @@ export default function PhoneDemoAnimation() {
                       </div>
 
                       <div className="flex items-center gap-3 text-surface-700">
-                        <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                          <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
-                        </svg>
+                        <PhoneCallIcon className="w-4 h-4" />
                       </div>
                     </div>
 
@@ -802,17 +458,17 @@ export default function PhoneDemoAnimation() {
                       
                       {/* Creator Profile Banner in Chat */}
                       <div className="flex flex-col items-center text-center pt-2 space-y-1.5">
-                        <div className={`w-16 h-16 rounded-full bg-gradient-to-tr ${selectedPreset.creatorAvatar} p-[2.5px] shadow-sm flex items-center justify-center shrink-0`}>
+                        <div className={`w-16 h-16 rounded-full bg-gradient-to-tr ${preset.creatorAvatar} p-[2.5px] shadow-sm flex items-center justify-center shrink-0`}>
                           <div className="w-full h-full rounded-full bg-white flex items-center justify-center text-lg font-extrabold text-surface-900">
-                            {selectedPreset.creatorHandle[0]?.toUpperCase()}
+                            {preset.creatorHandle[0]?.toUpperCase()}
                           </div>
                         </div>
                         <div className="text-xs font-bold text-surface-900 flex items-center justify-center gap-1">
-                          {selectedPreset.creatorHandle}
+                          {preset.creatorHandle}
                           <span className="w-3.5 h-3.5 rounded-full bg-blue-500 text-white text-[8px] flex items-center justify-center font-bold">✓</span>
                         </div>
                         <div className="text-[11px] text-surface-600">
-                          {selectedPreset.followers} followers · {selectedPreset.postsCount} posts
+                          {preset.followers} followers · {preset.postsCount} posts
                         </div>
                         <span className="inline-block px-3.5 py-1 rounded-full bg-surface-200 text-[10px] text-surface-700 font-semibold">
                           View profile
@@ -827,7 +483,7 @@ export default function PhoneDemoAnimation() {
 
                         {/* Direct Message Bubble (Instagram Signature Blue) */}
                         <div className="bg-[#3797F0] text-white rounded-2xl rounded-tl-sm p-3 text-xs leading-relaxed shadow-sm">
-                          {selectedPreset.dmGreeting}
+                          {preset.dmGreeting}
                         </div>
 
                         {/* Rich Link Preview Card */}
@@ -838,10 +494,10 @@ export default function PhoneDemoAnimation() {
                             </div>
                             <div className="flex-1 min-w-0">
                               <div className="text-xs font-bold text-surface-900 truncate">
-                                {selectedPreset.dmLinkTitle}
+                                {preset.dmLinkTitle}
                               </div>
                               <div className="text-[11px] text-brand-600 font-medium truncate">
-                                {selectedPreset.dmLinkUrl}
+                                {preset.dmLinkUrl}
                               </div>
                             </div>
                           </div>
@@ -885,14 +541,10 @@ export default function PhoneDemoAnimation() {
                   {/* 100% AUTHENTIC iOS 18 PUSH NOTIFICATION BANNER */}
                   {/* ────────────────────────────────────────────── */}
                   <div
-                    onClick={() => {
-                      setIsUserInteracting(true);
-                      setCurrentStep(3);
-                    }}
-                    className={`absolute top-[60px] left-3 right-3 z-30 transition-all duration-500 cursor-pointer ${
+                    className={`absolute top-[60px] left-3 right-3 z-30 transition-all duration-500 pointer-events-none ${
                       currentStep === 2
-                        ? 'translate-y-0 opacity-100 scale-100 pointer-events-auto shadow-2xl'
-                        : '-translate-y-20 opacity-0 scale-95 pointer-events-none'
+                        ? 'translate-y-0 opacity-100 scale-100 shadow-2xl'
+                        : '-translate-y-20 opacity-0 scale-95'
                     }`}
                   >
                     {/* Frosted Translucent iOS Banner */}
@@ -913,30 +565,46 @@ export default function PhoneDemoAnimation() {
                             <span className="text-zinc-400 text-[10px]">now</span>
                           </div>
                           <div className="text-xs font-bold text-white mt-0.5 truncate">
-                            {selectedPreset.creatorHandle}
+                            {preset.creatorHandle}
                           </div>
                           <div className="text-[11px] text-zinc-300 line-clamp-1 mt-0.5">
-                            Sent you a message: "{selectedPreset.dmGreeting}"
+                            Sent you a message: "{preset.dmGreeting}"
                           </div>
                         </div>
                       </div>
                     </div>
                   </div>
 
-                </div>
+          </PhoneFrame>
+        </div>
+      </div>
 
-                {/* iOS Home Indicator Bar */}
-                <div className="absolute bottom-1.5 inset-x-0 h-3 flex items-center justify-center pointer-events-none z-30">
-                  <div className={`w-28 h-1 rounded-full ${
-                    currentStep === 3 ? 'bg-surface-400' : 'bg-white/40'
-                  }`} />
+      {/* ── Static story strip: what the loop above is showing ── */}
+      <div className="w-full max-w-3xl mx-auto">
+        <div className="bg-white border border-surface-200 rounded-2xl px-6 py-5 shadow-card">
+          <div className="flex flex-col sm:flex-row items-stretch gap-4">
+            {[
+              { n: '01', title: 'Follower comments', desc: 'Types your keyword on the Reel' },
+              { n: '02', title: 'DM lands in ~1s', desc: 'Message + tappable link card' },
+              { n: '03', title: 'They tap & convert', desc: 'Guide, coupon or booking page' },
+            ].map((s, i) => (
+              <div key={s.n} className="flex-1 flex items-center gap-3 min-w-0">
+                <span className="font-display text-[1.65rem] leading-none text-brand-500 shrink-0">{s.n}</span>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-surface-900">{s.title}</p>
+                  <p className="text-xs text-surface-500">{s.desc}</p>
                 </div>
+                {i < 2 && <span className="hidden sm:block w-8 h-px bg-surface-200 shrink-0 ml-auto" aria-hidden="true" />}
               </div>
-            </div>
+            ))}
           </div>
         </div>
-
+        <p className="text-center text-xs text-surface-500 mt-4 flex items-center justify-center gap-1.5">
+          <CheckCircle2Icon className="w-3.5 h-3.5 text-emerald-700" />
+          <span>Official Meta Graph API · No password sharing · Loops automatically</span>
+        </p>
       </div>
+
     </div>
   );
 }

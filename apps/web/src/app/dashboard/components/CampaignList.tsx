@@ -15,9 +15,9 @@ import {
   XIcon,
   SearchIcon,
   InstagramIcon,
-} from '../../../components/icons';
-import { toggleCampaignStatus, deleteCampaign } from '../../actions/campaigns';
-import InstagramDmMockup from '../../../components/InstagramDmMockup';
+} from '@/components/icons';
+import { toggleCampaignStatus, deleteCampaign } from '@/actions/campaigns';
+import InstagramDmMockup from '@/components/InstagramDmMockup';
 
 export interface CampaignWithStats {
   id: string;
@@ -30,6 +30,7 @@ export interface CampaignWithStats {
   status: 'active' | 'paused' | string;
   created_at: string;
   sent_count: number;
+  updated_at?: string | null;
 }
 
 interface CampaignListProps {
@@ -265,9 +266,17 @@ export default function CampaignList({
 
                     <div className="flex items-center gap-1.5 text-xs font-semibold text-surface-500">
                       <SendIcon className="w-3.5 h-3.5 text-accent-pink" />
-                      <span>{campaign.sent_count.toLocaleString()} sent</span>
+                      <span title="DMs delivered via instagram_business_manage_messages private replies">
+                        {campaign.sent_count.toLocaleString()} DMs delivered
+                      </span>
                     </div>
                   </div>
+                  <p className="text-[11px] text-surface-400">
+                    via private reply · last activity{' '}
+                    {campaign.updated_at
+                      ? new Date(campaign.updated_at).toLocaleDateString()
+                      : new Date(campaign.created_at).toLocaleDateString()}
+                  </p>
 
                   {/* Thumbnail + Keyword */}
                   <div className="flex gap-3 items-start">

@@ -3,12 +3,12 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { updateUserPassword } from '../actions/auth';
+import { updateUserPassword } from '@/actions/auth';
 import {
-  SparklesIcon,
   CheckCircle2Icon,
   AlertTriangleIcon,
-} from '../../components/icons';
+} from '@/components/icons';
+import BrandLogo from '@/components/BrandLogo';
 
 function formatResetErrorMessage(err: unknown): string {
   if (err instanceof Error) {
@@ -83,12 +83,7 @@ export default function ResetPasswordPage() {
       <div className="w-full max-w-[420px] glass-card p-8 sm:p-9 shadow-brand-sm space-y-7 relative z-10 animate-fade-in">
         {/* Header / Logo */}
         <div className="text-center space-y-3">
-          <Link href="/" className="inline-flex items-center gap-2.5 mb-2 hover:opacity-90 transition-opacity">
-            <div className="w-10 h-10 rounded-xl bg-brand-gradient flex items-center justify-center shadow-brand-md text-white">
-              <SparklesIcon className="w-5 h-5" />
-            </div>
-            <span className="text-xl font-extrabold text-surface-900 tracking-tight">Drop Autopilot</span>
-          </Link>
+          <BrandLogo size="lg" className="mb-2 hover:opacity-90 transition-opacity" />
           <h1 className="text-2xl font-extrabold text-surface-900 tracking-tight">
             Choose a new password
           </h1>

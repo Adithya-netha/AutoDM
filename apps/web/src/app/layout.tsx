@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Plus_Jakarta_Sans } from "next/font/google";
+import { Plus_Jakarta_Sans, Fraunces } from "next/font/google";
 import "./globals.css";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
@@ -9,8 +9,16 @@ const plusJakartaSans = Plus_Jakarta_Sans({
   display: "swap",
 });
 
+const displaySerif = Fraunces({
+  subsets: ["latin"],
+  variable: "--font-display",
+  weight: ["400", "500", "600"],
+  style: ["normal", "italic"],
+  display: "swap",
+});
+
 export const metadata: Metadata = {
-  title: "DropAutopilot — Instagram Comment-to-DM Automation for Creators & Brands",
+  title: "Drop Autopilot — Instagram Comment-to-DM Automation for Creators & Brands",
   description: "Drop links, promo codes, and lead magnets into private Instagram DMs on 100% autopilot the second someone comments. Built on the official Meta Graph API.",
   metadataBase: new URL("https://dropautopilot.com"),
   alternates: {
@@ -18,6 +26,7 @@ export const metadata: Metadata = {
   },
   keywords: [
     "Instagram comment automation",
+    "Drop Autopilot",
     "DropAutopilot",
     "Instagram auto DM",
     "comment to DM automation",
@@ -26,17 +35,32 @@ export const metadata: Metadata = {
     "Instagram creator automation",
   ],
   openGraph: {
-    title: "DropAutopilot — Instagram Comment-to-DM Automation",
+    title: "Drop Autopilot — Instagram Comment-to-DM Automation",
     description: "Turn every Instagram comment into a private DM sale on 100% autopilot. Built on the official Meta Graph API.",
     url: "https://dropautopilot.com",
-    siteName: "DropAutopilot",
+    siteName: "Drop Autopilot",
     type: "website",
+    images: [
+      {
+        url: "/og-image.jpg",
+        width: 1200,
+        height: 630,
+        alt: "Drop Autopilot — Instagram Comment-to-DM Automation",
+      },
+    ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "DropAutopilot — Instagram Comment-to-DM Automation",
+    title: "Drop Autopilot — Instagram Comment-to-DM Automation",
     description: "Drop links, promo codes, and lead magnets into private Instagram DMs on autopilot.",
+    images: ["/og-image.jpg"],
   },
+  icons: {
+    icon: "/favicon.svg",
+    shortcut: "/favicon.svg",
+    apple: "/favicon.svg",
+  },
+  manifest: "/site.webmanifest",
 };
 
 export default function RootLayout({
@@ -46,7 +70,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body className={`${plusJakartaSans.variable} ${plusJakartaSans.className}`}>
+      <body className={`${plusJakartaSans.variable} ${displaySerif.variable} ${plusJakartaSans.className}`}>
         {children}
       </body>
     </html>

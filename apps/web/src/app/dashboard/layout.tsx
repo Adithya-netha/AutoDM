@@ -1,8 +1,8 @@
 import { isProActive } from '@AutoDM/shared';
 import { redirect } from 'next/navigation';
-import Navbar from '../../components/Navbar';
-import ToastHandler from '../../components/ToastHandler';
-import { getDashboardUser, getDashboardSubscription, getDashboardIgAccount } from '../../lib/dashboard-queries';
+import DashboardNavbar from '@/components/dashboard/DashboardNavbar';
+import ToastHandler from '@/components/ToastHandler';
+import { getDashboardUser, getDashboardSubscription, getDashboardIgAccount } from '@/lib/dashboard-queries';
 
 export default async function DashboardLayout({
   children,
@@ -25,8 +25,8 @@ export default async function DashboardLayout({
   const isIgConnected = igAccount?.connection_status === 'connected';
 
   return (
-    <div className="min-h-screen text-surface-900 flex flex-col antialiased" style={{backgroundColor: '#FAFAF8'}}>
-      <Navbar
+    <div className="min-h-screen text-surface-900 flex flex-col antialiased" style={{backgroundColor: '#FAF7F2'}}>
+      <DashboardNavbar
         userEmail={user.email}
         isPro={isPro}
         isIgConnected={isIgConnected}

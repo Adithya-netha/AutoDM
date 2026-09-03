@@ -1,6 +1,7 @@
 import React from 'react';
 import Link from 'next/link';
-import { SparklesIcon, ShieldCheckIcon, ArrowLeftIcon, ExternalLinkIcon } from '../../components/icons';
+import { ShieldCheckIcon, ArrowLeftIcon, ExternalLinkIcon } from '../../components/icons';
+import BrandLogo from '../../components/BrandLogo';
 
 export default function PrivacyPolicy() {
   return (
@@ -9,12 +10,7 @@ export default function PrivacyPolicy() {
 
         {/* Navigation Bar */}
         <div className="flex items-center justify-between pb-6 border-b border-surface-200/80">
-          <Link href="/" className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-brand-gradient flex items-center justify-center shadow-brand-md text-white">
-              <SparklesIcon className="w-4 h-4" />
-            </div>
-            <span className="text-lg font-extrabold text-surface-900 tracking-tight">AutoDM</span>
-          </Link>
+          <BrandLogo size="md" />
           <Link
             href="/"
             className="inline-flex items-center gap-1.5 text-xs font-bold text-surface-600 hover:text-brand-600 transition-colors"
@@ -27,7 +23,7 @@ export default function PrivacyPolicy() {
         {/* Header Title */}
         <div className="space-y-3">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200/80 text-xs font-bold text-emerald-700">
-            <ShieldCheckIcon className="w-4 h-4 text-emerald-600" />
+            <ShieldCheckIcon className="w-4 h-4 text-emerald-700" />
             <span>Meta Graph API Compliant Policy</span>
           </div>
           <h1 className="text-3xl sm:text-4xl font-extrabold text-surface-900 tracking-tight">
@@ -67,6 +63,29 @@ export default function PrivacyPolicy() {
 
           <section className="space-y-3">
             <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+              <span className="w-6 h-6 rounded-lg bg-brand-50 text-brand-600 text-xs font-bold flex items-center justify-center">2b</span>
+              Instagram Permissions We Request
+            </h2>
+            <p className="text-surface-600 leading-relaxed">
+              We use Business Login for Instagram and request only the three permissions
+              strictly required for comment-to-DM automation. We never request posting,
+              insights, or ads permissions.
+            </p>
+            <ul className="space-y-2.5 list-disc pl-5 text-surface-600">
+              <li><strong>instagram_business_basic:</strong> Resolves your Instagram Business/Creator ID and username and lists your own posts/reels so you can pick a campaign post in Creator Studio.</li>
+              <li><strong>instagram_business_manage_comments:</strong> Receives comment webhooks on your media and reads comment text to match the trigger keyword you configured (e.g. LINK).</li>
+              <li><strong>instagram_business_manage_messages:</strong> Sends exactly one private-reply DM per matching comment via the official API, within 7 days of the comment. Follow-up messages are only sent if the recipient replies first, within the 24-hour messaging window.</li>
+            </ul>
+            <p className="text-surface-600 leading-relaxed">
+              Human follow-up happens natively in your Instagram app inbox — we do not
+              operate a separate bot inbox. After our single automated private reply,
+              you continue any conversation 1:1 in Instagram within Meta&apos;s
+              platform windows. This is our Human Agent escalation path.
+            </p>
+          </section>
+
+          <section className="space-y-3">
+            <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
               <span className="w-6 h-6 rounded-lg bg-brand-50 text-brand-600 text-xs font-bold flex items-center justify-center">3</span>
               How We Use Your Information
             </h2>
@@ -99,6 +118,11 @@ export default function PrivacyPolicy() {
             <p className="text-surface-600 leading-relaxed">
               You retain total control over your data. Disconnecting your Instagram account or deleting a campaign permanently purges the stored access tokens and associated automation logs.
             </p>
+            <ul className="space-y-2 list-disc pl-5 text-surface-600">
+              <li><strong>Instagram access tokens:</strong> stored server-side only, deleted immediately on Disconnect, app removal, or data-deletion request.</li>
+              <li><strong>Campaigns &amp; reply templates:</strong> deleted when you delete the campaign or disconnect; never retained after account deletion.</li>
+              <li><strong>Comment/DM delivery logs:</strong> operational records kept up to 90 days for abuse prevention and billing reconciliation, then purged.</li>
+            </ul>
 
             <div className="p-4 rounded-2xl bg-surface-50 border border-surface-200/80 space-y-2">
               <h3 className="text-xs font-bold uppercase tracking-wider text-surface-900">
@@ -144,8 +168,10 @@ export default function PrivacyPolicy() {
         </div>
 
         {/* Footer */}
-        <div className="text-center text-xs text-surface-400 pb-8">
-          © {new Date().getFullYear()} Drop Autopilot Inc. All rights reserved.
+        <div className="text-center text-xs text-surface-400 pb-8 space-x-4">
+          <span>© {new Date().getFullYear()} Drop Autopilot Inc. All rights reserved.</span>
+          <Link href="/terms" className="hover:text-surface-700 underline">Terms</Link>
+          <Link href="/data-deletion" className="hover:text-surface-700 underline">Data Deletion</Link>
         </div>
       </div>
     </div>

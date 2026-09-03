@@ -3,19 +3,20 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { SparklesIcon, InstagramIcon, PlusIcon, ZapIcon } from './icons';
+import { InstagramIcon, PlusIcon, ZapIcon } from '@/components/icons';
+import BrandLogo from '@/components/BrandLogo';
 
-interface NavbarProps {
+interface DashboardNavbarProps {
   userEmail?: string | null;
   isPro?: boolean;
   isIgConnected?: boolean;
 }
 
-export default function Navbar({
+export default function DashboardNavbar({
   userEmail,
   isPro = false,
   isIgConnected = false,
-}: NavbarProps) {
+}: DashboardNavbarProps) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -23,21 +24,14 @@ export default function Navbar({
   const userInitial = userEmail ? userEmail[0].toUpperCase() : '?';
 
   return (
-    <header className="sticky top-0 z-40 w-full border-b border-surface-200/80 bg-white/85 backdrop-blur-xl shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
+    <header className="sticky top-0 z-40 w-full border-b border-surface-200 bg-[#FAF7F2]/90 backdrop-blur-md">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
 
         {/* Left: Logo + Nav */}
         <div className="flex items-center gap-7 min-w-0">
-          <Link href="/dashboard" className="flex items-center gap-2.5 shrink-0 group">
-            <div className="w-8 h-8 rounded-xl bg-brand-gradient flex items-center justify-center shadow-brand-sm transition-all duration-200 group-hover:scale-105 group-hover:shadow-glow-brand">
-              <SparklesIcon className="w-4 h-4 text-white" />
-            </div>
-            <span className="text-base font-extrabold text-surface-900 tracking-tight hidden sm:block">
-              Drop Autopilot
-            </span>
-          </Link>
+          <BrandLogo size="sm" href="/dashboard" wordmarkClassName="hidden sm:block" />
 
-          <nav className="hidden md:flex items-center gap-1.5 bg-surface-100/70 p-1 rounded-xl border border-surface-200/60">
+          <nav className="hidden md:flex items-center gap-1 bg-white p-1 rounded-xl border border-surface-200">
             <Link
               href="/dashboard"
               className={`px-3.5 py-1.5 text-xs font-bold rounded-lg transition-all duration-200 ${
@@ -52,8 +46,8 @@ export default function Navbar({
               href="/dashboard/new"
               className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg transition-all duration-200 ${
                 pathname === '/dashboard/new'
-                  ? 'bg-brand-600 text-white shadow-brand-sm'
-                  : 'text-surface-600 hover:text-surface-900 hover:bg-white/50'
+                  ? 'bg-brand-600 text-white'
+                  : 'text-surface-600 hover:text-surface-900 hover:bg-surface-50'
               }`}
             >
               <PlusIcon className="w-3.5 h-3.5" />
@@ -73,7 +67,7 @@ export default function Navbar({
                 : 'bg-surface-100/80 border-surface-200 text-surface-500'
             }`}
           >
-            <span className={`relative flex h-2 w-2`}>
+            <span className="relative flex h-2 w-2">
               {isIgConnected && (
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
               )}
@@ -85,8 +79,8 @@ export default function Navbar({
 
           {/* Plan badge / upgrade */}
           {isPro ? (
-            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-brand-50 text-brand-700 border border-brand-200 text-xs font-bold shadow-xs">
-              <ZapIcon className="w-3 h-3 fill-brand-600 text-brand-600" />
+            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-brand-600 text-white text-xs font-bold tracking-wide">
+              <ZapIcon className="w-3 h-3" />
               PRO
             </span>
           ) : (
@@ -103,10 +97,10 @@ export default function Navbar({
           <div className="hidden sm:flex items-center gap-3 pl-3 border-l border-surface-200">
             {/* Avatar initial */}
             <div
-              className="w-8 h-8 rounded-full bg-brand-gradient p-[1.5px] shadow-xs shrink-0"
+              className="w-8 h-8 rounded-full bg-brand-600 p-[1.5px] shrink-0"
               title={userEmail || ''}
             >
-              <div className="w-full h-full rounded-full bg-white flex items-center justify-center text-xs font-bold text-brand-700">
+              <div className="w-full h-full rounded-full bg-white flex items-center justify-center text-xs font-bold text-surface-900">
                 {userInitial}
               </div>
             </div>

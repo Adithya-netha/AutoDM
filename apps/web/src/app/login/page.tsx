@@ -8,16 +8,20 @@ import {
   signUpWithPassword,
   resendVerificationEmail,
   requestPasswordReset,
-} from '../actions/auth';
+} from '@/actions/auth';
 import {
-  SparklesIcon,
   CheckCircle2Icon,
   AlertTriangleIcon,
   ZapIcon,
   ShieldCheckIcon,
   SendIcon,
   RefreshCwIcon,
-} from '../../components/icons';
+  MailIcon,
+  KeyIcon,
+  EyeIcon,
+  EyeOffIcon,
+} from '@/components/icons';
+import BrandLogo from '@/components/BrandLogo';
 
 type AuthMode = 'password_login' | 'password_signup' | 'forgot_password';
 
@@ -222,12 +226,7 @@ function LoginForm() {
         <div className="absolute bottom-0 left-0 w-72 h-72 rounded-full bg-black/15 blur-xl translate-y-1/3 -translate-x-1/4 pointer-events-none" />
 
         {/* Logo */}
-        <Link href="/" className="flex items-center gap-2.5 relative z-10 w-fit hover:opacity-90 transition-opacity">
-          <div className="w-10 h-10 rounded-xl bg-white/20 border border-white/30 flex items-center justify-center backdrop-blur-md shadow-xs">
-            <SparklesIcon className="w-5 h-5 text-white" />
-          </div>
-          <span className="text-xl font-extrabold text-white tracking-tight">Drop Autopilot</span>
-        </Link>
+        <BrandLogo size="lg" theme="white" badgeVariant="glass" className="relative z-10 w-fit hover:opacity-90 transition-opacity" />
 
         {/* Value prop */}
         <div className="space-y-8 relative z-10">
@@ -263,7 +262,7 @@ function LoginForm() {
         </div>
 
         {/* Footer note */}
-        <p className="text-xs text-white/60 relative z-10 font-medium">
+        <p className="text-xs text-white/80 relative z-10 font-medium">
           © {new Date().getFullYear()} Drop Autopilot. Official Meta Graph API Partner.
         </p>
       </div>
@@ -273,22 +272,17 @@ function LoginForm() {
         <div className="absolute inset-0 bg-brand-radial pointer-events-none opacity-40" />
 
         {/* Mobile logo */}
-        <Link href="/" className="lg:hidden flex items-center gap-2.5 mb-8 relative z-10">
-          <div className="w-10 h-10 rounded-xl bg-brand-gradient flex items-center justify-center shadow-brand-md text-white">
-            <SparklesIcon className="w-5 h-5" />
-          </div>
-          <span className="text-xl font-extrabold text-surface-900 tracking-tight">Drop Autopilot</span>
-        </Link>
+        <div className="lg:hidden mb-8 relative z-10">
+          <BrandLogo size="lg" />
+        </div>
 
         <div className="w-full max-w-[420px] relative z-10 animate-fade-in">
 
           {/* ── View 1: Awaiting Email Verification (Post Signup) ── */}
           {awaitingVerificationEmail ? (
             <div className="bg-white rounded-2xl border border-surface-200 p-8 shadow-card text-center space-y-6">
-              <div className="w-16 h-16 mx-auto rounded-2xl bg-orange-50 border border-orange-100 flex items-center justify-center text-orange-600 shadow-sm">
-                <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-                </svg>
+              <div className="w-16 h-16 mx-auto rounded-2xl bg-brand-50 border border-brand-100 flex items-center justify-center text-brand-600 shadow-sm">
+                <MailIcon className="w-8 h-8" />
               </div>
 
               <div className="space-y-2">
@@ -347,9 +341,7 @@ function LoginForm() {
             /* ── View 2: Awaiting Password Reset Link (Post Forgot Password) ── */
             <div className="bg-white rounded-2xl border border-surface-200 p-8 shadow-card text-center space-y-6">
               <div className="w-16 h-16 mx-auto rounded-2xl bg-amber-50 border border-amber-100 flex items-center justify-center text-amber-600 shadow-sm">
-                <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
-                </svg>
+                <KeyIcon className="w-8 h-8" />
               </div>
 
               <div className="space-y-2">
@@ -483,7 +475,7 @@ function LoginForm() {
                 <p className="text-sm text-surface-500 mt-1.5">
                   {mode === 'password_signup'
                     ? 'Start automating Instagram DMs in minutes.'
-                    : 'Sign in to your AutoDM dashboard.'}
+                    : 'Sign in to your Drop Autopilot dashboard.'}
                 </p>
               </div>
 
@@ -632,14 +624,9 @@ function LoginForm() {
                       title={showPassword ? 'Hide password' : 'Show password'}
                     >
                       {showPassword ? (
-                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l18 18" />
-                        </svg>
+                        <EyeOffIcon className="w-4 h-4" />
                       ) : (
-                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                        </svg>
+                        <EyeIcon className="w-4 h-4" />
                       )}
                     </button>
                   </div>
@@ -665,11 +652,32 @@ function LoginForm() {
               </form>
 
               {/* Trust note */}
-              <p className="mt-6 text-center text-xs text-surface-400">
+              <p className="mt-6 text-center text-xs text-surface-500">
                 By continuing, you agree to our{' '}
-                <Link href="/privacy" className="text-brand-600 hover:underline">Privacy Policy</Link>
+                <Link href="/privacy" className="text-brand-700 hover:underline font-semibold">Privacy Policy</Link>
                 {' '}and Terms of Service.
               </p>
+
+              {/* What happens after you sign in */}
+              <div className="mt-5 rounded-2xl border border-surface-200 bg-white p-4 shadow-card">
+                <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-surface-500 mb-3">
+                  After you sign in
+                </p>
+                <ol className="space-y-2.5">
+                  {[
+                    { n: '1', text: 'Connect Instagram with one-click Meta OAuth' },
+                    { n: '2', text: 'Pick a Reel and set your keyword' },
+                    { n: '3', text: 'Comments turn into DMs automatically' },
+                  ].map((s) => (
+                    <li key={s.n} className="flex items-center gap-2.5 text-[13px] text-surface-700">
+                      <span className="w-5 h-5 rounded-full bg-brand-50 border border-brand-100 text-brand-700 text-[11px] font-extrabold flex items-center justify-center shrink-0">
+                        {s.n}
+                      </span>
+                      <span>{s.text}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
             </>
           )}
         </div>

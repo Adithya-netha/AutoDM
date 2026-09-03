@@ -1,4 +1,5 @@
 import express, { type Request, type Response } from "express";
+import crypto from "crypto";
 import dotenv from "dotenv";
 import { Queue } from "bullmq";
 import IORedis from "ioredis";
@@ -12,7 +13,8 @@ dotenv.config();
 
 const log = createLogger("Webhook");
 const app = express();
-const port = process.env.PORT || 3001;
+// Accept PORT (standard) or WEBHOOK_WORKER_PORT (compose healthcheck var) — single source of truth.
+const port = Number(process.env.PORT || process.env.WEBHOOK_WORKER_PORT || 3001);
 
 /** In-flight matching tasks allowed before ingestion applies backpressure.
  *  Protects memory during sustained traffic spikes; env-tunable. */
@@ -27,6 +29,10 @@ interface RequestWithRawBody extends Request {
 }
 
 const redisUrl = process.env.REDIS_URL || "redis://localhost:6379";
+if (!process.env.REDIS_URL && process.env.NODE_ENV === "production") {
+  log.error("CRITICAL: REDIS_URL is not set in production — refusing insecure localhost fallback");
+  process.exit(1);
+}
 const redis = new IORedis(redisUrl, { maxRetriesPerRequest: null });
 redis.on("error", (err) => log.error("Redis client error", { err }));
 
@@ -48,8 +54,14 @@ app.use(
   })
 );
 
-app.get("/health", (_req, res) => {
-  res.status(200).send("OK");
+app.get("/health", async (_req, res) => {
+  try {
+    const pong = await redis.ping();
+    const ok = pong === "PONG";
+    res.status(ok ? 200 : 503).send(ok ? "OK" : "REDIS_DOWN");
+  } catch {
+    res.status(503).send("REDIS_DOWN");
+  }
 });
 
 // In-flight concurrency limiter (protects memory during spikes)
@@ -60,6 +72,18 @@ if (!process.env.META_APP_SECRET || !process.env.META_WEBHOOK_VERIFY_TOKEN || !p
   log.error("CRITICAL: Missing required environment variables (META_APP_SECRET, META_WEBHOOK_VERIFY_TOKEN, or SUPABASE_SERVICE_ROLE_KEY)");
   process.exit(1);
 }
+if (!process.env.CASHFREE_SECRET_KEY) {
+  // Cashfree webhooks will 401 until configured — warn loudly but keep Meta path alive.
+  log.warn("CASHFREE_SECRET_KEY is not set — /api/webhooks/cashfree will reject all deliveries");
+}
+
+// Timing-safe compare for the short verify token (defense-in-depth against timing probes).
+function timingSafeTokenEqual(a: string, b: string): boolean {
+  const ab = Buffer.from(a, "utf8");
+  const bb = Buffer.from(b, "utf8");
+  if (ab.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ab, bb);
+}
 
 // 1. GET verification for Meta Webhook Subscription
 app.get("/api/webhooks/meta", (req, res) => {
@@ -67,7 +91,10 @@ app.get("/api/webhooks/meta", (req, res) => {
   const token = req.query["hub.verify_token"];
   const challenge = req.query["hub.challenge"];
 
-  if (mode === "subscribe" && token === process.env.META_WEBHOOK_VERIFY_TOKEN) {
+  const expected = process.env.META_WEBHOOK_VERIFY_TOKEN || "";
+  const tokenOk =
+    typeof token === "string" && typeof mode === "string" && timingSafeTokenEqual(token, expected);
+  if (mode === "subscribe" && tokenOk) {
     // Echo as plain text — never reflect untrusted input as text/html.
     // Coerce in case Meta omits the challenge param on a malformed handshake.
     res.status(200).type("text/plain").send(String(challenge ?? ""));
@@ -111,8 +138,14 @@ app.post("/api/webhooks/meta", async (req: RequestWithRawBody, res: Response) =>
     // Process comments in the background with real backpressure: hold the
     // response until an in-flight slot frees up so sustained spikes can't
     // grow the pending-work set without bound (Meta tolerates a few seconds).
+    // Bounded wait (~5s) so a saturated worker returns 503 instead of holding
+    // the connection open indefinitely (slowloris protection).
     if (comments.length > 0) {
+      const waitStart = Date.now();
       while (inFlightMatchingCount >= MAX_CONCURRENT_MATCHING) {
+        if (Date.now() - waitStart > 5000) {
+          return res.status(503).send("Busy — retry shortly");
+        }
         await new Promise((resolve) => setTimeout(resolve, 25));
       }
 
@@ -211,20 +244,36 @@ app.post("/api/webhooks/cashfree", async (req: RequestWithRawBody, res: Response
         ? String(payload.event_time)
         : new Date().toISOString();
 
-      await paymentQueue.add("process-cashfree-payment", {
-        provider: "cashfree",
-        eventType,
-        orderId,
-        paymentId,
-        amount,
-        currency,
-        status: "SUCCESS",
-        userId,
-        paymentMethod,
-        paymentTime,
-        rawPayload: payload,
-        enqueuedAt: new Date().toISOString(),
-      });
+      // Never trust webhook-claimed money: clamp to sane values here and let
+      // the consumer re-verify against Cashfree before fulfilling. Retries +
+      // deterministic jobId make transient DB failures safe (no payment loss).
+      const saneAmount = Number.isFinite(amount) && amount > 0 && amount < 10000000 ? amount : 0;
+      const saneCurrency = /^[A-Z]{3}$/.test(currency) ? currency : "INR";
+
+      await paymentQueue.add(
+        "process-cashfree-payment",
+        {
+          provider: "cashfree",
+          eventType,
+          orderId,
+          paymentId,
+          amount: saneAmount,
+          currency: saneCurrency,
+          status: "SUCCESS",
+          userId,
+          paymentMethod,
+          paymentTime,
+          rawPayload: payload,
+          enqueuedAt: new Date().toISOString(),
+        },
+        {
+          jobId: `cashfree-${paymentId}`,
+          attempts: 6,
+          backoff: { type: "exponential", delay: 30000 },
+          removeOnComplete: 500,
+          removeOnFail: 2000,
+        }
+      );
 
       log.info("Enqueued Cashfree payment success job", {
         orderId,

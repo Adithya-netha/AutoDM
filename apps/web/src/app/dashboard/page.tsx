@@ -1,31 +1,33 @@
-import { getEffectivePlan, isProActive, PLANS } from '@AutoDM/shared';
+import { getEffectivePlan, isProActive, PLANS, createLogger } from '@AutoDM/shared';
 import { createServiceClient, fulfillProSubscription } from '@AutoDM/db';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { headers, cookies } from 'next/headers';
 import InstagramConnection, { type ConnectionStatus } from './components/InstagramConnection';
 import CampaignList, { type CampaignWithStats } from './components/CampaignList';
-import UpgradeButton from '../../components/payments/UpgradeButton';
-import CheckoutModal from '../../components/payments/CheckoutModal';
-import { getWebRedis, ensureConnected } from '../../lib/redis';
-import { resolveFullRegionalPricingBundle } from '../../lib/payments/geo';
-import { fetchCashfreePaymentLink, fetchCashfreeOrder } from '../../lib/payments/cashfree-client';
+import UpgradeButton from '@/components/payments/UpgradeButton';
+import CheckoutModal from '@/components/payments/CheckoutModal';
+import { getWebRedis, ensureConnected } from '@/lib/redis';
+import { resolveFullRegionalPricingBundle } from '@/lib/payments/geo';
+import { fetchCashfreePaymentLink, fetchCashfreeOrder } from '@/lib/payments/cashfree-client';
 import {
   getDashboardUser,
   getDashboardSubscription,
   getDashboardIgAccount,
   getDashboardCampaigns,
-} from '../../lib/dashboard-queries';
+} from '@/lib/dashboard-queries';
 import {
   SparklesIcon,
   SendIcon,
   LayersIcon,
   ZapIcon,
   PlusIcon,
-} from '../../components/icons';
+} from '@/components/icons';
 
 const MAX_CAMPAIGNS_PER_LOAD = 100;
 const FREE_PLAN_SUMMARY = `${PLANS.free.maxCampaigns} active campaign • ${PLANS.free.maxSendsPerMonth} DMs/month`;
+
+const log = createLogger("Dashboard.PaymentReturn");
 
 function toConnectionStatus(value: string | null | undefined): ConnectionStatus {
   switch (value) {
@@ -69,10 +71,16 @@ export default async function DashboardPage({
         if (linkId) {
           const linkData = await fetchCashfreePaymentLink(linkId);
           if (linkData?.link_status === 'PAID') {
+            // Exact binding: only fulfill when Cashfree confirms OUR user.id.
             verifiedCustomerId = linkData?.customer_details?.customer_id || null;
-            isPaid = true;
-            amount = Number(linkData.link_amount_paid || linkData.link_amount || 0);
-            currency = linkData.link_currency || 'INR';
+            if (verifiedCustomerId && verifiedCustomerId !== user.id) {
+              verifiedCustomerId = null;
+              isPaid = false;
+            } else {
+              isPaid = true;
+              amount = Number(linkData.link_amount_paid || linkData.link_amount || 0);
+              currency = linkData.link_currency || 'INR';
+            }
           }
         } else if (orderId) {
           const payments = await fetchCashfreeOrder(orderId);
@@ -86,22 +94,28 @@ export default async function DashboardPage({
               verifiedPaymentId = String(successPayment.cf_payment_id || targetId);
               amount = Number(successPayment.payment_amount) || 0;
               currency = successPayment.payment_currency || 'INR';
-              if (orderId.includes(user.id.slice(0, 8))) {
+              // Order IDs are `cf_{mo|yr}_{prefix}_{ts}` — exact prefix match only.
+              if (orderId && new RegExp(`^cf_(mo|yr)_${user.id.slice(0, 8)}_\\d+$`).test(orderId)) {
                 verifiedCustomerId = user.id;
               }
             }
           }
         }
 
-        // CRITICAL IDOR PROTECTION: Ensure the payment strictly belongs to the authenticated user
-        const isOwner =
-          verifiedCustomerId === user.id ||
-          (linkId && linkId.includes(user.id.slice(0, 8))) ||
-          (orderId && orderId.includes(user.id.slice(0, 8)));
+        // CRITICAL IDOR PROTECTION: payment must be Cashfree-verified as ours.
+        // linkId/orderId prefix is checked exactly; includes() is forbidden.
+        const expectedPrefix = user.id.slice(0, 8);
+        const idMatches =
+          (linkId && new RegExp(`^cf_(mo|yr)_${expectedPrefix}_\\d+$`).test(linkId)) ||
+          (orderId && new RegExp(`^cf_(mo|yr)_${expectedPrefix}_\\d+$`).test(orderId));
+        const isOwner = verifiedCustomerId === user.id || Boolean(idMatches);
 
         if (isPaid && isOwner) {
           const supabaseAdmin = createServiceClient();
-          const isYearly = (currency === 'INR' && amount >= 5000) || (currency === 'USD' && amount >= 50) || targetId.includes('_yr_');
+          const isYearly =
+            /^cf_yr_/.test(targetId) ||
+            (currency === 'INR' && amount >= 5000 && /^cf_/.test(targetId)) ||
+            (currency === 'USD' && amount >= 50);
           await fulfillProSubscription({
             supabase: supabaseAdmin,
             userId: user.id,
@@ -119,8 +133,6 @@ export default async function DashboardPage({
             if (redis) {
               await ensureConnected(redis);
               await redis.del(`cache:subscription:${user.id}`);
-              await redis.del(`sub:user:${user.id}`);
-              await redis.del(`user:${user.id}:plan`);
             }
           } catch {
             // Redis cache will naturally expire via TTL
@@ -130,7 +142,7 @@ export default async function DashboardPage({
           shouldRedirect = true;
         }
       } catch (verifyErr) {
-        console.error('Instant payment activation error:', verifyErr);
+        log.error('Instant payment activation error', { err: verifyErr, userId: user.id });
       }
 
       if (shouldRedirect) {
@@ -172,6 +184,9 @@ export default async function DashboardPage({
     status: c.status,
     created_at: c.created_at,
     sent_count: c.dms_sent_count ?? 0,
+    // updated_at bumps on every stats sync (each DM batch) + status changes,
+    // so it doubles as reviewer-visible "last delivery activity".
+    updated_at: c.updated_at ?? c.created_at,
   }));
 
   const monthlySendsCount = subscription?.dms_sent_this_month || 0;
@@ -188,7 +203,7 @@ export default async function DashboardPage({
               Creator Studio
             </h1>
             {isPro ? (
-              <span className="badge bg-brand-600 text-white text-[10px] font-bold tracking-wider shadow-xs uppercase">
+              <span className="badge bg-brand-600 text-white text-[10px] font-bold tracking-wider uppercase">
                 {effectivePlan.id === 'enterprise' ? 'ENTERPRISE' : 'PRO'}
               </span>
             ) : (
@@ -313,9 +328,7 @@ export default async function DashboardPage({
               />
             </div>
             <p className="text-xs text-surface-500 mt-2">
-              {isPro
-                ? `${Math.max(0, effectivePlan.maxSendsPerMonth - monthlySendsCount).toLocaleString()} sends remaining this month`
-                : `${Math.max(0, effectivePlan.maxSendsPerMonth - monthlySendsCount).toLocaleString()} sends remaining this month`}
+              {`${Math.max(0, effectivePlan.maxSendsPerMonth - monthlySendsCount).toLocaleString()} sends remaining this month`}
             </p>
           </div>
         </div>
@@ -323,14 +336,14 @@ export default async function DashboardPage({
 
       {/* ── Upgrade Banner ──────────────────────────────────────── */}
       {!isPro && (
-        <div className="glass-card p-6 sm:p-7 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 border-l-4 border-l-brand-500 bg-brand-50/50">
+        <div className="glass-card p-6 sm:p-7 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 border-l-2 border-l-brand-500">
           <div className="space-y-2 max-w-xl">
             <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-brand-gradient flex items-center justify-center text-white shadow-xs">
+              <div className="w-8 h-8 rounded-xl bg-brand-600 flex items-center justify-center text-white">
                 <SparklesIcon className="w-4 h-4" />
               </div>
               <h3 className="text-sm font-bold text-surface-900 flex items-center gap-2">
-                <span>Unlock AutoDM Pro — Unlimited Automations</span>
+                <span>Unlock Drop Autopilot Pro — Unlimited Automations</span>
                 <span className="badge bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-extrabold">
                   SAVE {pricingBundle.discountPercent}% YEARLY
                 </span>

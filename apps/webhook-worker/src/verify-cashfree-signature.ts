@@ -38,9 +38,14 @@ export function verifyCashfreeSignature(
 
   try {
     // 1. Replay attack defense: Verify timestamp freshness (within 5 minutes by default)
+    // Fail CLOSED: missing/non-numeric timestamps are rejected, never skipped.
     if (!options?.skipToleranceCheck) {
       const tsNum = Number(timestamp);
-      if (!isNaN(tsNum) && tsNum > 0) {
+      if (!Number.isFinite(tsNum) || tsNum <= 0) {
+        log.warn("Cashfree webhook timestamp is invalid (potential replay attack)", { timestamp });
+        return false;
+      }
+      {
         const tsMs = tsNum > 1e11 ? tsNum : tsNum * 1000;
         const diff = Math.abs(Date.now() - tsMs);
         const maxTolerance = options?.maxToleranceMs ?? 5 * 60 * 1000; // 5 minutes

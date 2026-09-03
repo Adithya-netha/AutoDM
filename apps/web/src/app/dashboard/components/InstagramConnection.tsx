@@ -1,14 +1,13 @@
 'use client';
 
 import { useState } from 'react';
-import { startInstagramConnect, disconnectInstagramAccount } from '../../actions/instagram';
+import { startInstagramConnect, disconnectInstagramAccount } from '@/actions/instagram';
 import {
   InstagramIcon,
   AlertTriangleIcon,
-  CheckCircle2Icon,
   RefreshCwIcon,
   Trash2Icon,
-} from '../../../components/icons';
+} from '@/components/icons';
 
 export type ConnectionStatus = 'connected' | 'needs_reconnect' | 'expired' | 'disconnected';
 
@@ -72,7 +71,7 @@ export default function InstagramConnection({
             {/* Icon */}
             <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 shadow-xs ${
               isConnected
-                ? 'bg-emerald-50 text-emerald-600 border border-emerald-200/70'
+                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
                 : needsReconnect
                 ? 'bg-rose-50 text-rose-500 border border-rose-200/70'
                 : 'bg-surface-100 text-surface-400 border border-surface-200/70'
@@ -111,7 +110,7 @@ export default function InstagramConnection({
               </p>
 
               {isExpiringSoon && isConnected && (
-                <div className="flex items-center gap-1.5 pt-1 text-xs font-semibold text-amber-600">
+                <div className="flex items-center gap-1.5 pt-1 text-xs font-semibold text-amber-700">
                   <AlertTriangleIcon className="w-3.5 h-3.5 shrink-0" />
                   Session renewing soon — reconnect to ensure uninterrupted delivery.
                 </div>
@@ -120,6 +119,14 @@ export default function InstagramConnection({
               {actionError && (
                 <p className="text-xs text-rose-600 pt-1 font-medium">{actionError}</p>
               )}
+
+              {/* Meta review checklist: the IG-side toggle is the #1 "connected but silent" cause */}
+              <div className="pt-2 text-[11px] text-surface-500 leading-relaxed max-w-xl">
+                <span className="font-semibold text-surface-700">DM delivery checklist:</span>{' '}
+                Business/Creator account · approved the 3 permissions at connect time ·{' '}
+                <span className="font-semibold">Allow access to messages ON</span> in Instagram →
+                Messages and story replies → Message requests → Connected tools.
+              </div>
             </div>
           </div>
 

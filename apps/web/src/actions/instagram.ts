@@ -68,7 +68,7 @@ export async function disconnectInstagramAccount(): Promise<{ success?: boolean;
   }
 
   try {
-    const { purgeUserDataByUserId } = await import('../../lib/data-deletion');
+    const { purgeUserDataByUserId } = await import('@/lib/data-deletion');
     const { revalidatePath } = await import('next/cache');
     await purgeUserDataByUserId(user.id);
     revalidatePath('/dashboard');

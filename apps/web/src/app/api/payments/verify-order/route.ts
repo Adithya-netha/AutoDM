@@ -30,10 +30,14 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    // 2. Ownership verification: Prevent IDOR / querying arbitrary orders
-    const userPrefix = user.id.slice(0, 8);
+    // 2. Ownership verification: Prevent IDOR / querying arbitrary orders.
+    // Order/link IDs are server-generated as `cf_{mo|yr}_{8charPrefix}_{ts}`
+    // (see create-order). Require an EXACT prefix match — never substring
+    // `includes()`, which an attacker could satisfy with a crafted ID.
     const targetId = (linkId || orderId) as string;
-    if (!targetId.includes(userPrefix)) {
+    const expectedPrefix = user.id.slice(0, 8);
+    const ownedPattern = new RegExp(`^cf_(mo|yr)_${expectedPrefix}_\\d+$`);
+    if (!ownedPattern.test(targetId)) {
       log.warn("Unauthorized order verification attempt", { targetId, userId: user.id });
       return NextResponse.json({ error: "Forbidden: Order does not belong to the current user" }, { status: 403 });
     }
@@ -45,6 +49,13 @@ export async function GET(request: NextRequest) {
     if (linkId) {
       log.info("Verifying Cashfree payment link status", { linkId, userId: user.id });
       const linkData = await fetchCashfreePaymentLink(linkId);
+      // Exact customer binding: Cashfree echoes the customer_id we set at
+      // creation (user.id). A mismatch means the link belongs to someone else.
+      const linkCustomerId = linkData?.customer_details?.customer_id;
+      if (linkCustomerId && linkCustomerId !== user.id) {
+        log.warn("Cashfree link customer mismatch", { linkId, userId: user.id });
+        return NextResponse.json({ error: "Forbidden: Order does not belong to the current user" }, { status: 403 });
+      }
       isSuccess = linkData?.link_status === "PAID";
       if (Array.isArray(linkData?.payments)) {
         const successfulPayment = linkData.payments.find(

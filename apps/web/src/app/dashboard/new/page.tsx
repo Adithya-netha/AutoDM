@@ -2,21 +2,21 @@ import { getEffectivePlan, isProActive, type MediaItem } from '@AutoDM/shared';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import CampaignBuilder from './components/CampaignBuilder';
-import { fetchRecentMedia } from '../../../lib/ig-media';
+import { fetchRecentMedia } from '@/lib/ig-media';
 import {
   getDashboardUser,
   getDashboardSubscription,
   getDashboardIgAccount,
   getDashboardCampaignCount,
-} from '../../../lib/dashboard-queries';
+} from '@/lib/dashboard-queries';
 import {
   ArrowRightIcon,
   SparklesIcon,
   InstagramIcon,
   AlertTriangleIcon,
-} from '../../../components/icons';
+} from '@/components/icons';
 
-import { resolveRegionalPricing } from '../../../lib/payments/geo';
+import { resolveRegionalPricing } from '@/lib/payments/geo';
 import { cookies, headers } from 'next/headers';
 
 const INITIAL_MEDIA_LIMIT = 24;

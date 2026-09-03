@@ -42,12 +42,15 @@ export async function processPayment(
     throw new Error("Missing required payment job fields (userId, paymentId, or orderId)");
   }
 
-  // Calculate whether billing cycle is yearly
+  // Billing cycle is authoritative from our own linkId format `cf_{yr|mo}_...`
+  // (server-generated in create-order). Amount thresholds are only a legacy
+  // fallback; rawPayload.billing_cycle covers future providers.
+  const rawBillingCycle = (rawPayload as Record<string, unknown> | undefined)?.billing_cycle;
   const isYearly =
-    (currency === "INR" && amount >= 5000) ||
-    (currency === "USD" && amount >= 50) ||
-    orderId.includes("_yr_") ||
-    ((rawPayload as Record<string, unknown>)?.billing_cycle === "yearly");
+    /^cf_yr_/.test(orderId) ||
+    rawBillingCycle === "yearly" ||
+    (!/^cf_mo_/.test(orderId) &&
+      ((currency === "INR" && amount >= 5000) || (currency === "USD" && amount >= 50)));
 
   // Delegate core database idempotency, subscription activation & transaction logging
   const fulfillment = await fulfillProSubscription({
@@ -60,6 +63,8 @@ export async function processPayment(
     currency,
     paymentTime,
     isYearly,
+    paymentMethod,
+    rawPayload,
   });
 
   if (fulfillment.alreadyFulfilled) {
@@ -69,12 +74,9 @@ export async function processPayment(
     return { status: "already_processed" };
   }
 
-  // Evict cached user subscription metadata in Redis
-  await Promise.all([
-    redis.del(`cache:subscription:${userId}`).catch(() => {}),
-    redis.del(`sub:user:${userId}`).catch(() => {}),
-    redis.del(`user:${userId}:plan`).catch(() => {}),
-  ]);
+  // Evict cached user subscription metadata in Redis (only keys actually written
+  // by the send pipeline — see process-message.ts `cache:subscription:*`).
+  await redis.del(`cache:subscription:${userId}`).catch(() => {});
   log.info("Evicted Redis subscription cache for user", { userId });
 
   log.info("Successfully fulfilled Pro subscription", {

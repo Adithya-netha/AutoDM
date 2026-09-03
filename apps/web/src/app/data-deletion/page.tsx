@@ -4,7 +4,8 @@
 import { createServiceClient } from '@AutoDM/db';
 import Link from 'next/link';
 import { DeletionTrackerInput, CopyCodeButton } from './components/DeletionTrackerInput';
-import { SparklesIcon } from '../../components/icons';
+import BrandLogo from '@/components/BrandLogo';
+import { ShieldCheckIcon, CheckIcon, SpinnerIcon } from '@/components/icons';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -36,18 +37,13 @@ export default async function DataDeletionPage({
       {/* ── Top Navigation Bar ──────────────────────────────────────── */}
       <header className="border-b border-surface-200/80 bg-white/85 backdrop-blur-xl sticky top-0 z-20">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-2.5 group">
-            <div className="w-9 h-9 rounded-xl bg-brand-gradient flex items-center justify-center shadow-brand-sm transition-transform group-hover:scale-105 text-white">
-              <SparklesIcon className="w-4 h-4" />
-            </div>
-            <span className="font-extrabold text-base tracking-tight text-surface-900">AutoDM</span>
-          </Link>
+          <BrandLogo size="md" />
 
           <div className="flex items-center gap-4 text-xs font-semibold text-surface-600">
             <Link href="/privacy" className="hover:text-surface-900 transition-colors">
               Privacy Policy
             </Link>
-            <Link href="/dashboard" className="px-3.5 py-1.5 rounded-xl bg-surface-900 text-white hover:bg-surface-800 transition-colors shadow-xs">
+            <Link href="/dashboard" className="px-3.5 py-1.5 rounded-xl bg-brand-600 text-white hover:bg-brand-700 transition-colors shadow-xs">
               Dashboard
             </Link>
           </div>
@@ -74,16 +70,12 @@ export default async function DataDeletionPage({
                       }`}>
                         {request.status === 'completed' ? (
                           <>
-                            <svg className="w-3.5 h-3.5 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
-                            </svg>
+                            <CheckIcon className="w-3.5 h-3.5 text-emerald-700" />
                             Data Purge Completed
                           </>
                         ) : (
                           <>
-                            <svg className="w-3.5 h-3.5 text-amber-600 animate-spin" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                            </svg>
+                            <SpinnerIcon className="w-3.5 h-3.5 text-amber-600" />
                             Processing Deletion
                           </>
                         )}
@@ -133,27 +125,19 @@ export default async function DataDeletionPage({
                   </h2>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-surface-600">
                     <div className="flex items-center gap-2 p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200/60 text-emerald-800 font-medium">
-                      <svg className="w-4 h-4 text-emerald-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
-                      </svg>
+                      <CheckIcon className="w-4 h-4 text-emerald-700 shrink-0" />
                       <span>Meta Access Tokens Revoked</span>
                     </div>
                     <div className="flex items-center gap-2 p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200/60 text-emerald-800 font-medium">
-                      <svg className="w-4 h-4 text-emerald-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
-                      </svg>
+                      <CheckIcon className="w-4 h-4 text-emerald-700 shrink-0" />
                       <span>Webhook Subscriptions Unlinked</span>
                     </div>
                     <div className="flex items-center gap-2 p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200/60 text-emerald-800 font-medium">
-                      <svg className="w-4 h-4 text-emerald-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
-                      </svg>
+                      <CheckIcon className="w-4 h-4 text-emerald-700 shrink-0" />
                       <span>Automation Campaigns Deleted</span>
                     </div>
                     <div className="flex items-center gap-2 p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200/60 text-emerald-800 font-medium">
-                      <svg className="w-4 h-4 text-emerald-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
-                      </svg>
+                      <CheckIcon className="w-4 h-4 text-emerald-700 shrink-0" />
                       <span>Message Delivery Logs Purged</span>
                     </div>
                   </div>
@@ -190,7 +174,7 @@ export default async function DataDeletionPage({
               </div>
 
               <div className="pt-4 border-t border-surface-100 text-xs text-surface-500 flex justify-between items-center">
-                <span>Need assistance? Contact <a href="mailto:privacy@autodm.app" className="text-brand-600 font-semibold hover:underline">privacy@autodm.app</a></span>
+                <span>Need assistance? Contact <a href="mailto:privacy@dropautopilot.com" className="text-brand-600 font-semibold hover:underline">privacy@dropautopilot.com</a></span>
                 <Link href="/data-deletion" className="text-surface-600 hover:text-surface-900 font-medium">
                   View Instructions
                 </Link>
@@ -204,7 +188,7 @@ export default async function DataDeletionPage({
           {/* Header */}
           <div className="space-y-3 text-center sm:text-left">
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-100 border border-surface-200 text-surface-700 text-xs font-semibold">
-              <SparklesIcon className="w-3.5 h-3.5 text-brand-600" />
+              <ShieldCheckIcon className="w-3.5 h-3.5 text-brand-600" />
               Meta Platform Terms &amp; GDPR / CCPA Compliance
             </div>
             <h1 className="text-3xl sm:text-4xl font-extrabold text-surface-900 tracking-tight">
@@ -332,6 +316,7 @@ export default async function DataDeletionPage({
           <div className="flex items-center gap-6 font-medium">
             <Link href="/" className="hover:text-surface-900 transition-colors">Home</Link>
             <Link href="/privacy" className="hover:text-surface-900 transition-colors">Privacy Policy</Link>
+            <Link href="/terms" className="hover:text-surface-900 transition-colors">Terms</Link>
             <Link href="/data-deletion" className="text-surface-900 font-semibold">Data Deletion</Link>
             <a href="mailto:privacy@dropautopilot.com" className="hover:text-surface-900 transition-colors">Contact Privacy</a>
           </div>

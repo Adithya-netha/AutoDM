@@ -1,0 +1,16 @@
+{
+  "name": "Drop Autopilot",
+  "short_name": "Drop Autopilot",
+  "description": "Instagram Comment-to-DM Automation for Creators & Brands",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF7F2",
+  "theme_color": "#D62976",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

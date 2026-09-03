@@ -15,10 +15,10 @@ import {
   ImageIcon,
   SearchIcon,
   LinkIcon,
-} from '../../../../components/icons';
-import { getRecentMedia, getRecentMediaPage, resolveInstagramPost, createCampaign } from '../../../actions/campaigns';
+} from '@/components/icons';
+import { getRecentMedia, getRecentMediaPage, resolveInstagramPost, createCampaign } from '@/actions/campaigns';
 import type { MediaItem } from '@AutoDM/shared';
-import InstagramDmMockup from '../../../../components/InstagramDmMockup';
+import InstagramDmMockup from '@/components/InstagramDmMockup';
 
 interface CampaignBuilderProps {
   initialMedia?: MediaItem[];
@@ -232,8 +232,32 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
           </div>
         )}
 
+        {/* Progress stepper — live summary of the three steps */}
+        <div className="glass-card px-5 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center gap-3">
+          {[
+            { n: 1, href: '#cb-post', label: 'Post', done: !!selectedMedia, hint: selectedMedia ? (selectedMedia.caption ? selectedMedia.caption.slice(0, 24) + (selectedMedia.caption.length > 24 ? '…' : '') : 'Post selected') : 'Pick below' },
+            { n: 2, href: '#cb-keyword', label: 'Keyword', done: keyword.trim().length > 0, hint: keyword.trim() ? `#${keyword.trim().toUpperCase()}` : 'Set below' },
+            { n: 3, href: '#cb-message', label: 'Message', done: replyMessage.trim().length > 0, hint: `${replyMessage.length}/1000 chars` },
+          ].map((s, i) => (
+            <div key={s.n} className="flex-1 flex items-center gap-3 min-w-0">
+              <a href={s.href} className="flex items-center gap-2.5 min-w-0 group">
+                <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-extrabold shrink-0 transition-colors ${
+                  s.done ? 'bg-emerald-700 text-white' : 'bg-surface-100 text-surface-500 border border-surface-200 group-hover:border-brand-300'
+                }`}>
+                  {s.done ? <CheckCircle2Icon className="w-4 h-4" /> : s.n}
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-xs font-bold text-surface-900 leading-tight">{s.label}</span>
+                  <span className="block text-[11px] text-surface-500 leading-tight truncate max-w-[180px]">{s.hint}</span>
+                </span>
+              </a>
+              {i < 2 && <span className="hidden sm:block flex-1 h-px bg-surface-200 mx-1" aria-hidden="true" />}
+            </div>
+          ))}
+        </div>
+
         {/* Step 1: Select Post or Reel */}
-        <div className="glass-card p-6 sm:p-7 space-y-5">
+        <div id="cb-post" className="glass-card p-6 sm:p-7 space-y-5 scroll-mt-24">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-surface-100">
             <div className="flex items-center gap-3">
               <span className="w-8 h-8 rounded-xl bg-brand-gradient text-white font-extrabold text-xs flex items-center justify-center shadow-xs">
@@ -540,7 +564,7 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
         </div>
 
         {/* Step 2: Trigger Keyword */}
-        <div className="glass-card p-6 sm:p-7 space-y-4">
+        <div id="cb-keyword" className="glass-card p-6 sm:p-7 space-y-4 scroll-mt-24">
           <div className="flex items-center gap-3 pb-3 border-b border-surface-100">
             <span className="w-8 h-8 rounded-xl bg-brand-gradient text-white font-extrabold text-xs flex items-center justify-center shadow-xs">
               2
@@ -596,7 +620,7 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
         </div>
 
         {/* Step 3: Reply Message & Link */}
-        <div className="glass-card p-6 sm:p-7 space-y-4">
+        <div id="cb-message" className="glass-card p-6 sm:p-7 space-y-4 scroll-mt-24">
           <div className="flex items-center gap-3 pb-3 border-b border-surface-100">
             <span className="w-8 h-8 rounded-xl bg-brand-gradient text-white font-extrabold text-xs flex items-center justify-center shadow-xs">
               3

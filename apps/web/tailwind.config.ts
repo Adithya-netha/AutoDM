@@ -11,41 +11,55 @@ const config: Config = {
         sans: ["var(--font-plus-jakarta)", "Plus Jakarta Sans", "Inter", "ui-sans-serif", "system-ui", "sans-serif"],
       },
       colors: {
-        // Brand palette — Indigo-Violet spectrum
+        // Brand — Instagram-rose, restrained single accent (not rainbow SaaS)
         brand: {
-          50:  "#EEF2FF",
-          100: "#E0E7FF",
-          200: "#C7D2FE",
-          300: "#A5B4FC",
-          400: "#818CF8",
-          500: "#6366F1",
-          600: "#4F46E5",   // Primary CTA
-          700: "#4338CA",
-          800: "#3730A3",
-          900: "#312E81",
-          950: "#1E1B4B",
+          50:  "#FDF2F6",
+          100: "#FCE7F0",
+          200: "#F9CFE1",
+          300: "#F4A8C4",
+          400: "#EC74A2",
+          500: "#D62976",   // Primary accent — IG rose
+          600: "#C22665",   // Action
+          700: "#A31D54",
+          800: "#7E1641",
+          900: "#57102E",
+          950: "#350A1D",
+        },
+        // Warm paper / ink neutrals — premium editorial base
+        paper: "#FAF7F2",
+        ink: {
+          DEFAULT: "#1C1917",
+          soft: "#44403C",
+          muted: "#6F665D",
+          faint: "#7E746A",
+        },
+        sand: {
+          50:  "#FAF7F2",
+          100: "#F4EFE8",
+          200: "#E9E0D3",
+          300: "#D9CDB9",
         },
         // Accent — kept subtle for Instagram brand nods
         accent: {
-          pink:   "#EC4899",
-          violet: "#7C3AED",
-          cyan:   "#06B6D4",
-          emerald:"#10B981",
+          pink:   "#D62976",
+          violet: "#6D28D9",
+          cyan:   "#0E7490",
+          emerald:"#0B7A55",
         },
-        // Semantic surface tokens
+        // Semantic surface tokens — warm stone
         surface: {
           0:   "#FFFFFF",
-          50:  "#F9FAFB",
-          100: "#F3F4F6",
-          200: "#E5E7EB",
-          300: "#D1D5DB",
-          400: "#9CA3AF",
-          500: "#6B7280",
-          600: "#4B5563",
-          700: "#374151",
-          800: "#1F2937",
-          900: "#111827",
-          950: "#030712",
+          50:  "#FAF7F2",
+          100: "#F3EDE3",
+          200: "#E3D6C0",
+          300: "#CDBFA5",
+          400: "#7E746A",
+          500: "#6F665D",
+          600: "#57534E",
+          700: "#44403C",
+          800: "#292524",
+          900: "#1C1917",
+          950: "#0C0A09",
         },
         // Legacy ig.* aliases — kept so any unchanged code still compiles
         ig: {
@@ -56,25 +70,25 @@ const config: Config = {
         },
       },
       backgroundImage: {
-        // Primary brand gradient — indigo to violet
-        "brand-gradient":  "linear-gradient(135deg, #4F46E5 0%, #7C3AED 100%)",
-        "brand-gradient-hover": "linear-gradient(135deg, #4338CA 0%, #6D28D9 100%)",
-        "brand-radial":    "radial-gradient(circle at top right, rgba(99,102,241,0.15), transparent 50%), radial-gradient(circle at bottom left, rgba(124,58,237,0.1), transparent 50%)",
+        // Rose primary; gradient reserved for large panels + tiny IG moments
+        "brand-gradient":  "linear-gradient(135deg, #D62976 0%, #962FBF 100%)",
+        "brand-gradient-hover": "linear-gradient(135deg, #C22665 0%, #7E22CE 100%)",
+        "brand-radial":    "radial-gradient(circle at top right, rgba(214,41,118,0.07), transparent 55%), radial-gradient(circle at bottom left, rgba(28,25,23,0.05), transparent 50%)",
         // Subtle gradient for backgrounds / hero
-        "brand-surface":   "linear-gradient(135deg, #EEF2FF 0%, #F5F3FF 100%)",
+        "brand-surface":   "linear-gradient(180deg, #FDF2F6 0%, #FAF7F2 100%)",
         // Legacy alias — keeps old bg-ig-gradient references working
-        "ig-gradient":     "linear-gradient(135deg, #4F46E5 0%, #7C3AED 100%)",
-        "ig-glow":         "radial-gradient(circle, rgba(79,70,229,0.12) 0%, rgba(124,58,237,0.08) 50%, transparent 70%)",
+        "ig-gradient":     "linear-gradient(45deg, #FEDA75 0%, #FA7E1E 22%, #D62976 55%, #962FBF 80%, #4F5BD5 100%)",
+        "ig-glow":         "radial-gradient(circle, rgba(214,41,118,0.10) 0%, rgba(214,41,118,0.04) 50%, transparent 70%)",
       },
       boxShadow: {
-        "brand-sm":  "0 1px 3px rgba(79,70,229,0.12), 0 1px 2px rgba(79,70,229,0.08)",
-        "brand-md":  "0 4px 6px rgba(79,70,229,0.1), 0 2px 4px rgba(79,70,229,0.06)",
-        "brand-lg":  "0 10px 25px rgba(79,70,229,0.18), 0 4px 10px rgba(79,70,229,0.1)",
-        "glow-brand": "0 0 30px rgba(79,70,229,0.22)",
-        "glow-emerald": "0 0 25px rgba(16,185,129,0.18)",
-        "card":      "0 1px 3px rgba(0,0,0,0.05), 0 1px 2px rgba(0,0,0,0.03)",
-        "card-hover":"0 12px 28px -4px rgba(0,0,0,0.08), 0 4px 12px -2px rgba(0,0,0,0.04)",
-        "elevated":  "0 20px 40px -10px rgba(0,0,0,0.12), 0 0 0 1px rgba(0,0,0,0.04)",
+        "brand-sm":  "0 1px 2px rgba(28,25,23,0.10)",
+        "brand-md":  "0 2px 8px rgba(28,25,23,0.10)",
+        "brand-lg":  "0 12px 28px -8px rgba(28,25,23,0.22)",
+        "glow-brand": "0 0 0 rgba(0,0,0,0)",
+        "glow-emerald": "0 0 25px rgba(14,159,110,0.14)",
+        "card":      "0 1px 2px rgba(28,25,23,0.05)",
+        "card-hover":"0 10px 26px -10px rgba(28,25,23,0.16)",
+        "elevated":  "0 20px 40px -16px rgba(28,25,23,0.20)",
       },
       borderRadius: {
         "xl":  "12px",

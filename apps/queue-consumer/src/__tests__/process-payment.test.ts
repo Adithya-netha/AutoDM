@@ -37,9 +37,10 @@ describe("processPayment - Subscription Fulfillment & Idempotency", () => {
       } as PaymentQueueMessage,
     } as Job<PaymentQueueMessage>;
 
-    // 1. Idempotency check: not processed yet
+    // 1. Idempotency check: not processed yet (source + external_id scoped)
     const maybeSingleMock = vi.fn().mockResolvedValue({ data: null, error: null });
-    const eqMock = vi.fn().mockReturnValue({ maybeSingle: maybeSingleMock });
+    const secondEqMock = vi.fn().mockReturnValue({ maybeSingle: maybeSingleMock });
+    const eqMock = vi.fn().mockReturnValue({ eq: secondEqMock, maybeSingle: maybeSingleMock });
     const selectMock = vi.fn().mockReturnValue({ eq: eqMock });
 
     // 2. Insert into webhook_events
@@ -99,10 +100,11 @@ describe("processPayment - Subscription Fulfillment & Idempotency", () => {
       })
     );
     expect(mockRedis.del).toHaveBeenCalledWith("cache:subscription:user_uuid_1");
-    expect(mockRedis.del).toHaveBeenCalledWith("sub:user:user_uuid_1");
+    expect(mockRedis.del).toHaveBeenCalledTimes(1);
   });
 
   it("should successfully fulfill a yearly payment and extend subscription by 365 days (20% OFF)", async () => {
+    const recentTime = new Date().toISOString();
     const job = {
       id: "job_yearly",
       data: {
@@ -115,13 +117,14 @@ describe("processPayment - Subscription Fulfillment & Idempotency", () => {
         status: "SUCCESS" as const,
         userId: "user_uuid_yearly",
         paymentMethod: "upi",
-        paymentTime: "2026-09-01T12:00:00.000Z",
-        enqueuedAt: "2026-09-01T12:00:01.000Z",
+        paymentTime: recentTime,
+        enqueuedAt: recentTime,
       } as PaymentQueueMessage,
     } as Job<PaymentQueueMessage>;
 
     const maybeSingleMock = vi.fn().mockResolvedValue({ data: null, error: null });
-    const eqMock = vi.fn().mockReturnValue({ maybeSingle: maybeSingleMock });
+    const secondEqMock = vi.fn().mockReturnValue({ maybeSingle: maybeSingleMock });
+    const eqMock = vi.fn().mockReturnValue({ eq: secondEqMock, maybeSingle: maybeSingleMock });
     const selectMock = vi.fn().mockReturnValue({ eq: eqMock });
     const eventInsertMock = vi.fn().mockResolvedValue({ error: null });
     const subUpsertMock = vi.fn().mockResolvedValue({ error: null });
@@ -144,7 +147,11 @@ describe("processPayment - Subscription Fulfillment & Idempotency", () => {
 
     expect(result.status).toBe("fulfilled");
     expect(result.durationDays).toBe(365);
-    expect(result.renewsAt).toBe("2027-09-01T12:00:00.000Z"); // exactly 365 days later
+    // paymentTime is clamped to [now-24h, now+5m]; renewsAt must be ~365d out.
+    const expected = new Date(new Date(recentTime).getTime() + 365 * 24 * 60 * 60 * 1000).getTime();
+    const renewsAt = (result as { renewsAt?: string }).renewsAt;
+    if (!renewsAt) throw new Error("expected renewsAt on fulfilled payment");
+    expect(Math.abs(new Date(renewsAt).getTime() - expected)).toBeLessThan(60 * 1000);
   });
 
   it("should skip duplicate webhook deliveries (idempotency via select)", async () => {
@@ -168,7 +175,8 @@ describe("processPayment - Subscription Fulfillment & Idempotency", () => {
       data: { id: "event_1", processed_at: "2026-09-01T11:00:00Z" },
       error: null,
     });
-    const eqMock = vi.fn().mockReturnValue({ maybeSingle: maybeSingleMock });
+    const secondEqMock = vi.fn().mockReturnValue({ maybeSingle: maybeSingleMock });
+    const eqMock = vi.fn().mockReturnValue({ eq: secondEqMock, maybeSingle: maybeSingleMock });
     const selectMock = vi.fn().mockReturnValue({ eq: eqMock });
 
     mockSupabase.from.mockImplementation((table: string) => {
@@ -202,7 +210,8 @@ describe("processPayment - Subscription Fulfillment & Idempotency", () => {
 
     // Select doesn't find it yet (simulating simultaneous execution)
     const maybeSingleMock = vi.fn().mockResolvedValue({ data: null, error: null });
-    const eqMock = vi.fn().mockReturnValue({ maybeSingle: maybeSingleMock });
+    const secondEqMock = vi.fn().mockReturnValue({ maybeSingle: maybeSingleMock });
+    const eqMock = vi.fn().mockReturnValue({ eq: secondEqMock, maybeSingle: maybeSingleMock });
     const selectMock = vi.fn().mockReturnValue({ eq: eqMock });
 
     // Insert fails with unique violation code 23505

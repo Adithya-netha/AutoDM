@@ -47,13 +47,13 @@ export default function ToastHandler() {
     } else if (error) {
       // Only render known error codes — never reflect arbitrary query text
       const errorMap: Record<string, string> = {
-        denied: 'Instagram connection was cancelled.',
-        not_professional: 'Please connect a Professional Instagram account (Business or Creator).',
-        no_page_linked: 'Please link a Facebook Page to your Instagram account first.',
+        denied: 'Instagram connection was cancelled. Click Connect Instagram to try again and approve all 3 permissions.',
+        not_professional: 'Please connect a Professional Instagram account (Business or Creator). Personal accounts cannot use the API.',
+        no_page_linked: 'Could not find an Instagram Professional account on this login. Use a Business/Creator account (no Facebook Page needed).',
         missing_params: 'Invalid response from Meta. Please try again.',
-        invalid_state: 'Security state verification failed. Please try again.',
-        db_save_failed: 'Failed to save account details.',
-        oauth_failed: 'Instagram connection failed. Please try again.',
+        invalid_state: 'Security state verification failed (expired session). Please click Connect Instagram again.',
+        db_save_failed: 'Failed to save account details. Please reconnect.',
+        oauth_failed: 'Instagram connection failed. Check Allow access to messages is ON, then try again.',
         campaign_limit: 'Free tier campaign limit reached. Upgrade to Pro for unlimited campaigns.',
         unauthorized: 'Please sign in to continue.',
       };

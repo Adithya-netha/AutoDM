@@ -15,7 +15,8 @@ import {
   ShieldCheckIcon,
   ArrowRightIcon,
   AlertTriangleIcon,
-} from "../icons";
+  SpinnerIcon,
+} from "@/components/icons";
 
 interface CheckoutModalProps {
   isOpen: boolean;
@@ -91,12 +92,13 @@ export default function CheckoutModal({
     };
   }, [isOpen]);
 
-  // Store timezone
+  // Store timezone (Secure flag on HTTPS; Lax to accompany top-level checkout)
   useEffect(() => {
     try {
       const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
       if (tz) {
-        document.cookie = `autodm_tz=${encodeURIComponent(tz)}; path=/; max-age=31536000; SameSite=Lax`;
+        const secure = window.location.protocol === 'https:' ? '; Secure' : '';
+        document.cookie = `autodm_tz=${encodeURIComponent(tz)}; path=/; max-age=31536000; SameSite=Lax${secure}`;
       }
     } catch {
       // ignore
@@ -140,9 +142,26 @@ export default function CheckoutModal({
 
       const targetUrl = data.paymentUrl || data.checkoutUrl;
       if (targetUrl) {
+        // Open-redirect guard: only follow https URLs to our known payment
+        // hosts (Cashfree + app origin). Server compromise shouldn't be able
+        // to bounce users to an arbitrary phishing domain.
+        let ok = false;
+        try {
+          const parsed = new URL(targetUrl, window.location.origin);
+          ok =
+            parsed.protocol === 'https:' &&
+            (/\.cashfree\.com$/.test(parsed.hostname) ||
+              /\.cashfree\.in$/.test(parsed.hostname) ||
+              parsed.hostname === window.location.hostname);
+        } catch {
+          ok = false;
+        }
+        if (!ok) {
+          throw new Error('Received an invalid payment URL. Please try again.');
+        }
         window.location.href = targetUrl;
       } else {
-        throw new Error(data.error || data.message || "DropAutopilot is coming soon for global creators! We are not accepting international payments at this moment. Stay tuned!");
+        throw new Error(data.error || data.message || "Drop Autopilot is coming soon for global creators! We are not accepting international payments at this moment. Stay tuned!");
       }
     } catch (err: unknown) {
       setErrorMessage(err instanceof Error ? err.message : "Something went wrong. Please try again.");
@@ -292,10 +311,7 @@ export default function CheckoutModal({
             >
               {isLoading ? (
                 <>
-                  <svg className="animate-spin h-4 w-4 text-white" viewBox="0 0 24 24" fill="none">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                  </svg>
+                  <SpinnerIcon className="h-4 w-4 text-white" />
                   Connecting to Secure Gateway…
                 </>
               ) : (

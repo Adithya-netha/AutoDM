@@ -52,6 +52,9 @@ export async function POST(request: NextRequest) {
 
     // 4. Handle India / Cashfree Hosted Payment Link
     if (regionalPlan.isIndia || regionalPlan.provider === "cashfree") {
+      if (!user.email) {
+        return NextResponse.json({ error: "An email address is required to create a payment link." }, { status: 400 });
+      }
       const cycleSuffix = billingCycle === "yearly" ? "yr" : "mo";
       const linkId = `cf_${cycleSuffix}_${user.id.slice(0, 8)}_${Date.now()}`;
       const returnUrl = `${appUrl}/dashboard?payment=success&link_id={link_id}`;
@@ -62,12 +65,12 @@ export async function POST(request: NextRequest) {
         linkAmount: regionalPlan.amount,
         linkCurrency: regionalPlan.currency,
         customerId: user.id,
-        customerEmail: user.email || "creator@autodm.com",
+        customerEmail: user.email,
         customerPhone: body.phone,
-        customerName: user.user_metadata?.full_name || user.email?.split("@")[0] || "AutoDM Creator",
+        customerName: user.user_metadata?.full_name || user.email?.split("@")[0] || "Drop Autopilot Creator",
         returnUrl,
         notifyUrl,
-        purpose: `AutoDM Pro ${billingCycle === "yearly" ? "Yearly (20% OFF)" : "Monthly"} (${regionalPlan.displayPrice})`,
+        purpose: `Drop Autopilot Pro ${billingCycle === "yearly" ? "Yearly (20% OFF)" : "Monthly"} (${regionalPlan.displayPrice})`,
       });
 
       return NextResponse.json({
@@ -86,7 +89,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         success: false,
-        error: "DropAutopilot is coming soon for global creators! We are not accepting international payments at this moment. Stay tuned!",
+        error: "Drop Autopilot is coming soon for global creators! We are not accepting international payments at this moment. Stay tuned!",
         provider: "dodo" as const,
         billingCycle,
         amount: regionalPlan.amount,
