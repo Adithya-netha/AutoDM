@@ -37,7 +37,7 @@ export default function CheckoutModal({
   pricingBundle,
   isIndia: fallbackIsIndia = true,
   symbol: fallbackSymbol = "₹",
-  amount: fallbackAmount = 799,
+  amount: fallbackAmount,
 }: CheckoutModalProps) {
   const router = useRouter();
   const [mounted, setMounted] = useState(false);
@@ -57,13 +57,9 @@ export default function CheckoutModal({
     return num.toFixed(2);
   };
 
-  // Resolve monthly vs yearly display numbers dynamically without rounding
-  const discountPercent = pricingBundle?.discountPercent ?? (
-    typeof process !== "undefined" && process.env?.NEXT_PUBLIC_PRO_YEARLY_DISCOUNT_PERCENT
-      ? Number(process.env.NEXT_PUBLIC_PRO_YEARLY_DISCOUNT_PERCENT) || 20
-      : 20
-  );
-  const monthlyAmount = pricingBundle?.monthly.amount ?? fallbackAmount;
+  // Resolve pricing directly from the server-provided pricingBundle
+  const discountPercent = pricingBundle?.discountPercent ?? 0;
+  const monthlyAmount = pricingBundle?.monthly.amount ?? fallbackAmount ?? 0;
   const yearlyAmount = pricingBundle?.yearly.amount ?? Number((monthlyAmount * 12 * (1 - discountPercent / 100)).toFixed(2));
   const monthlyEquivalent = pricingBundle?.yearly.monthlyEquivalent ?? Number((monthlyAmount * (1 - discountPercent / 100)).toFixed(2));
   const savingsAmount = pricingBundle?.yearly.savingsAmount ?? Number(Math.max(0, monthlyAmount * 12 - yearlyAmount).toFixed(2));
@@ -171,7 +167,7 @@ export default function CheckoutModal({
 
   const modalContent = (
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-surface-950/50 backdrop-blur-md animate-backdrop-fade overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-surface-950/50 backdrop-blur-md animate-backdrop-fade overflow-y-auto"
       onClick={(e) => {
         if (e.target === e.currentTarget) handleModalClose();
       }}

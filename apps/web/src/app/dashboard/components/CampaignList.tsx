@@ -180,14 +180,14 @@ export default function CampaignList({
           </div>
 
           {/* Search */}
-          <div className="relative">
+          <div className="relative flex-1 sm:flex-initial min-w-[150px]">
             <SearchIcon className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-surface-400 pointer-events-none" />
             <input
               type="text"
               placeholder="Search keyword…"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-44 pl-8 pr-3 py-1.5 rounded-xl bg-white border border-surface-200 text-surface-900 placeholder-surface-400 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 transition-all"
+              className="w-full sm:w-64 pl-8 pr-3 py-1.5 rounded-xl bg-white border border-surface-200 text-surface-900 placeholder-surface-400 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 transition-all"
             />
           </div>
 

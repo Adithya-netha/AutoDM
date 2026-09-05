@@ -67,49 +67,93 @@ export default function TermsOfService() {
             </ul>
           </section>
 
-          <section className="space-y-3">
-            <h2 className="text-lg font-bold text-surface-900">5. Billing &amp; cancellation</h2>
-            <p className="text-surface-600 leading-relaxed">
-              Paid plans are billed per the pricing shown at checkout and renew until
-              cancelled. Cancel anytime from your dashboard; access continues until the
-              end of the paid period. See your Creator Studio for current limits.
-            </p>
+          <section className="space-y-4">
+            <h2 className="text-lg font-bold text-surface-900">5. Billing, Pricing &amp; Cancellation</h2>
+            <div className="space-y-3 text-surface-600">
+              <p>
+                <strong>Pricing &amp; Taxes:</strong> AutoDM (Drop Autopilot) offers subscription plans
+                billed in Indian Rupees (INR) for Indian customers via Cashfree Payments, and United States
+                Dollars (USD) for international customers. Prices displayed at checkout are inclusive of
+                applicable taxes unless explicitly noted.
+              </p>
+              <p>
+                <strong>Subscription &amp; Auto-Renewal:</strong> Paid subscriptions are billed on a recurring basis
+                (monthly or annually) depending on your selection. Subscriptions automatically renew at the end of each billing cycle
+                unless cancelled prior to the renewal date.
+              </p>
+              <p>
+                <strong>Cancellation:</strong> You may cancel your subscription at any time directly through your
+                account dashboard. Upon cancellation, your access to paid features will continue until the end of your
+                current billing period, with no subsequent charges.
+              </p>
+            </div>
+          </section>
+
+          <section className="space-y-4">
+            <h2 className="text-lg font-bold text-surface-900">6. Refund Policy (Cashfree &amp; Online Payments)</h2>
+            <div className="space-y-3 text-surface-600">
+              <p>
+                We stand behind the quality of AutoDM. Our refund terms are as follows:
+              </p>
+              <ul className="space-y-2 list-disc pl-5">
+                <li>
+                  <strong>7-Day Money-Back Guarantee:</strong> If you are a first-time subscriber and are unsatisfied
+                  with the service, you may request a full refund within 7 calendar days of your initial purchase by emailing{' '}
+                  <a href="mailto:support@dropautopilot.com" className="text-brand-600 font-semibold hover:underline">
+                    support@dropautopilot.com
+                  </a>.
+                </li>
+                <li>
+                  <strong>Processing Timeline:</strong> Approved refunds are credited back to the original payment source
+                  (UPI, Credit/Debit Card, or Netbanking via Cashfree) within <strong>5 to 7 business days</strong> from
+                  the date of approval.
+                </li>
+                <li>
+                  <strong>Technical Failures / Double Deductions:</strong> If an account is debited twice for the same billing
+                  period due to a payment gateway timeout or technical failure, the duplicate charge will be refunded
+                  automatically or upon receiving proof of transaction within 24 hours.
+                </li>
+                <li>
+                  <strong>Abuse Prevention:</strong> Accounts terminated due to violations of our Acceptable Use Policy
+                  (spamming, harassment, or violating Meta Platform Policies) are not eligible for refunds.
+                </li>
+              </ul>
+            </div>
           </section>
 
           <section className="space-y-3">
-            <h2 className="text-lg font-bold text-surface-900">6. Data &amp; deletion</h2>
+            <h2 className="text-lg font-bold text-surface-900">7. Data Protection &amp; Deletion</h2>
             <p className="text-surface-600 leading-relaxed">
-              How we handle Instagram data is described in our{' '}
+              How we process, store, and protect Instagram data is governed by our{' '}
               <Link href="/privacy" className="text-brand-600 font-semibold hover:underline">
                 Privacy Policy
               </Link>
-              . You can wipe connection data instantly via Disconnect in your dashboard,
-              via Instagram Settings → Accounts Center → Apps and Websites, or by
-              tracking a request at{' '}
+              . You can revoke permissions instantly via the Disconnect button in your dashboard,
+              through Instagram Settings → Accounts Center → Apps and Websites, or by tracking a deletion request at{' '}
               <Link href="/data-deletion" className="text-brand-600 font-semibold hover:underline">
-                Data Deletion
+                Data Deletion Status
               </Link>
-              . Contact{' '}
-              <a href="mailto:privacy@dropautopilot.com" className="text-brand-600 font-semibold hover:underline">
-                privacy@dropautopilot.com
-              </a>{' '}
-              for help.
+              .
             </p>
           </section>
 
-          <section className="space-y-3">
-            <h2 className="text-lg font-bold text-surface-900">7. Contact</h2>
-            <p className="text-surface-600 leading-relaxed">
-              Support:{' '}
-              <a href="mailto:support@dropautopilot.com" className="text-brand-600 font-semibold hover:underline">
-                support@dropautopilot.com
-              </a>
-              . Privacy:{' '}
-              <a href="mailto:privacy@dropautopilot.com" className="text-brand-600 font-semibold hover:underline">
-                privacy@dropautopilot.com
-              </a>
-              .
-            </p>
+          <section className="space-y-4">
+            <h2 className="text-lg font-bold text-surface-900">8. Customer Support &amp; Grievance Redressal</h2>
+            <div className="space-y-2 text-surface-600">
+              <p>
+                For customer support, billing inquiries, or technical assistance:
+              </p>
+              <ul className="space-y-1 list-disc pl-5">
+                <li><strong>Customer Support Email:</strong> <a href="mailto:support@dropautopilot.com" className="text-brand-600 font-semibold hover:underline">support@dropautopilot.com</a></li>
+                <li><strong>Privacy &amp; Compliance Email:</strong> <a href="mailto:privacy@dropautopilot.com" className="text-brand-600 font-semibold hover:underline">privacy@dropautopilot.com</a></li>
+                <li><strong>Support Hours:</strong> Monday – Friday, 9:00 AM – 6:00 PM IST (Response SLA: 24–48 hours)</li>
+              </ul>
+              <div className="pt-2 text-xs border-t border-surface-100 space-y-1 text-surface-500">
+                <p><strong>Operating Entity:</strong> AutoDM / Drop Autopilot Technologies</p>
+                <p><strong>Grievance Officer:</strong> Adithya Netha, Grievance Officer, Drop Autopilot Technologies</p>
+                <p><strong>Registered Address:</strong> Hyderabad, Telangana, India - 500081</p>
+              </div>
+            </div>
           </section>
         </div>
 

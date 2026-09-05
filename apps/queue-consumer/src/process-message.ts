@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { type Database, type Tables } from "@AutoDM/db";
+import { type Database, type Tables, type Json } from "@AutoDM/db";
 import {
   type SendQueueMessage,
   getEffectivePlan,
@@ -42,13 +42,49 @@ function getIgClient(env: NodeJS.ProcessEnv): InstagramClient {
   return cachedIgClient;
 }
 
-interface CachedToken {
-  token: string;
-  expiresAt: number;
+/**
+ * Memory-bounded LRU cache with TTL expiration.
+ * Prevents memory leaks under continuous high-volume workloads on a 2GB VPS.
+ */
+class BoundedTtlCache<K, V> {
+  private readonly map = new Map<K, { value: V; expiresAt: number }>();
+  constructor(private readonly maxSize = 1000, private readonly ttlMs = 60_000) {}
+
+  get(key: K): V | undefined {
+    const entry = this.map.get(key);
+    if (!entry) return undefined;
+    if (Date.now() > entry.expiresAt) {
+      this.map.delete(key);
+      return undefined;
+    }
+    // Re-insert to maintain LRU order (most recently accessed at the end)
+    this.map.delete(key);
+    this.map.set(key, entry);
+    return entry.value;
+  }
+
+  set(key: K, value: V): void {
+    if (this.map.has(key)) {
+      this.map.delete(key);
+    } else if (this.map.size >= this.maxSize) {
+      const oldestKey = this.map.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.map.delete(oldestKey);
+      }
+    }
+    this.map.set(key, { value, expiresAt: Date.now() + this.ttlMs });
+  }
+
+  delete(key: K): void {
+    this.map.delete(key);
+  }
+
+  clear(): void {
+    this.map.clear();
+  }
 }
 
-const tokenMemoryCache = new Map<string, CachedToken>();
-const TOKEN_MEMORY_TTL_MS = 60 * 1000; // 60s in worker memory
+const tokenMemoryCache = new BoundedTtlCache<string, string>(1000, 60 * 1000);
 
 /** Clears the in-memory access token cache (useful for test isolation). */
 export function clearTokenMemoryCache(): void {
@@ -227,13 +263,9 @@ export async function processMessage(
 
   // 6. Fetch access token securely — check worker in-memory cache first,
   //    falling back to service-role-only instagram_tokens table.
-  let accessToken: string | null = null;
-  const cachedTokenEntry = tokenMemoryCache.get(igAccountMeta.id);
-  const now = Date.now();
+  let accessToken: string | null = tokenMemoryCache.get(igAccountMeta.id) ?? null;
 
-  if (cachedTokenEntry && cachedTokenEntry.expiresAt > now) {
-    accessToken = cachedTokenEntry.token;
-  } else {
+  if (!accessToken) {
     const { data: tokenRow } = await supabase
       .from("instagram_tokens")
       .select("access_token")
@@ -242,10 +274,7 @@ export async function processMessage(
 
     if (tokenRow?.access_token) {
       accessToken = tokenRow.access_token;
-      tokenMemoryCache.set(igAccountMeta.id, {
-        token: accessToken,
-        expiresAt: now + TOKEN_MEMORY_TTL_MS,
-      });
+      tokenMemoryCache.set(igAccountMeta.id, accessToken);
     }
   }
 
@@ -314,8 +343,10 @@ export async function processMessage(
 
     const isHardError =
       result.code === 190 ||
-      result.error?.toLowerCase().includes("permission") ||
-      result.error?.toLowerCase().includes("token");
+      (typeof result.error === "string" &&
+        (result.error.includes("OAuthException") ||
+          result.error.toLowerCase().includes("invalid oauth access token") ||
+          result.error.toLowerCase().includes("error validating access token")));
 
     if (isHardError) {
       log.error("Hard Meta error — marking account needs_reconnect", {
@@ -350,7 +381,16 @@ export async function processMessage(
 async function logFailed(supabase: Supabase, payload: SendQueueMessage, reason: string, userId?: string) {
   try {
     if (!userId) {
-      log.warn("Cannot write failed message_log row without a userId", { commentId: payload.comment_id });
+      log.warn("Cannot write failed message_log row without a userId — persisting to dead_letters", {
+        commentId: payload.comment_id,
+        campaignId: payload.campaign_id,
+        reason,
+      });
+      await supabase.from("dead_letters").insert({
+        queue_name: "SEND_QUEUE",
+        payload: payload as unknown as Json,
+        error: `Job failed without userId: ${reason}`,
+      });
       return;
     }
     await supabase.from("message_log").insert({

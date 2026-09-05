@@ -22,7 +22,7 @@ if (!process.env.REDIS_URL && process.env.NODE_ENV === "production") {
   log.error("CRITICAL: REDIS_URL is not set in production — refusing insecure localhost fallback");
   process.exit(1);
 }
-const QUEUE_CONCURRENCY = parseInt(process.env.QUEUE_CONCURRENCY || "50", 10);
+const QUEUE_CONCURRENCY = parseInt(process.env.QUEUE_CONCURRENCY || "20", 10);
 
 /**
  * Expected total BullMQ attempts per job before it is written to dead_letters.
@@ -53,11 +53,20 @@ const supabase = createClient<Database>(
   { auth: { persistSession: false, autoRefreshToken: false } }
 );
 
-// 1. Dedicated BullMQ connection (dequeue + lock heartbeat only)
-const bullmqConnection = new IORedis(REDIS_URL, { maxRetriesPerRequest: null });
-bullmqConnection.on("error", (err) => log.error("BullMQ Redis error", { err }));
+// Dedicated BullMQ connections per worker to prevent blocking command deadlocks
+// 1. Dedicated SEND_QUEUE worker connection
+const sendWorkerConnection = new IORedis(REDIS_URL, { maxRetriesPerRequest: null });
+sendWorkerConnection.on("error", (err) => log.error("Send Worker Redis error", { err }));
 
-// 2. Dedicated Stats & Application Redis connection (throttles, dirty sets, cache-aside)
+// 2. Dedicated PAYMENT_QUEUE worker connection
+const paymentWorkerConnection = new IORedis(REDIS_URL, { maxRetriesPerRequest: null });
+paymentWorkerConnection.on("error", (err) => log.error("Payment Worker Redis error", { err }));
+
+// 3. Dedicated MAINTENANCE_QUEUE connection
+const maintenanceConnection = new IORedis(REDIS_URL, { maxRetriesPerRequest: null });
+maintenanceConnection.on("error", (err) => log.error("Maintenance Redis error", { err }));
+
+// 4. Dedicated Stats & Application Redis connection (throttles, dirty sets, cache-aside)
 const statsConnection = new IORedis(REDIS_URL, { maxRetriesPerRequest: null });
 statsConnection.on("error", (err) => log.error("Stats Redis error", { err }));
 
@@ -77,7 +86,7 @@ const worker = new Worker<SendQueueMessage>(
     await processMessage(job, process.env, supabase, throttles, statsConnection);
   },
   {
-    connection: bullmqConnection,
+    connection: sendWorkerConnection,
     concurrency: QUEUE_CONCURRENCY,
     lockDuration: 60000, // 60s lock to prevent false stalls during slow Meta API responses
   }
@@ -105,7 +114,7 @@ const paymentWorker = new Worker<PaymentQueueMessage>(
     await processPayment(job, supabase, statsConnection);
   },
   {
-    connection: bullmqConnection,
+    connection: paymentWorkerConnection,
     concurrency: 5,
     lockDuration: 30000,
     // Transient DB/Cashfree failures retry with backoff instead of dropping money.
@@ -139,7 +148,7 @@ paymentWorker.on("failed", async (job, err) => {
 // DAILY IG TOKEN AUTO-REFRESH (BullMQ repeatable job — Redis-coordinated,
 // so exactly one instance fires per schedule even with multiple replicas)
 // =========================================================================
-const maintenanceQueue = new Queue("MAINTENANCE_QUEUE", { connection: bullmqConnection });
+const maintenanceQueue = new Queue("MAINTENANCE_QUEUE", { connection: maintenanceConnection });
 
 const maintenanceWorker = new Worker(
   "MAINTENANCE_QUEUE",
@@ -154,7 +163,7 @@ const maintenanceWorker = new Worker(
       });
     }
   },
-  { connection: bullmqConnection, concurrency: 1 }
+  { connection: maintenanceConnection, concurrency: 1 }
 );
 
 // Unhandled 'error' events crash Node EventEmitters — handle explicitly.
@@ -207,23 +216,31 @@ worker.on("failed", async (job, err) => {
 log.info(`Queue consumer worker started with concurrency=${QUEUE_CONCURRENCY}, maxAttempts=${DEFAULT_QUEUE_MAX_ATTEMPTS}`);
 
 // =========================================================================
-// BACKGROUND LOSSLESS STATS SYNC (Dirty-set SPOP -> GET -> RPC -> DECRBY)
+// BACKGROUND LOSSLESS STATS SYNC (Dirty-set SRANDMEMBER -> GET -> RPC -> DECRBY & SREM)
 // =========================================================================
 const syncStatsToSupabase = async () => {
   try {
-    // 1. Sync Campaign Stats from dirty:campaigns set
-    const dirtyCampaignIds = await statsConnection.spop("dirty:campaigns", 100);
+    // 1. Non-destructively sample up to 100 dirty campaign IDs
+    const dirtyCampaignIds = await statsConnection.srandmember("dirty:campaigns", 100);
     if (dirtyCampaignIds && dirtyCampaignIds.length > 0) {
       const keys = dirtyCampaignIds.map((id) => `stats:campaign_dms:${id}`);
       const counts = await statsConnection.mget(keys);
       const campaignUpdates: { id: string; increment: number }[] = [];
+      const zeroCountIds: string[] = [];
 
       for (let i = 0; i < dirtyCampaignIds.length; i++) {
         const countStr = counts[i];
         const count = countStr ? parseInt(countStr, 10) : 0;
         if (count > 0) {
           campaignUpdates.push({ id: dirtyCampaignIds[i], increment: count });
+        } else {
+          zeroCountIds.push(dirtyCampaignIds[i]);
         }
+      }
+
+      // Prune any clean (0-count) IDs from the dirty set
+      if (zeroCountIds.length > 0) {
+        await statsConnection.srem("dirty:campaigns", ...zeroCountIds).catch(() => {});
       }
 
       if (campaignUpdates.length > 0) {
@@ -233,32 +250,31 @@ const syncStatsToSupabase = async () => {
 
         if (error) {
           log.error("Failed to update campaign stats in Supabase", { err: error, count: campaignUpdates.length });
-          // Restore dirty ids on failure
-          await statsConnection.sadd("dirty:campaigns", ...dirtyCampaignIds);
+          // Note: IDs remain in dirty:campaigns set and will retry on the next interval
         } else {
-          // Lossless pipelined DECRBY by the exact synced amount. If the pipeline fails,
-          // re-mark all as dirty so the next cycle retries instead of leaving counters stranded.
+          // Lossless pipelined DECRBY by the exact synced amount, then remove from dirty set
           try {
             const decrPipeline = statsConnection.pipeline();
             for (const update of campaignUpdates) {
               decrPipeline.decrby(`stats:campaign_dms:${update.id}`, update.increment);
             }
             await decrPipeline.exec();
+            await statsConnection.srem("dirty:campaigns", ...campaignUpdates.map((u) => u.id));
             log.debug("Campaign stats synced", { count: campaignUpdates.length });
           } catch (decrErr) {
-            log.error("DECRBY failed after RPC — re-marking dirty", { err: decrErr });
-            await statsConnection.sadd("dirty:campaigns", ...campaignUpdates.map((u) => u.id)).catch(() => {});
+            log.error("DECRBY or srem failed after RPC", { err: decrErr });
           }
         }
       }
     }
 
-    // 2. Sync Subscription/User Monthly Stats from dirty:users set
-    const dirtyUserMonthKeys = await statsConnection.spop("dirty:users", 100);
+    // 2. Non-destructively sample up to 100 dirty user monthly keys
+    const dirtyUserMonthKeys = await statsConnection.srandmember("dirty:users", 100);
     if (dirtyUserMonthKeys && dirtyUserMonthKeys.length > 0) {
       const keys = dirtyUserMonthKeys.map((key) => `stats:user_month_dms:${key}`);
       const counts = await statsConnection.mget(keys);
       const subUpdates: { user_id: string; increment: number; raw_key: string }[] = [];
+      const zeroCountKeys: string[] = [];
 
       for (let i = 0; i < dirtyUserMonthKeys.length; i++) {
         const rawKey = dirtyUserMonthKeys[i];
@@ -267,7 +283,14 @@ const syncStatsToSupabase = async () => {
         const count = countStr ? parseInt(countStr, 10) : 0;
         if (count > 0 && userId) {
           subUpdates.push({ user_id: userId, increment: count, raw_key: rawKey });
+        } else {
+          zeroCountKeys.push(rawKey);
         }
+      }
+
+      // Prune any clean (0-count) keys from the dirty set
+      if (zeroCountKeys.length > 0) {
+        await statsConnection.srem("dirty:users", ...zeroCountKeys).catch(() => {});
       }
 
       if (subUpdates.length > 0) {
@@ -277,20 +300,19 @@ const syncStatsToSupabase = async () => {
 
         if (error) {
           log.error("Failed to update subscription stats in Supabase", { err: error, count: subUpdates.length });
-          // Restore dirty keys on failure
-          await statsConnection.sadd("dirty:users", ...dirtyUserMonthKeys);
+          // Note: Keys remain in dirty:users set and will retry on next interval
         } else {
-          // Lossless pipelined DECRBY by the exact synced amount
+          // Lossless pipelined DECRBY by the exact synced amount, then remove from dirty set
           try {
             const decrPipeline = statsConnection.pipeline();
             for (const item of subUpdates) {
               decrPipeline.decrby(`stats:user_month_dms:${item.raw_key}`, item.increment);
             }
             await decrPipeline.exec();
+            await statsConnection.srem("dirty:users", ...subUpdates.map((s) => s.raw_key));
             log.debug("User monthly stats synced", { count: subUpdates.length });
           } catch (decrErr) {
-            log.error("DECRBY failed after RPC — re-marking dirty", { err: decrErr });
-            await statsConnection.sadd("dirty:users", ...subUpdates.map((s) => s.raw_key)).catch(() => {});
+            log.error("DECRBY or srem failed after RPC", { err: decrErr });
           }
         }
       }
@@ -352,7 +374,9 @@ const shutdown = async () => {
     await maintenanceWorker.close();
     await maintenanceQueue.close();
     healthServer?.close();
-    await bullmqConnection.quit();
+    await sendWorkerConnection.quit();
+    await paymentWorkerConnection.quit();
+    await maintenanceConnection.quit();
     await statsConnection.quit();
   } catch (err) {
     log.error("Error while closing connections during shutdown", { err });

@@ -12,19 +12,27 @@ export interface PlanLimits {
   maxSendsPerMonth: number;
 }
 
+function parseEnvInt(val: string | undefined, fallback: number): number {
+  if (val !== undefined && val !== "") {
+    const num = Number(val);
+    if (Number.isFinite(num)) return num;
+  }
+  return fallback;
+}
+
 /**
  * Dynamically resolves baseline plan limits directly from environment variables.
  */
 export function getPlanLimits(planKey: PlanKey): PlanLimits {
   if (planKey === "enterprise") {
     const maxCampaigns =
-      typeof process !== "undefined" && process.env?.ENTERPRISE_PLAN_MAX_CAMPAIGNS
-        ? Number(process.env.ENTERPRISE_PLAN_MAX_CAMPAIGNS) || 5000
+      typeof process !== "undefined"
+        ? parseEnvInt(process.env?.ENTERPRISE_PLAN_MAX_CAMPAIGNS, 5000)
         : 5000;
 
     const maxSendsPerMonth =
-      typeof process !== "undefined" && process.env?.ENTERPRISE_PLAN_MAX_SENDS
-        ? Number(process.env.ENTERPRISE_PLAN_MAX_SENDS) || 500000
+      typeof process !== "undefined"
+        ? parseEnvInt(process.env?.ENTERPRISE_PLAN_MAX_SENDS, 500000)
         : 500000;
 
     return {
@@ -37,13 +45,13 @@ export function getPlanLimits(planKey: PlanKey): PlanLimits {
 
   if (planKey === "pro") {
     const maxCampaigns =
-      typeof process !== "undefined" && process.env?.PRO_PLAN_MAX_CAMPAIGNS
-        ? Number(process.env.PRO_PLAN_MAX_CAMPAIGNS) || 1000
+      typeof process !== "undefined"
+        ? parseEnvInt(process.env?.PRO_PLAN_MAX_CAMPAIGNS, 1000)
         : 1000;
 
     const maxSendsPerMonth =
-      typeof process !== "undefined" && process.env?.PRO_PLAN_MAX_SENDS
-        ? Number(process.env.PRO_PLAN_MAX_SENDS) || 100000
+      typeof process !== "undefined"
+        ? parseEnvInt(process.env?.PRO_PLAN_MAX_SENDS, 100000)
         : 100000;
 
     return {
@@ -55,13 +63,13 @@ export function getPlanLimits(planKey: PlanKey): PlanLimits {
   }
 
   const maxCampaigns =
-    typeof process !== "undefined" && process.env?.FREE_PLAN_MAX_CAMPAIGNS
-      ? Number(process.env.FREE_PLAN_MAX_CAMPAIGNS) || 1
+    typeof process !== "undefined"
+      ? parseEnvInt(process.env?.FREE_PLAN_MAX_CAMPAIGNS, 1)
       : 1;
 
   const maxSendsPerMonth =
-    typeof process !== "undefined" && process.env?.FREE_PLAN_MAX_SENDS
-      ? Number(process.env.FREE_PLAN_MAX_SENDS) || 1000
+    typeof process !== "undefined"
+      ? parseEnvInt(process.env?.FREE_PLAN_MAX_SENDS, 1000)
       : 1000;
 
   return {
@@ -165,6 +173,7 @@ export interface LocalizedPricingBundle {
  * Resolves localized pricing for a specific billing interval strictly from environment variables.
  * India ('IN') -> INR with Cashfree.
  * All other countries -> USD with Dodo Payments.
+ * Pure dynamic resolution: ZERO hardcoded pricing or discount constants.
  */
 export function formatCurrencyAmount(amount: number): string {
   if (Number.isInteger(amount)) {
@@ -179,22 +188,27 @@ export function getLocalizedPlanPrice(
 ): LocalizedPlanPrice {
   const isIndia = (countryCode || "").trim().toUpperCase() === "IN";
 
-  // 1. Dynamic discount percentage from process.env (default: 20%)
-  const discountPercent =
+  // 1. Dynamic discount percentage from environment configuration (0 if unconfigured)
+  const parsedDiscount =
     typeof process !== "undefined" && process.env?.PRO_YEARLY_DISCOUNT_PERCENT
-      ? Math.max(0, Math.min(100, Number(process.env.PRO_YEARLY_DISCOUNT_PERCENT) || 20))
-      : 20;
+      ? Number(process.env.PRO_YEARLY_DISCOUNT_PERCENT)
+      : NaN;
+  const discountPercent = Number.isFinite(parsedDiscount)
+    ? Math.max(0, Math.min(100, parsedDiscount))
+    : 0;
 
-  // 2. Base monthly plan price from process.env
-  const inrMonthly =
+  // 2. Base monthly plan price strictly from environment configuration (0 if unconfigured)
+  const parsedInr =
     typeof process !== "undefined" && process.env?.PRO_PRICE_INR
-      ? Number(process.env.PRO_PRICE_INR) || 799
-      : 799;
+      ? Number(process.env.PRO_PRICE_INR)
+      : NaN;
+  const inrMonthly = Number.isFinite(parsedInr) && parsedInr > 0 ? parsedInr : 0;
 
-  const usdMonthly =
+  const parsedUsd =
     typeof process !== "undefined" && process.env?.PRO_PRICE_USD
-      ? Number(process.env.PRO_PRICE_USD) || 9
-      : 9;
+      ? Number(process.env.PRO_PRICE_USD)
+      : NaN;
+  const usdMonthly = Number.isFinite(parsedUsd) && parsedUsd > 0 ? parsedUsd : 0;
 
   const currency = isIndia ? ("INR" as const) : ("USD" as const);
   const symbol = isIndia ? "₹" : "$";

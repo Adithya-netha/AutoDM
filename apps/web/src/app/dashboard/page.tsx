@@ -102,20 +102,21 @@ export default async function DashboardPage({
           }
         }
 
-        // CRITICAL IDOR PROTECTION: payment must be Cashfree-verified as ours.
-        // linkId/orderId prefix is checked exactly; includes() is forbidden.
+        // CRITICAL IDOR & OWNERSHIP PROTECTION:
+        // Target ID prefix must strictly match our user ID prefix AND
+        // if Cashfree returns customer_id, it must match user.id exactly.
         const expectedPrefix = user.id.slice(0, 8);
         const idMatches =
           (linkId && new RegExp(`^cf_(mo|yr)_${expectedPrefix}_\\d+$`).test(linkId)) ||
           (orderId && new RegExp(`^cf_(mo|yr)_${expectedPrefix}_\\d+$`).test(orderId));
-        const isOwner = verifiedCustomerId === user.id || Boolean(idMatches);
+        const customerMatches = verifiedCustomerId ? verifiedCustomerId === user.id : true;
+        const isOwner = Boolean(idMatches) && customerMatches;
+
+        // Billing cycle is authoritative from order ID prefix set by our server at checkout
+        const isYearly = /^cf_yr_/.test(targetId);
 
         if (isPaid && isOwner) {
           const supabaseAdmin = createServiceClient();
-          const isYearly =
-            /^cf_yr_/.test(targetId) ||
-            (currency === 'INR' && amount >= 5000 && /^cf_/.test(targetId)) ||
-            (currency === 'USD' && amount >= 50);
           await fulfillProSubscription({
             supabase: supabaseAdmin,
             userId: user.id,

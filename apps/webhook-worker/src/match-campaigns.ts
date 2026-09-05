@@ -200,7 +200,7 @@ export async function matchAndEnqueueComments(
           try {
             await sendQueue.add("send-reply", message, {
               jobId: `comment-${comment.comment_id}`, // BullMQ-level deduplication
-              removeOnComplete: true,
+              removeOnComplete: 500,
               removeOnFail: 1000,
               // Retry genuine failures with exponential backoff; the consumer
               // writes to dead_letters once the final attempt fails.

@@ -56,7 +56,7 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
   // Form Fields
   const [keyword, setKeyword] = useState('LINK');
   const [replyMessage, setReplyMessage] = useState('Hey! Here is the direct link you asked for in the comments 👇');
-  const [replyLink, setReplyLink] = useState('https://yourwebsite.com/access');
+  const [replyLink, setReplyLink] = useState('');
 
   // Submission State
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -478,10 +478,13 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
                       const thumb = item.thumbnail_url || item.media_url;
 
                       return (
-                        <div
+                        <button
                           key={item.id}
+                          type="button"
                           onClick={() => setSelectedMedia(item)}
-                          className={`group relative aspect-square rounded-2xl overflow-hidden cursor-pointer border-2 transition-all ${
+                          aria-pressed={isSelected}
+                          aria-label={item.caption ? `Select post: ${item.caption.slice(0, 60)}` : 'Select post'}
+                          className={`group relative aspect-square rounded-2xl overflow-hidden cursor-pointer border-2 transition-all text-left p-0 focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-500/30 ${
                             isSelected
                               ? 'border-brand-500 ring-4 ring-brand-500/20 scale-[0.98]'
                               : 'border-surface-200 hover:border-surface-300'
@@ -515,7 +518,7 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
                               </div>
                             </div>
                           )}
-                        </div>
+                        </button>
                       );
                     })}
                   </div>

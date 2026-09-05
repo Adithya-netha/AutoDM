@@ -30,5 +30,6 @@ COPY --from=builder --chown=node:node /app/packages/ ./packages/
 
 USER node
 WORKDIR /app/apps/queue-consumer
+EXPOSE 3002
 CMD ["node", "dist/index.js"]
 

@@ -101,9 +101,19 @@ export default function ResetPasswordPage() {
         )}
 
         {status === 'error' && (
-          <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold animate-fade-in">
-            <AlertTriangleIcon className="w-4 h-4 shrink-0 mt-0.5 text-rose-500" />
-            <span>{errorMessage}</span>
+          <div className="space-y-3 animate-fade-in">
+            <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+              <AlertTriangleIcon className="w-4 h-4 shrink-0 mt-0.5 text-rose-500" />
+              <span>{errorMessage}</span>
+            </div>
+            {errorMessage.toLowerCase().includes('expired') && (
+              <Link
+                href="/login?mode=forgot_password"
+                className="btn-secondary w-full justify-center py-2.5 text-xs font-bold block text-center"
+              >
+                Request New Reset Link
+              </Link>
+            )}
           </div>
         )}
 

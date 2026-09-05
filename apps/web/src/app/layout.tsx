@@ -17,12 +17,14 @@ const displaySerif = Fraunces({
   display: "swap",
 });
 
+const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://dropautopilot.com";
+
 export const metadata: Metadata = {
   title: "Drop Autopilot — Instagram Comment-to-DM Automation for Creators & Brands",
   description: "Drop links, promo codes, and lead magnets into private Instagram DMs on 100% autopilot the second someone comments. Built on the official Meta Graph API.",
-  metadataBase: new URL("https://dropautopilot.com"),
+  metadataBase: new URL(appUrl),
   alternates: {
-    canonical: "https://dropautopilot.com",
+    canonical: appUrl,
   },
   keywords: [
     "Instagram comment automation",
@@ -37,7 +39,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "Drop Autopilot — Instagram Comment-to-DM Automation",
     description: "Turn every Instagram comment into a private DM sale on 100% autopilot. Built on the official Meta Graph API.",
-    url: "https://dropautopilot.com",
+    url: appUrl,
     siteName: "Drop Autopilot",
     type: "website",
     images: [

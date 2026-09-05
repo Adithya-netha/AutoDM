@@ -185,5 +185,54 @@ describe("processMessage - Meta Rate Limiting & Error Handling", () => {
     );
     expect(mockInsert).toHaveBeenCalled();
   });
+
+  it("should NOT mark needs_reconnect on generic soft errors containing the word permission", async () => {
+    mockSendPrivateReply.mockResolvedValue({ ok: false, code: 500, error: "Transient error evaluating permissions." });
+
+    await expect(runProcess()).rejects.toThrow(DelayedError);
+
+    // Should NOT update account connection_status
+    expect(mockUpdate).not.toHaveBeenCalledWith(
+      expect.objectContaining({ connection_status: "needs_reconnect" })
+    );
+    expect(mockJob.moveToDelayed).toHaveBeenCalledWith(expect.any(Number), "mock-token");
+  });
+
+  it("should write to dead_letters when campaign is missing (no userId)", async () => {
+    // Return null for campaign
+    mockSupabase.from = vi.fn((table: string) => {
+      if (table === "campaigns") {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
+            }),
+          }),
+        };
+      }
+      if (table === "dead_letters") {
+        return {
+          insert: mockInsert,
+        };
+      }
+      return {
+        insert: mockInsert,
+        select: vi.fn().mockReturnValue({
+          eq: vi.fn().mockReturnValue({
+            maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
+          }),
+        }),
+      };
+    });
+
+    await runProcess();
+
+    expect(mockInsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        queue_name: "SEND_QUEUE",
+        error: expect.stringContaining("campaign_missing"),
+      })
+    );
+  });
 });
 

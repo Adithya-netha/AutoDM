@@ -247,10 +247,11 @@ Priority order. Items 1–3 will get you rejected outright if skipped.
    deleted), and deletion methods with the live `/data-deletion` URL + contact
    email. Generic "we respect privacy" + mismatched retention claims are the #1
    policy rejection.
-3. **Add Terms of Service page** (`/terms`) linked from footer + dashboard and
-   registered if the dashboard asks. No terms route exists today (only
-   `/privacy`, `/data-deletion`). Include automation consent + acceptable-use
-   (no spam), 7-day/single-message limits, billing, and the same contact.
+3. **Terms of Service page** (`/terms`) [COMPLETED & LIVE].
+   The `/terms` page is fully live and linked across the footer, login, and registration flows.
+   It includes explicit automation consent, acceptable-use policies (anti-spam), 7-day single private
+   reply messaging limits, transparent billing terms, Cashfree Refund & Cancellation Policy (7-day money back),
+   and complete Grievance Officer details.
 4. **Prove `manage_messages` usage in-product (or drop it — not recommended).**
    No `messages` webhook or inbox exists; the only send is the private reply.
    That IS valid usage, but make it undeniable: surface "DM delivered" state

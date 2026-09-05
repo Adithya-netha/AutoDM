@@ -104,7 +104,7 @@ export async function fetchRecentMedia(
   }
 
   const redis = getWebRedis();
-  const cacheKey = `cache:ig_media:${context.igBusinessAccountId}`;
+  const cacheKey = `cache:ig_media:${context.igBusinessAccountId}:${limit}`;
 
   // First-page reads are cache-eligible
   if (redis && !after) {

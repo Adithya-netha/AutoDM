@@ -45,6 +45,8 @@ export async function GET(request: NextRequest) {
     // 3. Fetch status from Cashfree
     let isSuccess = false;
     let paymentId: string | null = null;
+    let amount = 0;
+    let currency = "INR";
 
     if (linkId) {
       log.info("Verifying Cashfree payment link status", { linkId, userId: user.id });
@@ -57,6 +59,9 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ error: "Forbidden: Order does not belong to the current user" }, { status: 403 });
       }
       isSuccess = linkData?.link_status === "PAID";
+      amount = Number(linkData?.link_amount_paid || linkData?.link_amount || 0);
+      currency = linkData?.link_currency || "INR";
+
       if (Array.isArray(linkData?.payments)) {
         const successfulPayment = linkData.payments.find(
           (p: { payment_status?: string }) => p.payment_status === "SUCCESS"
@@ -72,8 +77,16 @@ export async function GET(request: NextRequest) {
         (p: { payment_status?: string }) => p.payment_status === "SUCCESS"
       );
       isSuccess = Boolean(successfulPayment);
-      if (successfulPayment && typeof successfulPayment === "object" && "cf_payment_id" in successfulPayment) {
-        paymentId = String((successfulPayment as { cf_payment_id: string | number }).cf_payment_id);
+      if (successfulPayment && typeof successfulPayment === "object") {
+        if ("cf_payment_id" in successfulPayment) {
+          paymentId = String((successfulPayment as { cf_payment_id: string | number }).cf_payment_id);
+        }
+        if ("payment_amount" in successfulPayment) {
+          amount = Number((successfulPayment as { payment_amount: number | string }).payment_amount) || 0;
+        }
+        if ("payment_currency" in successfulPayment) {
+          currency = String((successfulPayment as { payment_currency: string }).payment_currency) || "INR";
+        }
       }
     }
 
@@ -86,6 +99,8 @@ export async function GET(request: NextRequest) {
       paymentId,
       isSuccess,
       status: isSuccess ? "SUCCESS" : "PENDING",
+      amount,
+      currency,
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Failed to verify order";

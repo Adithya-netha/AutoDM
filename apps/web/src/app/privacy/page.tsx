@@ -143,27 +143,72 @@ export default function PrivacyPolicy() {
             </div>
           </section>
 
-          <section className="space-y-3">
+          <section className="space-y-4">
             <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
               <span className="w-6 h-6 rounded-lg bg-brand-50 text-brand-600 text-xs font-bold flex items-center justify-center">6</span>
-              Third-Party Services
+              Subprocessors &amp; Third-Party Providers
             </h2>
             <p className="text-surface-600 leading-relaxed">
-              Our service operates on the official Meta Graph API. By utilizing Drop Autopilot, you are also bound by Meta Platforms, Inc. Terms of Service and Privacy Guidelines.
+              We work with trusted third-party service providers to deliver database hosting, authentication, payment processing, and messaging infrastructure. Each subprocessor is evaluated for stringent data privacy and security standards:
+            </p>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border border-surface-200 rounded-xl overflow-hidden">
+                <thead className="bg-surface-100/75 text-surface-900 font-bold border-b border-surface-200">
+                  <tr>
+                    <th className="p-3">Service Provider</th>
+                    <th className="p-3">Purpose</th>
+                    <th className="p-3">Data Processed</th>
+                    <th className="p-3">Compliance &amp; Security</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-surface-200 text-surface-600">
+                  <tr>
+                    <td className="p-3 font-semibold text-surface-900">Meta Platforms, Inc.</td>
+                    <td className="p-3">Instagram Graph API integration, webhook ingestion &amp; DM dispatch</td>
+                    <td className="p-3">Instagram Business Account ID, comment triggers, automated DM replies</td>
+                    <td className="p-3">SOC 2 / ISO 27001, Meta Platform Terms Adherent</td>
+                  </tr>
+                  <tr>
+                    <td className="p-3 font-semibold text-surface-900">Supabase, Inc.</td>
+                    <td className="p-3">Cloud PostgreSQL database &amp; session authentication</td>
+                    <td className="p-3">User email, hashed passwords, encrypted tokens, campaign rules</td>
+                    <td className="p-3">SOC 2 Type II, Encryption at Rest (AES-256)</td>
+                  </tr>
+                  <tr>
+                    <td className="p-3 font-semibold text-surface-900">Cashfree Payments India Pvt. Ltd.</td>
+                    <td className="p-3">Payment processing for Indian subscriptions (UPI, Cards, Netbanking)</td>
+                    <td className="p-3">Customer ID, order ID, transaction status, billing amount</td>
+                    <td className="p-3">PCI-DSS Level 1, RBI Authorized Entity</td>
+                  </tr>
+                  <tr>
+                    <td className="p-3 font-semibold text-surface-900">Resend, Inc.</td>
+                    <td className="p-3">Transactional email delivery (email verification, password reset)</td>
+                    <td className="p-3">User email address</td>
+                    <td className="p-3">SOC 2 Type II, TLS 1.3 Encryption</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p className="text-xs text-surface-500 leading-relaxed">
+              <strong>Data Retention:</strong> Database backups are retained on a rolling 7-day window. In-memory Redis queues enforce strict 24-hour TTL limits on rate-limiting throttles and flush completed job records automatically. Access tokens are deleted permanently the moment an account disconnects.
             </p>
           </section>
 
           <section className="space-y-3 pt-2 border-t border-surface-100">
             <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
               <span className="w-6 h-6 rounded-lg bg-brand-50 text-brand-600 text-xs font-bold flex items-center justify-center">7</span>
-              Contact Support
+              Contact &amp; Data Protection Officer
             </h2>
-            <p className="text-surface-600 leading-relaxed">
-              If you have inquiries regarding privacy practices or require immediate data removal, contact our data protection team at{' '}
-              <a href="mailto:privacy@dropautopilot.com" className="text-brand-600 font-semibold hover:underline">
-                privacy@dropautopilot.com
-              </a>.
-            </p>
+            <div className="space-y-2 text-surface-600">
+              <p>
+                If you have inquiries regarding privacy practices, wish to exercise your rights under GDPR/CCPA, or require immediate data removal:
+              </p>
+              <ul className="space-y-1 list-disc pl-5">
+                <li><strong>Privacy Team:</strong> <a href="mailto:privacy@dropautopilot.com" className="text-brand-600 font-semibold hover:underline">privacy@dropautopilot.com</a></li>
+                <li><strong>Data Protection Officer:</strong> Adithya Netha (<a href="mailto:privacy@dropautopilot.com" className="text-brand-600 font-semibold hover:underline">privacy@dropautopilot.com</a>)</li>
+                <li><strong>Entity Address:</strong> AutoDM / Drop Autopilot Technologies, Hyderabad, Telangana, India - 500081</li>
+              </ul>
+            </div>
           </section>
         </div>
 

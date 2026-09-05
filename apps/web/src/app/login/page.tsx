@@ -33,7 +33,7 @@ const QUERY_ERROR_MESSAGES: Record<string, string> = {
 const BRAND_FEATURES = [
   { icon: ZapIcon, label: 'Instant DM delivery', desc: 'Under 2 seconds on every comment.' },
   { icon: ShieldCheckIcon, label: '100% Meta compliant', desc: 'Official Instagram Graph API only.' },
-  { icon: SendIcon, label: '1M+ DMs delivered', desc: 'Trusted by 250+ creators worldwide.' },
+  { icon: SendIcon, label: 'High-volume reliability', desc: 'Lossless delivery guarantees with Redis queues.' },
 ];
 
 function formatAuthErrorMessage(err: unknown): string {
@@ -91,6 +91,10 @@ function LoginForm() {
   const [resendFeedback, setResendFeedback] = useState<string | null>(null);
 
   useEffect(() => {
+    const queryMode = searchParams.get('mode');
+    if (queryMode === 'forgot_password' || queryMode === 'password_signup' || queryMode === 'password_login') {
+      setMode(queryMode);
+    }
     const queryError = searchParams.get('error');
     if (queryError) {
       setStatus('error');
@@ -134,6 +138,7 @@ function LoginForm() {
           setStatus('error');
           setErrorMessage(res.error);
         } else if (res?.success) {
+          router.refresh();
           router.push('/dashboard');
         } else {
           setStatus('error');

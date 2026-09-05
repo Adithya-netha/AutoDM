@@ -17,8 +17,8 @@ out/
 
 # Environment variables & Secrets (NEVER PUSH THESE)
 .env
-.env.*.local
-.env.local
+.env.*
+!.env.example
 *.pem
 scripts/dev/
 

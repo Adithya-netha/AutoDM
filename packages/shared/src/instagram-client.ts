@@ -175,8 +175,13 @@ export function createInstagramClient(env: InstagramClientEnv): InstagramClient 
     async getInstagramBusinessProfile(accessToken: string): Promise<InstagramBusinessProfile> {
       // Direct call to graph.instagram.com/me for the new Instagram API
       const res = await fetchApi<{ id: string; username: string }>(
-        `${graphBaseUrlNoVersion}/me?fields=id,username&access_token=${accessToken}`,
-        { method: 'GET' }
+        `${graphBaseUrlNoVersion}/me?fields=id,username`,
+        {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+          },
+        }
       );
 
       if (!res.id) {
@@ -199,7 +204,6 @@ export function createInstagramClient(env: InstagramClientEnv): InstagramClient 
       const params = new URLSearchParams({
         fields,
         limit: String(limit),
-        access_token: accessToken,
       });
       // Cursor-based pagination: only fetch the next slice instead of re-querying growing limits
       if (options.after) {
@@ -208,7 +212,12 @@ export function createInstagramClient(env: InstagramClientEnv): InstagramClient 
 
       const res = await fetchApi<MediaPage>(
         `${graphBaseUrlNoVersion}/${igBusinessAccountId}/media?${params.toString()}`,
-        { method: 'GET' }
+        {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+          },
+        }
       );
 
       return {

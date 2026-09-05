@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { getEffectivePlan, getLocalizedPlanPrice, getLocalizedPricingBundle } from "../plans";
 import { commentMatchesKeyword } from "../keyword";
 import { constantTimeEqual, verifyHmacSha256 } from "../crypto-compare";
@@ -46,7 +46,19 @@ describe("Shared Package Tests", () => {
   });
 
   describe("getLocalizedPlanPrice & getLocalizedPricingBundle", () => {
-    it("resolves India INR monthly & exact 20% discounted yearly pricing with Cashfree", () => {
+    const originalEnv = { ...process.env };
+
+    beforeEach(() => {
+      process.env.PRO_PRICE_INR = "799";
+      process.env.PRO_PRICE_USD = "9";
+      process.env.PRO_YEARLY_DISCOUNT_PERCENT = "20";
+    });
+
+    afterEach(() => {
+      process.env = { ...originalEnv };
+    });
+
+    it("resolves India INR monthly & exact 20% discounted yearly pricing with Cashfree from environment", () => {
       const monthly = getLocalizedPlanPrice("IN", "monthly");
       expect(monthly.isIndia).toBe(true);
       expect(monthly.currency).toBe("INR");
@@ -68,7 +80,7 @@ describe("Shared Package Tests", () => {
       expect(yearly.billingInterval).toBe("yearly");
     });
 
-    it("resolves Global USD monthly & exact 20% discounted yearly pricing with Dodo", () => {
+    it("resolves Global USD monthly & exact 20% discounted yearly pricing with Dodo from environment", () => {
       const monthly = getLocalizedPlanPrice("US", "monthly");
       expect(monthly.isIndia).toBe(false);
       expect(monthly.currency).toBe("USD");
@@ -94,6 +106,39 @@ describe("Shared Package Tests", () => {
       expect(bundle.monthly.amount).toBe(799);
       expect(bundle.yearly.amount).toBe(7670.4);
       expect(bundle.discountPercent).toBe(20);
+    });
+
+    it("dynamically recalculates prices and savings when env overrides change (e.g. price drop to ₹499)", () => {
+      process.env.PRO_PRICE_INR = "499";
+      process.env.PRO_YEARLY_DISCOUNT_PERCENT = "25";
+
+      const monthly = getLocalizedPlanPrice("IN", "monthly");
+      expect(monthly.amount).toBe(499);
+      expect(monthly.displayPrice).toBe("₹499/month");
+
+      const yearly = getLocalizedPlanPrice("IN", "yearly");
+      // ₹499 * 12 = ₹5988, 25% off = ₹4491
+      expect(yearly.amount).toBe(4491);
+      expect(yearly.monthlyEquivalent).toBe(374.25);
+      expect(yearly.savingsAmount).toBe(1497);
+      expect(yearly.discountPercent).toBe(25);
+      expect(yearly.displayPrice).toBe("₹374.25/month");
+      expect(yearly.annualTotalDisplay).toBe("₹4491/year");
+    });
+
+    it("evaluates to 0 when environment variables are unconfigured (no hardcoded fallbacks)", () => {
+      delete process.env.PRO_PRICE_INR;
+      delete process.env.PRO_PRICE_USD;
+      delete process.env.PRO_YEARLY_DISCOUNT_PERCENT;
+
+      const unconfiguredInr = getLocalizedPlanPrice("IN", "monthly");
+      expect(unconfiguredInr.amount).toBe(0);
+      expect(unconfiguredInr.monthlyPrice).toBe(0);
+      expect(unconfiguredInr.discountPercent).toBe(0);
+
+      const unconfiguredUsd = getLocalizedPlanPrice("US", "monthly");
+      expect(unconfiguredUsd.amount).toBe(0);
+      expect(unconfiguredUsd.monthlyPrice).toBe(0);
     });
   });
 

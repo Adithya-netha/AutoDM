@@ -22,7 +22,8 @@ import type { Database } from "./types.js";
 
 type CookieStore = {
   get(name: string): { value: string } | undefined;
-  set(
+  getAll?(): { name: string; value: string }[];
+  set?(
     name: string,
     value: string,
     options?: Record<string, unknown>,
@@ -57,17 +58,18 @@ export function createNextServerClient(
   return createSupabaseServerClient<Database>(url, anonKey, {
     cookies: {
       getAll() {
-        // @supabase/ssr calls getAll(); we adapt from the Next.js ReadonlyRequestCookies API
-        // by wrapping the get(name) interface.
-        // Note: this uses a compatibility shim — for production use, pass the cookie
-        // store directly if @supabase/ssr's version matches Next.js ReadonlyRequestCookies.
-        return (cookieStore as unknown as { getAll(): { name: string; value: string }[] }).getAll?.() ?? [];
+        if (typeof cookieStore.getAll === "function") {
+          return cookieStore.getAll();
+        }
+        return [];
       },
       setAll(cookiesToSet: { name: string; value: string; options?: Record<string, unknown> }[]) {
         try {
-          cookiesToSet.forEach(({ name, value, options }) => {
-            (cookieStore as unknown as { set(name: string, value: string, options?: Record<string, unknown>): void }).set(name, value, options);
-          });
+          if (typeof cookieStore.set === "function") {
+            cookiesToSet.forEach(({ name, value, options }) => {
+              cookieStore.set!(name, value, options);
+            });
+          }
         } catch {
           // setAll may throw in Server Components (read-only context).
           // This is expected and safe to ignore — session refresh is

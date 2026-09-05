@@ -16,11 +16,11 @@ import LandingNav from '@/components/landing/LandingNav';
 import PricingSection from '@/components/landing/PricingSection';
 import Reveal from '@/components/Reveal';
 import BrandLogo from '@/components/BrandLogo';
+import { getLocalizedPlanPrice } from '@AutoDM/shared';
 
 const PhoneDemoAnimation = dynamic(
   () => import('../components/landing/PhoneDemoAnimation'),
   {
-    ssr: true,
     loading: () => (
       <div className="w-full max-w-sm mx-auto aspect-[9/18.5] rounded-[32px] bg-white border border-surface-200 animate-pulse flex items-center justify-center text-surface-400 text-xs font-semibold">
         Loading demo…
@@ -178,15 +178,9 @@ function HeroProductCard() {
 }
 
 export default function Home() {
-  const discountPercent =
-    typeof process !== 'undefined' && process.env?.NEXT_PUBLIC_PRO_YEARLY_DISCOUNT_PERCENT
-      ? Number(process.env.NEXT_PUBLIC_PRO_YEARLY_DISCOUNT_PERCENT) || 20
-      : 20;
-
-  const baseMonthlyUsd =
-    typeof process !== 'undefined' && process.env?.NEXT_PUBLIC_PRO_PRICE_USD
-      ? Number(process.env.NEXT_PUBLIC_PRO_PRICE_USD) || 9
-      : 9;
+  const globalPricing = getLocalizedPlanPrice("GLOBAL", "monthly");
+  const discountPercent = globalPricing.discountPercent;
+  const baseMonthlyUsd = globalPricing.monthlyPrice;
 
   return (
     <div className="min-h-screen antialiased text-surface-900 relative" style={{ backgroundColor: '#FAF7F2' }}>

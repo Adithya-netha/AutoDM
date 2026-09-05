@@ -37,6 +37,18 @@ export async function POST(request: NextRequest) {
 
     // 3. Resolve regional pricing and provider strictly on the server from process.env and geo headers
     const regionalPlan = resolveRegionalPricing(reqHeaders, cookieStore, billingCycle);
+
+    if (!regionalPlan.amount || regionalPlan.amount <= 0) {
+      log.error("Plan pricing is not configured in environment", {
+        country: regionalPlan.isIndia ? "IN" : "GLOBAL",
+        currency: regionalPlan.currency,
+      });
+      return NextResponse.json(
+        { error: "Plan pricing is not configured. Please set PRO_PRICE_INR / PRO_PRICE_USD in environment configuration." },
+        { status: 500 }
+      );
+    }
+
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || new URL(request.url).origin;
     const webhookWorkerUrl = process.env.WEBHOOK_WORKER_URL || process.env.BACKEND_WEBHOOK_URL;
 
@@ -70,7 +82,7 @@ export async function POST(request: NextRequest) {
         customerName: user.user_metadata?.full_name || user.email?.split("@")[0] || "Drop Autopilot Creator",
         returnUrl,
         notifyUrl,
-        purpose: `Drop Autopilot Pro ${billingCycle === "yearly" ? "Yearly (20% OFF)" : "Monthly"} (${regionalPlan.displayPrice})`,
+        purpose: `Drop Autopilot Pro ${billingCycle === "yearly" ? `Yearly (${regionalPlan.discountPercent}% OFF)` : "Monthly"} (${regionalPlan.displayPrice})`,
       });
 
       return NextResponse.json({

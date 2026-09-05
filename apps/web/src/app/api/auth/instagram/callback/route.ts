@@ -6,6 +6,12 @@ import crypto from 'crypto';
 
 const log = createLogger('Web.OAuth');
 
+function redirectWithStateDeleted(url: string) {
+  const res = NextResponse.redirect(url);
+  res.cookies.delete('ig_oauth_state');
+  return res;
+}
+
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get('code');
@@ -17,11 +23,11 @@ export async function GET(request: Request) {
 
   // Handle user denying consent
   if (error === 'access_denied' || errorReason === 'user_denied') {
-    return NextResponse.redirect(`${appUrl}/dashboard?error=denied`);
+    return redirectWithStateDeleted(`${appUrl}/dashboard?error=denied`);
   }
 
   if (!code || !state) {
-    return NextResponse.redirect(`${appUrl}/dashboard?error=missing_params`);
+    return redirectWithStateDeleted(`${appUrl}/dashboard?error=missing_params`);
   }
 
   const cookieStore = await cookies();
@@ -30,29 +36,26 @@ export async function GET(request: Request) {
   // 1. Validate Cookie State presence + strict binding to this browser session
   if (!savedState || savedState !== state) {
     log.warn('OAuth state cookie missing or mismatched with query state');
-    return NextResponse.redirect(`${appUrl}/dashboard?error=invalid_state`);
+    return redirectWithStateDeleted(`${appUrl}/dashboard?error=invalid_state`);
   }
-
-  // Clear the state cookie (single use)
-  cookieStore.delete('ig_oauth_state');
 
   // Get current user session
   const supabaseSessionClient = createNextServerClient(cookieStore);
   const { data: { user } } = await supabaseSessionClient.auth.getUser();
 
   if (!user) {
-    return NextResponse.redirect(`${appUrl}/login?error=unauthorized`);
+    return redirectWithStateDeleted(`${appUrl}/login?error=unauthorized`);
   }
 
   // 2. Validate HMAC-signed state payload
   const appSecret = process.env.META_APP_SECRET;
   if (!appSecret) {
-    return NextResponse.redirect(`${appUrl}/dashboard?error=oauth_failed`);
+    return redirectWithStateDeleted(`${appUrl}/dashboard?error=oauth_failed`);
   }
 
   const stateParts = state.split('.');
   if (stateParts.length !== 2) {
-    return NextResponse.redirect(`${appUrl}/dashboard?error=invalid_state`);
+    return redirectWithStateDeleted(`${appUrl}/dashboard?error=invalid_state`);
   }
 
   const [payloadBase64, hmacSig] = stateParts;
@@ -62,17 +65,17 @@ export async function GET(request: Request) {
   const sigBufB = Buffer.from(computedSig);
 
   if (sigBufA.length !== sigBufB.length || !crypto.timingSafeEqual(sigBufA, sigBufB)) {
-    return NextResponse.redirect(`${appUrl}/dashboard?error=invalid_state`);
+    return redirectWithStateDeleted(`${appUrl}/dashboard?error=invalid_state`);
   }
 
   try {
     const payload = JSON.parse(Buffer.from(payloadBase64, 'base64url').toString('utf8'));
     // Verify bound user.id and 10-minute expiry
     if (payload.userId !== user.id || Date.now() - payload.iat > 10 * 60 * 1000) {
-      return NextResponse.redirect(`${appUrl}/dashboard?error=invalid_state`);
+      return redirectWithStateDeleted(`${appUrl}/dashboard?error=invalid_state`);
     }
   } catch {
-    return NextResponse.redirect(`${appUrl}/dashboard?error=invalid_state`);
+    return redirectWithStateDeleted(`${appUrl}/dashboard?error=invalid_state`);
   }
 
   try {
@@ -128,7 +131,7 @@ export async function GET(request: Request) {
 
     if (dbError || !accountRow) {
       log.error('Failed to upsert instagram_accounts row', { err: dbError });
-      return NextResponse.redirect(`${appUrl}/dashboard?error=db_save_failed`);
+      return redirectWithStateDeleted(`${appUrl}/dashboard?error=db_save_failed`);
     }
 
     // 8. Securely store token in instagram_tokens (service-role only table)
@@ -144,7 +147,7 @@ export async function GET(request: Request) {
 
     if (tokenWriteError) {
       log.error('Failed to write isolated instagram_tokens row', { err: tokenWriteError });
-      return NextResponse.redirect(`${appUrl}/dashboard?error=db_save_failed`);
+      return redirectWithStateDeleted(`${appUrl}/dashboard?error=db_save_failed`);
     }
 
     // 9. Mark any previously connected accounts for this user as disconnected
@@ -161,19 +164,19 @@ export async function GET(request: Request) {
     }
 
     log.info('Instagram account connected', { userId: user.id });
-    return NextResponse.redirect(`${appUrl}/dashboard?success=instagram_connected`);
+    return redirectWithStateDeleted(`${appUrl}/dashboard?success=instagram_connected`);
 
   } catch (err: unknown) {
     log.error('Instagram OAuth flow failed', { err });
 
     const errorMessage = err instanceof Error ? err.message : String(err);
     if (errorMessage.includes('No Facebook Pages linked')) {
-      return NextResponse.redirect(`${appUrl}/dashboard?error=no_page_linked`);
+      return redirectWithStateDeleted(`${appUrl}/dashboard?error=no_page_linked`);
     } else if (errorMessage.includes('No Instagram Professional account')) {
-      return NextResponse.redirect(`${appUrl}/dashboard?error=not_professional`);
+      return redirectWithStateDeleted(`${appUrl}/dashboard?error=not_professional`);
     }
 
-    return NextResponse.redirect(`${appUrl}/dashboard?error=oauth_failed`);
+    return redirectWithStateDeleted(`${appUrl}/dashboard?error=oauth_failed`);
   }
 }
 

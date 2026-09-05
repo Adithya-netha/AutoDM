@@ -1,4 +1,6 @@
 import express, { type Request, type Response } from "express";
+import helmet from "helmet";
+import rateLimit from "express-rate-limit";
 import crypto from "crypto";
 import dotenv from "dotenv";
 import { Queue } from "bullmq";
@@ -13,6 +15,24 @@ dotenv.config();
 
 const log = createLogger("Webhook");
 const app = express();
+// Trust first proxy hop (Caddy / Nginx / Cloudflare on production VPS)
+app.set("trust proxy", 1);
+
+// Standard HTTP security headers
+app.use(helmet());
+
+// Rate limiter: Only penalizes failed/unauthorized requests (max 60 failed attempts/min per IP).
+// Legitimate signed Meta & Cashfree webhook deliveries (200 OK) are NEVER throttled during viral traffic spikes.
+const webhookLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 60,
+  skipSuccessfulRequests: true,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: "Too many unauthorized or failed webhook requests from this IP. Please check your credentials.",
+});
+app.use("/api/webhooks", webhookLimiter);
+
 // Accept PORT (standard) or WEBHOOK_WORKER_PORT (compose healthcheck var) — single source of truth.
 const port = Number(process.env.PORT || process.env.WEBHOOK_WORKER_PORT || 3001);
 
@@ -33,15 +53,13 @@ if (!process.env.REDIS_URL && process.env.NODE_ENV === "production") {
   log.error("CRITICAL: REDIS_URL is not set in production — refusing insecure localhost fallback");
   process.exit(1);
 }
+// Single consolidated Redis client (Queue producers do not require blocking connections)
 const redis = new IORedis(redisUrl, { maxRetriesPerRequest: null });
 redis.on("error", (err) => log.error("Redis client error", { err }));
 
-// Initialize BullMQ Queues
-const redisConnection = new IORedis(redisUrl, { maxRetriesPerRequest: null });
-redisConnection.on("error", (err) => log.error("BullMQ Redis error", { err }));
-
-const sendQueue = new Queue("SEND_QUEUE", { connection: redisConnection });
-const paymentQueue = new Queue<PaymentQueueMessage>("PAYMENT_QUEUE", { connection: redisConnection });
+// Initialize BullMQ Queues with shared Redis connection
+const sendQueue = new Queue("SEND_QUEUE", { connection: redis });
+const paymentQueue = new Queue<PaymentQueueMessage>("PAYMENT_QUEUE", { connection: redis });
 
 // Raw body is required for HMAC verification. Cap payload size to protect memory
 // during traffic spikes (Meta webhook payloads are small; 256kb is generous).
@@ -135,18 +153,17 @@ app.post("/api/webhooks/meta", async (req: RequestWithRawBody, res: Response) =>
       payload: comments.length > 0 ? JSON.stringify(payload) : undefined,
     });
 
-    // Process comments in the background with real backpressure: hold the
-    // response until an in-flight slot frees up so sustained spikes can't
-    // grow the pending-work set without bound (Meta tolerates a few seconds).
-    // Bounded wait (~5s) so a saturated worker returns 503 instead of holding
-    // the connection open indefinitely (slowloris protection).
+    // Process comments in the background with immediate non-blocking backpressure.
+    // If worker is at capacity, return 503 immediately with Retry-After instead of
+    // holding HTTP sockets open (eliminates Slowloris vulnerability).
     if (comments.length > 0) {
-      const waitStart = Date.now();
-      while (inFlightMatchingCount >= MAX_CONCURRENT_MATCHING) {
-        if (Date.now() - waitStart > 5000) {
-          return res.status(503).send("Busy — retry shortly");
-        }
-        await new Promise((resolve) => setTimeout(resolve, 25));
+      if (inFlightMatchingCount >= MAX_CONCURRENT_MATCHING) {
+        log.warn("Webhook worker at capacity — applying non-blocking backpressure", {
+          inFlight: inFlightMatchingCount,
+          max: MAX_CONCURRENT_MATCHING,
+        });
+        res.setHeader("Retry-After", "5");
+        return res.status(503).send("Busy — retry shortly");
       }
 
       inFlightMatchingCount++;
@@ -185,7 +202,10 @@ app.post("/api/webhooks/cashfree", async (req: RequestWithRawBody, res: Response
     // 1. Verify Cashfree HMAC-SHA256 signature
     const isValid = verifyCashfreeSignature(rawBody, signature, timestamp, secretKey);
     if (!isValid) {
-      log.warn("Invalid Cashfree webhook signature", { signature, timestamp });
+      log.warn("Invalid Cashfree webhook signature", {
+        hasSignature: Boolean(signature),
+        hasTimestamp: Boolean(timestamp),
+      });
       return res.status(401).send("Invalid signature");
     }
 
@@ -213,7 +233,7 @@ app.post("/api/webhooks/cashfree", async (req: RequestWithRawBody, res: Response
           orderId,
           paymentId,
           userId,
-          payload,
+          eventType,
         });
         return res.status(200).send("OK");
       }
@@ -316,7 +336,6 @@ const shutdown = async () => {
   try {
     await sendQueue.close();
     await paymentQueue.close();
-    await redisConnection.quit();
     await redis.quit();
   } catch (err) {
     log.error("Error during shutdown", { err });

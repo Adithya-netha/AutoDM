@@ -43,14 +43,9 @@ export async function processPayment(
   }
 
   // Billing cycle is authoritative from our own linkId format `cf_{yr|mo}_...`
-  // (server-generated in create-order). Amount thresholds are only a legacy
-  // fallback; rawPayload.billing_cycle covers future providers.
+  // (server-generated in create-order) or rawPayload.billing_cycle.
   const rawBillingCycle = (rawPayload as Record<string, unknown> | undefined)?.billing_cycle;
-  const isYearly =
-    /^cf_yr_/.test(orderId) ||
-    rawBillingCycle === "yearly" ||
-    (!/^cf_mo_/.test(orderId) &&
-      ((currency === "INR" && amount >= 5000) || (currency === "USD" && amount >= 50)));
+  const isYearly = /^cf_yr_/.test(orderId) || rawBillingCycle === "yearly";
 
   // Delegate core database idempotency, subscription activation & transaction logging
   const fulfillment = await fulfillProSubscription({

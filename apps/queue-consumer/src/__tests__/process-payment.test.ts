@@ -247,4 +247,49 @@ describe("processPayment - Subscription Fulfillment & Idempotency", () => {
       "Missing required payment job fields"
     );
   });
+
+  it("should successfully fulfill payment with custom promotional or discounted amounts", async () => {
+    const promoJob = {
+      id: "job_promo",
+      data: {
+        provider: "cashfree" as const,
+        eventType: "PAYMENT_SUCCESS_WEBHOOK",
+        orderId: "cf_mo_ord_promo",
+        paymentId: "pay_promo_1",
+        amount: 299, // Custom promo price
+        currency: "INR",
+        status: "SUCCESS" as const,
+        userId: "user_uuid_1",
+        paymentMethod: "upi",
+        paymentTime: "2026-09-01T12:00:00.000Z",
+        enqueuedAt: "2026-09-01T12:00:01.000Z",
+      } as PaymentQueueMessage,
+    } as Job<PaymentQueueMessage>;
+
+    const maybeSingleMock = vi.fn().mockResolvedValue({ data: null, error: null });
+    const secondEqMock = vi.fn().mockReturnValue({ maybeSingle: maybeSingleMock });
+    const eqMock = vi.fn().mockReturnValue({ eq: secondEqMock, maybeSingle: maybeSingleMock });
+    const selectMock = vi.fn().mockReturnValue({ eq: eqMock });
+
+    const eventInsertMock = vi.fn().mockResolvedValue({ error: null });
+    const subUpsertMock = vi.fn().mockResolvedValue({ error: null });
+    const txInsertMock = vi.fn().mockResolvedValue({ error: null });
+
+    mockSupabase.from.mockImplementation((table: string) => {
+      if (table === "webhook_events") {
+        return { select: selectMock, insert: eventInsertMock };
+      }
+      if (table === "subscriptions") {
+        return { select: selectMock, upsert: subUpsertMock };
+      }
+      if (table === "payment_transactions") {
+        return { insert: txInsertMock };
+      }
+      return {};
+    });
+
+    const result = await processPayment(promoJob, mockSupabase, mockRedis);
+    expect(result.status).toBe("fulfilled");
+    expect(result.durationDays).toBe(30);
+  });
 });

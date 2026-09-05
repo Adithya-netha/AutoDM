@@ -1,9 +1,34 @@
 'use server';
 
 import { createNextServerClient, createServiceClient } from '@AutoDM/db';
+import { createLogger } from '@AutoDM/shared';
 import { cookies, headers } from 'next/headers';
 import { getWebRedis, ensureConnected } from '@/lib/redis';
 import { sendSignupVerificationEmail, sendPasswordResetEmail } from '@/lib/email/resend';
+
+const log = createLogger('Web.Auth');
+
+interface MemoryRateLimitEntry {
+  count: number;
+  resetAt: number;
+}
+const memoryRateLimiter = new Map<string, MemoryRateLimitEntry>();
+
+function checkMemoryRateLimit(key: string, max: number, windowSec: number): boolean {
+  const now = Date.now();
+  const entry = memoryRateLimiter.get(key);
+  if (!entry || now > entry.resetAt) {
+    memoryRateLimiter.set(key, { count: 1, resetAt: now + windowSec * 1000 });
+    if (memoryRateLimiter.size > 2000) {
+      for (const [k, v] of memoryRateLimiter.entries()) {
+        if (now > v.resetAt) memoryRateLimiter.delete(k);
+      }
+    }
+    return true;
+  }
+  entry.count += 1;
+  return entry.count <= max;
+}
 
 async function getClientIp(): Promise<string> {
   try {
@@ -22,21 +47,30 @@ async function getClientIp(): Promise<string> {
 }
 
 async function checkAuthRateLimit(email: string): Promise<{ allowed: boolean; error?: string }> {
+  const windowSec = parseInt(process.env.AUTH_RATE_LIMIT_WINDOW_SECONDS || '900', 10);
+  const windowMinutes = Math.max(1, Math.ceil(windowSec / 60));
+  const maxIp = parseInt(process.env.AUTH_RATE_LIMIT_IP_MAX || '10', 10);
+  const maxEmail = parseInt(process.env.AUTH_RATE_LIMIT_EMAIL_MAX || '5', 10);
+
+  const clientIp = await getClientIp();
+  const cleanEmail = email.trim().toLowerCase();
+
   const redis = getWebRedis();
   if (!redis) {
-    // Fail open if Redis is not configured or offline so legitimate users aren't locked out
+    // In-memory fallback if Redis is not configured or offline
+    const allowedIp = checkMemoryRateLimit(`ip:${clientIp}`, maxIp, windowSec);
+    const allowedEmail = checkMemoryRateLimit(`email:${cleanEmail}`, maxEmail, windowSec);
+    if (!allowedIp || !allowedEmail) {
+      return {
+        allowed: false,
+        error: `Too many attempts. Please try again in ${windowMinutes} minutes.`,
+      };
+    }
     return { allowed: true };
   }
 
   try {
     await ensureConnected(redis);
-
-    const windowSec = parseInt(process.env.AUTH_RATE_LIMIT_WINDOW_SECONDS || '900', 10);
-    const maxIp = parseInt(process.env.AUTH_RATE_LIMIT_IP_MAX || '10', 10);
-    const maxEmail = parseInt(process.env.AUTH_RATE_LIMIT_EMAIL_MAX || '5', 10);
-
-    const clientIp = await getClientIp();
-    const cleanEmail = email.trim().toLowerCase();
 
     const ipKey = `rl:auth:ip:${clientIp}`;
     const emailKey = `rl:auth:email:${cleanEmail}`;
@@ -50,8 +84,6 @@ async function checkAuthRateLimit(email: string): Promise<{ allowed: boolean; er
     const results = await pipeline.exec();
     const ipAttempts = (results?.[0]?.[1] as number) || 1;
     const emailAttempts = (results?.[2]?.[1] as number) || 1;
-
-    const windowMinutes = Math.max(1, Math.ceil(windowSec / 60));
 
     if (ipAttempts > maxIp) {
       return {
@@ -69,8 +101,16 @@ async function checkAuthRateLimit(email: string): Promise<{ allowed: boolean; er
 
     return { allowed: true };
   } catch (err) {
-    console.error('[Auth Rate Limiter] Transient Redis error:', err);
-    return { allowed: true }; // Fail open on Redis error
+    log.warn('Redis rate limit check failed — engaging in-memory fallback', { err });
+    const allowedIp = checkMemoryRateLimit(`ip:${clientIp}`, maxIp, windowSec);
+    const allowedEmail = checkMemoryRateLimit(`email:${cleanEmail}`, maxEmail, windowSec);
+    if (!allowedIp || !allowedEmail) {
+      return {
+        allowed: false,
+        error: `Too many attempts. Please try again in ${windowMinutes} minutes.`,
+      };
+    }
+    return { allowed: true };
   }
 }
 
@@ -165,19 +205,19 @@ export async function signInWithPassword(email: string, password: string): Promi
   if (error) {
     const msg = error.message.toLowerCase();
     if (msg.includes('email not confirmed') || error.code === 'email_not_confirmed') {
-      console.warn('[Auth] Sign-in rejected: email not confirmed');
+      log.warn('Sign-in rejected: email not confirmed');
       return { error: 'email_not_confirmed', email: cleanEmail };
     }
 
     // Mask user-enumeration signals: never reveal whether an account exists
-    console.warn('[Auth] Sign-in rejected:', error.message);
+    log.warn('Sign-in rejected', { error: error.message });
     return { error: 'Invalid email or password.' };
   }
 
   // 2. Clear email rate limit strikes upon successful login
   await clearEmailAuthRateLimit(cleanEmail);
 
-  console.log('[Auth] Sign-in successful');
+  log.info('Sign-in successful');
   return { success: true };
 }
 
@@ -228,7 +268,7 @@ export async function signUpWithPassword(email: string, password: string): Promi
         error: 'An account with this email already exists. Please sign in with your password instead.',
       };
     }
-    console.warn('[Auth] Supabase link generation failed:', error.message);
+    log.warn('Supabase signup link generation failed', { error: error.message });
     return {
       error: error.message || 'Failed to create account. Please try again.',
     };
@@ -242,14 +282,14 @@ export async function signUpWithPassword(email: string, password: string): Promi
     });
 
     if (!emailResult.success) {
-      console.error('[Auth] Failed to dispatch verification email via Resend:', emailResult.error);
+      log.error('Failed to dispatch verification email via Resend', { error: emailResult.error });
       return {
         error: 'Failed to send verification email. Please check your email address or try again later.',
       };
     }
   }
 
-  console.log('[Auth] Signup verification dispatched via Resend');
+  log.info('Signup verification dispatched via Resend');
   return { success: true, email: cleanEmail, needsVerification: true };
 }
 
@@ -281,7 +321,7 @@ export async function resendVerificationEmail(email: string): Promise<{
 
   if (error || (!data?.properties?.hashed_token && !data?.properties?.action_link)) {
     // Anti-enumeration: return success to avoid leaking user existence
-    console.warn('[Auth] Resend verification link generation failed:', error?.message);
+    log.warn('Resend verification link generation rejected', { error: error?.message });
     return { success: true };
   }
 
@@ -301,7 +341,7 @@ export async function resendVerificationEmail(email: string): Promise<{
     return { error: 'Failed to send verification email. Please try again later.' };
   }
 
-  console.log('[Auth] Verification email resent via Resend');
+  log.info('Verification email resent via Resend');
   return { success: true };
 }
 
@@ -339,7 +379,7 @@ export async function requestPasswordReset(email: string): Promise<{
 
   if (error || (!data?.properties?.hashed_token && !data?.properties?.action_link)) {
     // Anti-enumeration: still return success even if account not found
-    console.warn('[Auth] Password reset link generation rejected:', error?.message);
+    log.warn('Password reset link generation rejected', { error: error?.message });
     return { success: true, email: cleanEmail };
   }
 
@@ -358,11 +398,11 @@ export async function requestPasswordReset(email: string): Promise<{
   });
 
   if (!emailResult.success) {
-    console.error('[Auth] Failed to dispatch password reset email via Resend:', emailResult.error);
+    log.error('Failed to dispatch password reset email via Resend', { error: emailResult.error });
     return { error: 'Failed to send password reset email. Please try again later.' };
   }
 
-  console.log('[Auth] Password reset email dispatched via Resend');
+  log.info('Password reset email dispatched via Resend');
   return { success: true, email: cleanEmail };
 }
 
@@ -388,11 +428,15 @@ export async function updateUserPassword(password: string): Promise<{
   });
 
   if (error) {
-    console.error('[Auth] Password update failed:', error.message);
-    return { error: error.message || 'Failed to update password. Link may have expired.' };
+    log.error('Password update failed', { error: error.message });
+    const msg = error.message.toLowerCase();
+    if (msg.includes('expired') || msg.includes('invalid') || msg.includes('session') || msg.includes('jwt')) {
+      return { error: 'Your password reset link is invalid or has expired. Please request a new one from the login page.' };
+    }
+    return { error: error.message || 'Failed to update password.' };
   }
 
-  console.log('[Auth] User password updated successfully');
+  log.info('User password updated successfully');
   return { success: true };
 }
 
@@ -415,7 +459,7 @@ export async function deleteAccount(): Promise<{ success?: boolean; error?: stri
     await supabase.auth.signOut();
     return { success: true };
   } catch (err) {
-    console.error('Failed to delete user account:', err);
+    log.error('Failed to delete user account', { err });
     return { error: 'Failed to delete account. Please try again.' };
   }
 }

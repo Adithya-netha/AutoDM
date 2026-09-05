@@ -38,14 +38,14 @@ export function DeletionTrackerInput({ initialCode = '' }: { initialCode?: strin
               if (error) setError(null);
             }}
             placeholder="Paste Confirmation Code (UUID)..."
-            className="w-full px-4 py-3 bg-white border border-stone-200 rounded-xl text-stone-900 text-sm placeholder-stone-400 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 font-mono transition-colors shadow-sm"
+            className="w-full px-4 py-3 bg-white border border-surface-200 rounded-xl text-surface-900 text-sm placeholder-surface-400 focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 font-mono transition-colors shadow-xs"
           />
         </div>
         <button
           type="submit"
-          className="px-6 py-3 bg-stone-900 hover:bg-stone-800 text-white text-sm font-semibold rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+          className="btn-brand px-6 py-3 text-white text-sm font-semibold rounded-xl shadow-xs transition-all flex items-center justify-center gap-2 shrink-0 cursor-pointer"
         >
-          <svg className="w-4 h-4 text-stone-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <svg className="w-4 h-4 text-white/80" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
           </svg>
           Check Status
@@ -80,7 +80,7 @@ export function CopyCodeButton({ code }: { code: string }) {
     <button
       onClick={handleCopy}
       type="button"
-      className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-stone-600 bg-stone-100 hover:bg-stone-200 rounded-md transition-colors cursor-pointer"
+      className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-surface-600 bg-surface-100 hover:bg-surface-200 rounded-md transition-colors cursor-pointer"
       title="Copy confirmation code"
     >
       {copied ? (
@@ -92,7 +92,7 @@ export function CopyCodeButton({ code }: { code: string }) {
         </>
       ) : (
         <>
-          <svg className="w-3.5 h-3.5 text-stone-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <svg className="w-3.5 h-3.5 text-surface-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10a2 2 0 00-2 2v3a2 2 0 002 2h10a2 2 0 002-2v-3a2 2 0 00-2-2z" />
           </svg>
           <span>Copy</span>

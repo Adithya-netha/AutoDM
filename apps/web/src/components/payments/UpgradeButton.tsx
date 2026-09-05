@@ -6,7 +6,7 @@
 import { useState } from "react";
 import CheckoutModal from "./CheckoutModal";
 import { ZapIcon, SparklesIcon } from "../icons";
-import type { LocalizedPricingBundle } from "@AutoDM/shared";
+import { getLocalizedPlanPrice, type LocalizedPricingBundle } from "@AutoDM/shared";
 
 interface UpgradeButtonProps {
   variant?: "gradient" | "outline" | "compact";
@@ -35,9 +35,15 @@ export default function UpgradeButton({
 }: UpgradeButtonProps) {
   const [isOpen, setIsOpen] = useState(false);
 
-  // Default to annual billing rate by default
-  const activeShortPrice = pricingBundle?.yearly.shortPrice || shortPrice || (isIndia ? "₹639.20/mo" : "$7.20/mo");
-  const buttonLabel = label || (variant === "compact" ? `Upgrade (${activeShortPrice})` : `Upgrade to Pro · ${activeShortPrice}`);
+  // Dynamically resolve short price without any hardcoded strings
+  const fallbackShortPrice = getLocalizedPlanPrice(isIndia ? "IN" : "GLOBAL", "yearly").shortPrice;
+  const activeShortPrice = pricingBundle?.yearly.shortPrice || shortPrice || fallbackShortPrice;
+  const hasValidPrice = activeShortPrice && !activeShortPrice.includes("0/mo") && !activeShortPrice.includes("0.00/mo");
+  const buttonLabel = label || (
+    hasValidPrice
+      ? (variant === "compact" ? `Upgrade (${activeShortPrice})` : `Upgrade to Pro · ${activeShortPrice}`)
+      : "Upgrade to Pro"
+  );
 
   return (
     <>

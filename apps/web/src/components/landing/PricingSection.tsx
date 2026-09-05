@@ -10,8 +10,8 @@ interface PricingSectionProps {
 }
 
 export default function PricingSection({
-  discountPercent = 20,
-  baseMonthlyUsd = 9,
+  discountPercent = 0,
+  baseMonthlyUsd = 0,
 }: PricingSectionProps) {
   const [annualBilling, setAnnualBilling] = useState(true);
 
