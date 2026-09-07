@@ -126,6 +126,9 @@ jobs:
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
 
     steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
       # 1. Copy docker-compose.prod.yml to VPS (Zero Git or source code needed on VPS)
       - name: Copy docker-compose.prod.yml to VPS
         uses: appleboy/scp-action@v0.1.7
@@ -136,6 +139,7 @@ jobs:
           port: ${{ secrets.VPS_SSH_PORT || 22 }}
           source: "docker-compose.prod.yml"
           target: "drop-autopilot"
+          overwrite: true
 
       # 2. SSH into VPS and update containers
       - name: SSH into VPS and Update Containers
