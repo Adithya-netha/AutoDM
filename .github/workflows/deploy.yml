@@ -181,7 +181,13 @@ jobs:
             docker compose -f docker-compose.prod.yml pull
 
             # 4. Recreate containers with zero downtime
-            docker compose -f docker-compose.prod.yml up -d --remove-orphans
+            if ! docker compose -f docker-compose.prod.yml up -d --remove-orphans; then
+              echo "❌ CONTAINER STARTUP FAILED! Printing container logs:"
+              docker compose -f docker-compose.prod.yml logs --tail 50
+              echo "❌ Printing healthcheck details for redis:"
+              docker inspect --format='{{json .State.Health}}' $(docker compose -f docker-compose.prod.yml ps -q redis) || true
+              exit 1
+            fi
 
             # 5. Prune old Docker images to save disk space
             docker image prune -f --filter "until=48h"
