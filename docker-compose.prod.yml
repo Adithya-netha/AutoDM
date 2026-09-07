@@ -31,7 +31,7 @@ services:
         max-file: "3"
 
   web:
-    image: ghcr.io/${GHCR_REPO_OWNER}/autodm-web:${IMAGE_TAG:-latest}
+    image: ghcr.io/${GHCR_REPO_OWNER:-adithya-netha}/autodm-web:${IMAGE_TAG:-latest}
     restart: always
     ports:
       - "127.0.0.1:3000:3000"
@@ -63,7 +63,7 @@ services:
         max-file: "3"
 
   webhook-worker:
-    image: ghcr.io/${GHCR_REPO_OWNER}/autodm-webhook-worker:${IMAGE_TAG:-latest}
+    image: ghcr.io/${GHCR_REPO_OWNER:-adithya-netha}/autodm-webhook-worker:${IMAGE_TAG:-latest}
     restart: always
     stop_grace_period: 15s
     ports:
@@ -95,7 +95,7 @@ services:
         max-file: "3"
 
   queue-consumer:
-    image: ghcr.io/${GHCR_REPO_OWNER}/autodm-queue-consumer:${IMAGE_TAG:-latest}
+    image: ghcr.io/${GHCR_REPO_OWNER:-adithya-netha}/autodm-queue-consumer:${IMAGE_TAG:-latest}
     restart: always
     stop_grace_period: 30s
     ports:
