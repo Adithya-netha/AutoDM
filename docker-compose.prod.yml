@@ -8,7 +8,7 @@ services:
       redis-server
       --appendonly yes
       --appendfsync everysec
-      --maxmemory ${REDIS_MAXMEMORY:-256mb}
+      --maxmemory ${REDIS_MAXMEMORY:-128mb}
       --maxmemory-policy noeviction
       --requirepass ${REDIS_PASSWORD?REDIS_PASSWORD is required}
     environment:
@@ -23,7 +23,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: ${REDIS_MEM_LIMIT:-350M}
+          memory: ${REDIS_MEM_LIMIT:-180M}
     logging:
       driver: "json-file"
       options:
@@ -55,7 +55,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: ${WEB_MEM_LIMIT:-380M}
+          memory: ${WEB_MEM_LIMIT:-400M}
     logging:
       driver: "json-file"
       options:
@@ -65,11 +65,12 @@ services:
   webhook-worker:
     image: ghcr.io/${GHCR_REPO_OWNER}/autodm-webhook-worker:${IMAGE_TAG:-latest}
     restart: always
+    stop_grace_period: 15s
     ports:
       - "127.0.0.1:3001:3001"
     environment:
       - NODE_ENV=production
-      - NODE_OPTIONS=--max-old-space-size=${WORKER_MAX_OLD_SPACE:-180}
+      - NODE_OPTIONS=--max-old-space-size=${WORKER_MAX_OLD_SPACE:-150}
       - MATCHING_MAX_CONCURRENT=${MATCHING_MAX_CONCURRENT:-25}
       - REDIS_URL=redis://:${REDIS_PASSWORD?REDIS_PASSWORD is required}@redis:6379
     env_file:
@@ -86,7 +87,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: ${WORKER_MEM_LIMIT:-240M}
+          memory: ${WORKER_MEM_LIMIT:-220M}
     logging:
       driver: "json-file"
       options:
@@ -96,6 +97,7 @@ services:
   queue-consumer:
     image: ghcr.io/${GHCR_REPO_OWNER}/autodm-queue-consumer:${IMAGE_TAG:-latest}
     restart: always
+    stop_grace_period: 30s
     ports:
       - "127.0.0.1:3002:3002"
     environment:

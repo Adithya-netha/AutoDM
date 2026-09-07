@@ -4,24 +4,32 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { CheckCircle2Icon, ArrowRightIcon } from '../icons';
 
+import type { LocalizedPricingBundle } from '@AutoDM/shared';
+
 interface PricingSectionProps {
+  pricingBundle?: LocalizedPricingBundle;
   discountPercent?: number;
   baseMonthlyUsd?: number;
 }
 
 export default function PricingSection({
-  discountPercent = 0,
+  pricingBundle,
+  discountPercent: fallbackDiscount = 0,
   baseMonthlyUsd = 0,
 }: PricingSectionProps) {
   const [annualBilling, setAnnualBilling] = useState(true);
+
+  const symbol = pricingBundle?.symbol ?? '$';
+  const discountPercent = pricingBundle?.discountPercent ?? fallbackDiscount;
+  const baseMonthlyPrice = pricingBundle?.monthly.amount ?? baseMonthlyUsd;
 
   const formatPrice = (num: number) => {
     if (Number.isInteger(num)) return num.toString();
     return num.toFixed(2);
   };
 
-  const yearlyPriceUsd = Number((baseMonthlyUsd * 12 * (1 - discountPercent / 100)).toFixed(2));
-  const monthlyEquivalentUsd = Number((baseMonthlyUsd * (1 - discountPercent / 100)).toFixed(2));
+  const yearlyPrice = pricingBundle?.yearly.amount ?? Number((baseMonthlyPrice * 12 * (1 - discountPercent / 100)).toFixed(2));
+  const monthlyEquivalent = pricingBundle?.yearly.monthlyEquivalent ?? Number((baseMonthlyPrice * (1 - discountPercent / 100)).toFixed(2));
 
   return (
     <section id="pricing" className="scroll-mt-20 py-16 lg:py-24 bg-white border-y border-surface-200">
@@ -67,7 +75,7 @@ export default function PricingSection({
               <div>
                 <h3 className="text-sm font-bold uppercase tracking-[0.1em] text-surface-500">Starter</h3>
                 <div className="mt-2 flex items-baseline gap-2">
-                  <span className="font-display text-5xl text-surface-900">$0</span>
+                  <span className="font-display text-5xl text-surface-900">{symbol}0</span>
                   <span className="text-xs text-surface-500 font-semibold">forever</span>
                 </div>
                 <p className="text-sm text-surface-600 mt-2">Prove it on your best post first.</p>
@@ -102,10 +110,10 @@ export default function PricingSection({
                 <h3 className="text-sm font-bold uppercase tracking-[0.1em] text-white/80">Pro</h3>
                 <div className="mt-2 flex items-baseline gap-2">
                   <span className="font-display text-5xl">
-                    {annualBilling ? `$${formatPrice(monthlyEquivalentUsd)}` : `$${formatPrice(baseMonthlyUsd)}`}
+                    {annualBilling ? `${symbol}${formatPrice(monthlyEquivalent)}` : `${symbol}${formatPrice(baseMonthlyPrice)}`}
                   </span>
                   <span className="text-xs text-white/80 font-semibold">
-                    {annualBilling ? `/ mo · $${formatPrice(yearlyPriceUsd)}/yr` : '/ mo'}
+                    {annualBilling ? `/ mo · ${symbol}${formatPrice(yearlyPrice)}/yr` : '/ mo'}
                   </span>
                 </div>
                 <p className="text-sm text-white/85 mt-2">Every post, every launch, no caps.</p>

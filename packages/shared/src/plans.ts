@@ -189,25 +189,28 @@ export function getLocalizedPlanPrice(
   const isIndia = (countryCode || "").trim().toUpperCase() === "IN";
 
   // 1. Dynamic discount percentage from environment configuration (0 if unconfigured)
-  const parsedDiscount =
-    typeof process !== "undefined" && process.env?.PRO_YEARLY_DISCOUNT_PERCENT
-      ? Number(process.env.PRO_YEARLY_DISCOUNT_PERCENT)
-      : NaN;
+  const rawDiscount =
+    typeof process !== "undefined"
+      ? (process.env?.PRO_YEARLY_DISCOUNT_PERCENT ?? process.env?.NEXT_PUBLIC_PRO_YEARLY_DISCOUNT_PERCENT)
+      : undefined;
+  const parsedDiscount = rawDiscount !== undefined && rawDiscount !== "" ? Number(rawDiscount) : NaN;
   const discountPercent = Number.isFinite(parsedDiscount)
     ? Math.max(0, Math.min(100, parsedDiscount))
     : 0;
 
   // 2. Base monthly plan price strictly from environment configuration (0 if unconfigured)
-  const parsedInr =
-    typeof process !== "undefined" && process.env?.PRO_PRICE_INR
-      ? Number(process.env.PRO_PRICE_INR)
-      : NaN;
+  const rawInr =
+    typeof process !== "undefined"
+      ? (process.env?.PRO_PRICE_INR ?? process.env?.NEXT_PUBLIC_PRO_PRICE_INR)
+      : undefined;
+  const parsedInr = rawInr !== undefined && rawInr !== "" ? Number(rawInr) : NaN;
   const inrMonthly = Number.isFinite(parsedInr) && parsedInr > 0 ? parsedInr : 0;
 
-  const parsedUsd =
-    typeof process !== "undefined" && process.env?.PRO_PRICE_USD
-      ? Number(process.env.PRO_PRICE_USD)
-      : NaN;
+  const rawUsd =
+    typeof process !== "undefined"
+      ? (process.env?.PRO_PRICE_USD ?? process.env?.NEXT_PUBLIC_PRO_PRICE_USD)
+      : undefined;
+  const parsedUsd = rawUsd !== undefined && rawUsd !== "" ? Number(rawUsd) : NaN;
   const usdMonthly = Number.isFinite(parsedUsd) && parsedUsd > 0 ? parsedUsd : 0;
 
   const currency = isIndia ? ("INR" as const) : ("USD" as const);

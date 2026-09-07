@@ -10,15 +10,16 @@ import {
   BarChartIcon,
   LockIcon,
 } from '@/components/icons';
-import dynamic from 'next/dynamic';
+import nextDynamic from 'next/dynamic';
 import FaqAccordion from '@/components/FaqAccordion';
 import LandingNav from '@/components/landing/LandingNav';
 import PricingSection from '@/components/landing/PricingSection';
 import Reveal from '@/components/Reveal';
 import BrandLogo from '@/components/BrandLogo';
-import { getLocalizedPlanPrice } from '@AutoDM/shared';
+import { resolveFullRegionalPricingBundle } from '@/lib/payments/geo';
+import { cookies, headers } from 'next/headers';
 
-const PhoneDemoAnimation = dynamic(
+const PhoneDemoAnimation = nextDynamic(
   () => import('../components/landing/PhoneDemoAnimation'),
   {
     loading: () => (
@@ -177,10 +178,12 @@ function HeroProductCard() {
   );
 }
 
-export default function Home() {
-  const globalPricing = getLocalizedPlanPrice("GLOBAL", "monthly");
-  const discountPercent = globalPricing.discountPercent;
-  const baseMonthlyUsd = globalPricing.monthlyPrice;
+export const dynamic = 'force-dynamic';
+
+export default async function Home() {
+  const reqHeaders = await headers();
+  const cookieStore = await cookies();
+  const pricingBundle = resolveFullRegionalPricingBundle(reqHeaders, cookieStore);
 
   return (
     <div className="min-h-screen antialiased text-surface-900 relative" style={{ backgroundColor: '#FAF7F2' }}>
@@ -539,7 +542,7 @@ export default function Home() {
         </section>
 
         <Reveal>
-          <PricingSection discountPercent={discountPercent} baseMonthlyUsd={baseMonthlyUsd} />
+          <PricingSection pricingBundle={pricingBundle} />
         </Reveal>
 
         {/* ═══ FAQ ═══ */}

@@ -29,128 +29,159 @@ export default function TermsOfService() {
         </div>
 
         <div className="glass-card p-8 sm:p-10 space-y-8 text-surface-700 leading-relaxed text-sm">
+          {/* 1. Overview */}
           <section className="space-y-3">
-            <h2 className="text-lg font-bold text-surface-900">1. What Drop Autopilot does</h2>
+            <h2 className="text-lg font-bold text-surface-900">1. What Drop Autopilot Does</h2>
             <p className="text-surface-600 leading-relaxed">
-              Drop Autopilot automates Instagram comment-to-DM delivery for Instagram
-              Business and Creator accounts via the official Meta Graph API. You pick
-              one of your own posts or reels, set a trigger keyword and reply template,
-              and we send a single private DM to commenters who use the keyword.
+              Drop Autopilot helps creators, businesses, and brands automate private direct message (DM) delivery
+              when followers comment on their Instagram posts or reels. You select your post, set a trigger keyword,
+              and write your reply message. When someone comments with that keyword, our platform automatically sends
+              your designated message directly to their inbox.
             </p>
           </section>
 
+          {/* 2. Account Connection */}
           <section className="space-y-3">
-            <h2 className="text-lg font-bold text-surface-900">2. Instagram authorization &amp; automation consent</h2>
+            <h2 className="text-lg font-bold text-surface-900">2. Account Connection &amp; Authorization</h2>
             <ul className="space-y-2 list-disc pl-5 text-surface-600">
-              <li>You connect via Business Login for Instagram (OAuth). We never see or store your Instagram password.</li>
-              <li>You grant <span className="font-mono text-xs">instagram_business_basic</span>, <span className="font-mono text-xs">instagram_business_manage_comments</span>, and <span className="font-mono text-xs">instagram_business_manage_messages</span> — the minimum scopes for this use case.</li>
-              <li>You consent to automated private replies being sent from your account when your campaign conditions match.</li>
+              <li>
+                <strong>Official Login:</strong> You connect your account securely through official Instagram authorization.
+                We never see, ask for, or store your Instagram password.
+              </li>
+              <li>
+                <strong>Scoped Access:</strong> You authorize Drop Autopilot strictly to view comments on your posts and send
+                direct messages in response to those comments according to the campaigns you configure.
+              </li>
+              <li>
+                <strong>Full Control:</strong> You can disconnect your Instagram account or revoke access at any time directly
+                from your dashboard or through your Instagram account settings.
+              </li>
             </ul>
           </section>
 
+          {/* 3. Messaging Rules */}
           <section className="space-y-3">
-            <h2 className="text-lg font-bold text-surface-900">3. Platform messaging limits</h2>
+            <h2 className="text-lg font-bold text-surface-900">3. Messaging Rules &amp; Delivery</h2>
             <ul className="space-y-2 list-disc pl-5 text-surface-600">
-              <li>At most one private-reply DM per comment, sent within 7 days of the comment (during live broadcasts only, for Live comments).</li>
-              <li>Follow-up messages only if the recipient replies first, within Meta&apos;s 24-hour messaging window.</li>
-              <li>We throttle delivery (600 DMs per account per hour, one DM per commenter per 24 hours) to protect your account standing.</li>
-              <li>Human follow-up happens natively in your Instagram inbox — our Human Agent escalation path. We do not run a separate bot inbox.</li>
+              <li>
+                Messages are delivered only when a follower comments on your selected post with your active trigger keyword.
+              </li>
+              <li>
+                Automated messaging follows official Instagram platform standards to protect your account reputation and deliverability.
+              </li>
+              <li>
+                Delivery pacing and safety limits are applied automatically to prevent spam-like activity and keep your account healthy.
+              </li>
+              <li>
+                Conversations continue normally inside your native Instagram inbox so you can chat directly with your followers whenever you want.
+              </li>
             </ul>
           </section>
 
+          {/* 4. Acceptable Use */}
           <section className="space-y-3">
-            <h2 className="text-lg font-bold text-surface-900">4. Acceptable use</h2>
+            <h2 className="text-lg font-bold text-surface-900">4. Acceptable Use Policy</h2>
             <ul className="space-y-2 list-disc pl-5 text-surface-600">
-              <li>No spam, misleading links, or prohibited content. You are responsible for your keywords, messages, and linked destinations.</li>
-              <li>Only automate accounts you own or are authorized to manage. Misuse may lead to suspension and Meta enforcement against your IG account.</li>
-              <li>You must comply with Meta Platform Terms and Instagram Community Guidelines at all times.</li>
+              <li>
+                You agree to use Drop Autopilot only for legitimate marketing, customer service, and engagement purposes.
+              </li>
+              <li>
+                Spam, deceptive content, malicious links, phishing, harassment, and prohibited materials are strictly forbidden.
+              </li>
+              <li>
+                You may only connect accounts that you own or are legally authorized to manage on behalf of a brand or client.
+              </li>
+              <li>
+                You remain responsible for complying with Instagram&apos;s Community Guidelines and Terms of Use at all times.
+              </li>
             </ul>
           </section>
 
+          {/* 5. Plans & Payments */}
           <section className="space-y-4">
-            <h2 className="text-lg font-bold text-surface-900">5. Billing, Pricing &amp; Cancellation</h2>
+            <h2 className="text-lg font-bold text-surface-900">5. Plans &amp; Manual Payments (No Auto-Renewal)</h2>
             <div className="space-y-3 text-surface-600">
               <p>
-                <strong>Pricing &amp; Taxes:</strong> AutoDM (Drop Autopilot) offers subscription plans
-                billed in Indian Rupees (INR) for Indian customers via Cashfree Payments, and United States
-                Dollars (USD) for international customers. Prices displayed at checkout are inclusive of
-                applicable taxes unless explicitly noted.
+                <strong>Duration-Based Access:</strong> Drop Autopilot offers paid Pro access on a fixed-duration basis
+                (such as 1 month or 1 year of access).
               </p>
               <p>
-                <strong>Subscription &amp; Auto-Renewal:</strong> Paid subscriptions are billed on a recurring basis
-                (monthly or annually) depending on your selection. Subscriptions automatically renew at the end of each billing cycle
-                unless cancelled prior to the renewal date.
+                <strong>Manual Payments Only (No Recurring Subscriptions):</strong> All purchases are one-time payments.
+                We do <strong>not</strong> operate a recurring subscription model and do <strong>not</strong> automatically debit your card
+                or account. When your purchased access period ends, your account simply returns to the free Starter tier unless
+                you choose to manually buy an additional period.
               </p>
               <p>
-                <strong>Cancellation:</strong> You may cancel your subscription at any time directly through your
-                account dashboard. Upon cancellation, your access to paid features will continue until the end of your
-                current billing period, with no subsequent charges.
+                <strong>Transparent Pricing &amp; Taxes:</strong> Prices are displayed clearly at checkout prior to purchase.
+                Total amounts charged include all applicable taxes unless stated otherwise at the time of purchase.
+              </p>
+              <p>
+                <strong>Secure Payment Processing:</strong> Payments are processed through secure, industry-standard online payment
+                gateways. We do not store your full card details or banking credentials on our servers.
               </p>
             </div>
           </section>
 
+          {/* 6. Refund Policy */}
           <section className="space-y-4">
-            <h2 className="text-lg font-bold text-surface-900">6. Refund Policy (Cashfree &amp; Online Payments)</h2>
+            <h2 className="text-lg font-bold text-surface-900">6. Cancellation &amp; Refund Policy</h2>
             <div className="space-y-3 text-surface-600">
               <p>
-                We stand behind the quality of AutoDM. Our refund terms are as follows:
+                <strong>All Sales Are Final:</strong> Because Drop Autopilot is a digital service that provides immediate access
+                to automated features, computing capacity, and messaging delivery, all purchases are final and non-refundable.
+                We do not offer refunds, money-back guarantees, or credits for partially used time.
               </p>
-              <ul className="space-y-2 list-disc pl-5">
-                <li>
-                  <strong>7-Day Money-Back Guarantee:</strong> If you are a first-time subscriber and are unsatisfied
-                  with the service, you may request a full refund within 7 calendar days of your initial purchase by emailing{' '}
-                  <a href="mailto:support@dropautopilot.com" className="text-brand-600 font-semibold hover:underline">
-                    support@dropautopilot.com
-                  </a>.
-                </li>
-                <li>
-                  <strong>Processing Timeline:</strong> Approved refunds are credited back to the original payment source
-                  (UPI, Credit/Debit Card, or Netbanking via Cashfree) within <strong>5 to 7 business days</strong> from
-                  the date of approval.
-                </li>
-                <li>
-                  <strong>Technical Failures / Double Deductions:</strong> If an account is debited twice for the same billing
-                  period due to a payment gateway timeout or technical failure, the duplicate charge will be refunded
-                  automatically or upon receiving proof of transaction within 24 hours.
-                </li>
-                <li>
-                  <strong>Abuse Prevention:</strong> Accounts terminated due to violations of our Acceptable Use Policy
-                  (spamming, harassment, or violating Meta Platform Policies) are not eligible for refunds.
-                </li>
-              </ul>
+              <p>
+                <strong>Free Tier to Test First:</strong> We provide a free Starter tier so you can test keyword automation on your
+                posts and evaluate the service thoroughly before making any purchase.
+              </p>
+              <p>
+                <strong>Duplicate Charges:</strong> In the rare event of a verified technical error resulting in a duplicate deduction
+                for the same purchase, please contact our support team with your transaction receipt so we can investigate and assist you.
+              </p>
             </div>
           </section>
 
+          {/* 7. Privacy & Data */}
           <section className="space-y-3">
             <h2 className="text-lg font-bold text-surface-900">7. Data Protection &amp; Deletion</h2>
             <p className="text-surface-600 leading-relaxed">
-              How we process, store, and protect Instagram data is governed by our{' '}
+              We treat your data with care. Full details on how we handle information are provided in our{' '}
               <Link href="/privacy" className="text-brand-600 font-semibold hover:underline">
                 Privacy Policy
               </Link>
-              . You can revoke permissions instantly via the Disconnect button in your dashboard,
-              through Instagram Settings → Accounts Center → Apps and Websites, or by tracking a deletion request at{' '}
+              . You can disconnect your account at any time, or submit and check a data deletion request on our{' '}
               <Link href="/data-deletion" className="text-brand-600 font-semibold hover:underline">
                 Data Deletion Status
-              </Link>
-              .
+              </Link>{' '}
+              page.
             </p>
           </section>
 
+          {/* 8. Contact & Support */}
           <section className="space-y-4">
-            <h2 className="text-lg font-bold text-surface-900">8. Customer Support &amp; Grievance Redressal</h2>
+            <h2 className="text-lg font-bold text-surface-900">8. Customer Support &amp; Contact</h2>
             <div className="space-y-2 text-surface-600">
               <p>
-                For customer support, billing inquiries, or technical assistance:
+                If you have questions regarding these terms, your account, or billing:
               </p>
               <ul className="space-y-1 list-disc pl-5">
-                <li><strong>Customer Support Email:</strong> <a href="mailto:support@dropautopilot.com" className="text-brand-600 font-semibold hover:underline">support@dropautopilot.com</a></li>
-                <li><strong>Privacy &amp; Compliance Email:</strong> <a href="mailto:privacy@dropautopilot.com" className="text-brand-600 font-semibold hover:underline">privacy@dropautopilot.com</a></li>
-                <li><strong>Support Hours:</strong> Monday – Friday, 9:00 AM – 6:00 PM IST (Response SLA: 24–48 hours)</li>
+                <li>
+                  <strong>Support Email:</strong>{' '}
+                  <a href="mailto:support@dropautopilot.com" className="text-brand-600 font-semibold hover:underline">
+                    support@dropautopilot.com
+                  </a>
+                </li>
+                <li>
+                  <strong>Privacy &amp; Compliance:</strong>{' '}
+                  <a href="mailto:privacy@dropautopilot.com" className="text-brand-600 font-semibold hover:underline">
+                    privacy@dropautopilot.com
+                  </a>
+                </li>
+                <li><strong>Support Hours:</strong> Monday – Friday, 9:00 AM – 6:00 PM (Response time: 24–48 hours)</li>
               </ul>
               <div className="pt-2 text-xs border-t border-surface-100 space-y-1 text-surface-500">
-                <p><strong>Operating Entity:</strong> AutoDM / Drop Autopilot Technologies</p>
-                <p><strong>Grievance Officer:</strong> Adithya Netha, Grievance Officer, Drop Autopilot Technologies</p>
+                <p><strong>Entity:</strong> Drop Autopilot Technologies (AutoDM)</p>
                 <p><strong>Registered Address:</strong> Hyderabad, Telangana, India - 500081</p>
               </div>
             </div>

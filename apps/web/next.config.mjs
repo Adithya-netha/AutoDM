@@ -1,5 +1,21 @@
+import nextEnv from '@next/env';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const { loadEnvConfig } = nextEnv;
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+// Load root monorepo .env files into process.env so web app has access to shared environment variables
+const projectDir = path.resolve(__dirname, '../..');
+loadEnvConfig(projectDir);
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  env: {
+    PRO_PRICE_INR: process.env.PRO_PRICE_INR,
+    PRO_PRICE_USD: process.env.PRO_PRICE_USD,
+    PRO_YEARLY_DISCOUNT_PERCENT: process.env.PRO_YEARLY_DISCOUNT_PERCENT,
+  },
   output: process.env.OUTPUT_STANDALONE === 'true' || process.platform !== 'win32' ? 'standalone' : undefined,
   transpilePackages: ['@AutoDM/db', '@AutoDM/shared'],
 

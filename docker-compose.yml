@@ -9,7 +9,7 @@ services:
       --appendonly yes
       --appendfsync everysec
       --no-appendfsync-on-rewrite yes
-      --maxmemory 1536mb
+      --maxmemory 128mb
       --maxmemory-policy noeviction
       --requirepass ${REDIS_PASSWORD?REDIS_PASSWORD is required}
     environment:
@@ -24,7 +24,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 1600M
+          memory: 180M
     logging:
       driver: "json-file"
       options:
@@ -42,7 +42,7 @@ services:
       - NODE_ENV=production
       - HOSTNAME=0.0.0.0
       - __NEXT_PRIVATE_ORIGIN=http://127.0.0.1:3000
-      - NODE_OPTIONS=--dns-result-order=ipv4first --max-old-space-size=384
+      - NODE_OPTIONS=--dns-result-order=ipv4first --max-old-space-size=300
       - REDIS_URL=redis://:${REDIS_PASSWORD?REDIS_PASSWORD is required}@redis:6379
     env_file:
       - .env
@@ -58,7 +58,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 512M
+          memory: 400M
     logging:
       driver: "json-file"
       options:
@@ -70,11 +70,12 @@ services:
       context: .
       dockerfile: apps/webhook-worker/Dockerfile
     restart: always
+    stop_grace_period: 15s
     ports:
       - "3001:3001"
     environment:
       - NODE_ENV=production
-      - NODE_OPTIONS=--max-old-space-size=256
+      - NODE_OPTIONS=--max-old-space-size=150
       - REDIS_URL=redis://:${REDIS_PASSWORD?REDIS_PASSWORD is required}@redis:6379
     env_file:
       - .env
@@ -90,7 +91,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 400M
+          memory: 220M
     logging:
       driver: "json-file"
       options:
@@ -102,12 +103,13 @@ services:
       context: .
       dockerfile: apps/queue-consumer/Dockerfile
     restart: always
+    stop_grace_period: 30s
     ports:
       - "3002:3002"
     environment:
       - NODE_ENV=production
-      - NODE_OPTIONS=--max-old-space-size=512
-      - QUEUE_CONCURRENCY=${QUEUE_CONCURRENCY:-50}
+      - NODE_OPTIONS=--max-old-space-size=300
+      - QUEUE_CONCURRENCY=${QUEUE_CONCURRENCY:-15}
       - HEALTH_PORT=${HEALTH_PORT:-3002}
       - REDIS_URL=redis://:${REDIS_PASSWORD?REDIS_PASSWORD is required}@redis:6379
       - INSTAGRAM_API_VERSION=${INSTAGRAM_API_VERSION:-v26.0}
@@ -125,7 +127,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 700M
+          memory: 400M
     logging:
       driver: "json-file"
       options:
