@@ -62,6 +62,16 @@ describe("createLogger", () => {
     log.debug("verbose detail");
     expect(logSpy).toHaveBeenCalledTimes(1);
   });
+
+  it("creates child logger with dotted sub-scope", () => {
+    const { logSpy } = captureConsole();
+    const parent = createLogger("Queue");
+    const child = parent.child("Send");
+    child.info("processing send");
+    const entry = lastEntry(logSpy);
+    expect(entry.scope).toBe("Queue.Send");
+    expect(entry.msg).toBe("processing send");
+  });
 });
 
 describe("serializeError", () => {

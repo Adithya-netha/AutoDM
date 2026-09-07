@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { shouldRefreshToken, isHardTokenError } from "../token-refresh";
 
 const NOW = new Date("2026-08-23T12:00:00Z").getTime();
@@ -90,3 +90,216 @@ describe("isHardTokenError", () => {
     expect(isHardTokenError(new Error("socket hang up while fetching token endpoint"))).toBe(false);
   });
 });
+
+describe("refreshExpiringTokens - Maintenance Cron Engine", () => {
+  it("refreshes expiring tokens, updates DB, and evicts Redis cache", async () => {
+    const { refreshExpiringTokens } = await import("../token-refresh");
+    const accountId = "acc_expiring_1";
+
+    const mockSupabase: any = {
+      from: vi.fn((table: string) => {
+        if (table === "instagram_accounts") {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                limit: vi.fn().mockResolvedValue({
+                  data: [{ id: accountId, token_expires_at: iso(7 * DAY_MS) }],
+                  error: null,
+                }),
+              }),
+            }),
+            update: vi.fn().mockReturnValue({
+              eq: vi.fn().mockResolvedValue({ error: null }),
+            }),
+          };
+        }
+        if (table === "instagram_tokens") {
+          return {
+            select: vi.fn().mockReturnValue({
+              in: vi.fn().mockResolvedValue({
+                data: [{ account_id: accountId, access_token: "old_tok", updated_at: iso(-30 * DAY_MS) }],
+                error: null,
+              }),
+            }),
+            update: vi.fn().mockReturnValue({
+              eq: vi.fn().mockResolvedValue({ error: null }),
+            }),
+          };
+        }
+        return {};
+      }),
+    };
+
+    const mockRedis: any = {
+      del: vi.fn().mockResolvedValue(1),
+    };
+
+    const mockIgClient: any = {
+      refreshLongLivedToken: vi.fn().mockResolvedValue({
+        access_token: "refreshed_tok_xyz",
+        expires_in: 5184000, // 60 days
+      }),
+    };
+
+    const outcome = await refreshExpiringTokens(mockSupabase, mockRedis, {}, mockIgClient);
+
+    expect(outcome.checked).toBe(1);
+    expect(outcome.refreshed).toBe(1);
+    expect(outcome.markedReconnect).toBe(0);
+    expect(outcome.failed).toBe(0);
+
+    expect(mockIgClient.refreshLongLivedToken).toHaveBeenCalledWith("old_tok");
+    expect(mockRedis.del).toHaveBeenCalledWith(`cache:ig_account:${accountId}`);
+  });
+
+  it("marks account as needs_reconnect when access token is missing in DB", async () => {
+    const { refreshExpiringTokens } = await import("../token-refresh");
+    const accountId = "acc_orphan_1";
+
+    const updateMock = vi.fn().mockReturnValue({
+      eq: vi.fn().mockResolvedValue({ error: null }),
+    });
+
+    const mockSupabase: any = {
+      from: vi.fn((table: string) => {
+        if (table === "instagram_accounts") {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                limit: vi.fn().mockResolvedValue({
+                  data: [{ id: accountId, token_expires_at: iso(7 * DAY_MS) }],
+                  error: null,
+                }),
+              }),
+            }),
+            update: updateMock,
+          };
+        }
+        if (table === "instagram_tokens") {
+          return {
+            select: vi.fn().mockReturnValue({
+              in: vi.fn().mockResolvedValue({ data: [], error: null }), // Missing token row
+            }),
+          };
+        }
+        return {};
+      }),
+    };
+
+    const mockRedis: any = { del: vi.fn().mockResolvedValue(1) };
+    const mockIgClient: any = { refreshLongLivedToken: vi.fn() };
+
+    const outcome = await refreshExpiringTokens(mockSupabase, mockRedis, {}, mockIgClient);
+
+    expect(outcome.checked).toBe(1);
+    expect(outcome.markedReconnect).toBe(1);
+    expect(updateMock).toHaveBeenCalledWith(
+      expect.objectContaining({ connection_status: "needs_reconnect" })
+    );
+    expect(mockRedis.del).toHaveBeenCalledWith(`cache:ig_account:${accountId}`);
+  });
+
+  it("marks account as needs_reconnect on hard Meta code 190 error", async () => {
+    const { refreshExpiringTokens } = await import("../token-refresh");
+    const accountId = "acc_hard_err_1";
+
+    const updateMock = vi.fn().mockReturnValue({
+      eq: vi.fn().mockResolvedValue({ error: null }),
+    });
+
+    const mockSupabase: any = {
+      from: vi.fn((table: string) => {
+        if (table === "instagram_accounts") {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                limit: vi.fn().mockResolvedValue({
+                  data: [{ id: accountId, token_expires_at: iso(7 * DAY_MS) }],
+                  error: null,
+                }),
+              }),
+            }),
+            update: updateMock,
+          };
+        }
+        if (table === "instagram_tokens") {
+          return {
+            select: vi.fn().mockReturnValue({
+              in: vi.fn().mockResolvedValue({
+                data: [{ account_id: accountId, access_token: "invalid_tok", updated_at: iso(-30 * DAY_MS) }],
+                error: null,
+              }),
+            }),
+          };
+        }
+        return {};
+      }),
+    };
+
+    const mockRedis: any = { del: vi.fn().mockResolvedValue(1) };
+    const mockIgClient: any = {
+      refreshLongLivedToken: vi.fn().mockRejectedValue(new Error("Graph API Error: (Code: 190) Invalid OAuth access token")),
+    };
+
+    const outcome = await refreshExpiringTokens(mockSupabase, mockRedis, {}, mockIgClient);
+
+    expect(outcome.refreshed).toBe(0);
+    expect(outcome.markedReconnect).toBe(1);
+    expect(updateMock).toHaveBeenCalledWith(
+      expect.objectContaining({ connection_status: "needs_reconnect" })
+    );
+  });
+
+  it("handles transient network error without marking needs_reconnect", async () => {
+    const { refreshExpiringTokens } = await import("../token-refresh");
+    const accountId = "acc_transient_1";
+
+    const updateMock = vi.fn().mockReturnValue({
+      eq: vi.fn().mockResolvedValue({ error: null }),
+    });
+
+    const mockSupabase: any = {
+      from: vi.fn((table: string) => {
+        if (table === "instagram_accounts") {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                limit: vi.fn().mockResolvedValue({
+                  data: [{ id: accountId, token_expires_at: iso(7 * DAY_MS) }],
+                  error: null,
+                }),
+              }),
+            }),
+            update: updateMock,
+          };
+        }
+        if (table === "instagram_tokens") {
+          return {
+            select: vi.fn().mockReturnValue({
+              in: vi.fn().mockResolvedValue({
+                data: [{ account_id: accountId, access_token: "valid_tok", updated_at: iso(-30 * DAY_MS) }],
+                error: null,
+              }),
+            }),
+          };
+        }
+        return {};
+      }),
+    };
+
+    const mockRedis: any = { del: vi.fn().mockResolvedValue(1) };
+    const mockIgClient: any = {
+      refreshLongLivedToken: vi.fn().mockRejectedValue(new Error("fetch failed: socket hang up")),
+    };
+
+    const outcome = await refreshExpiringTokens(mockSupabase, mockRedis, {}, mockIgClient);
+
+    expect(outcome.refreshed).toBe(0);
+    expect(outcome.markedReconnect).toBe(0);
+    expect(outcome.failed).toBe(1);
+    expect(updateMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({ connection_status: "needs_reconnect" })
+    );
+  });
+});
+

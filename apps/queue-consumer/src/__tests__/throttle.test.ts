@@ -62,4 +62,17 @@ describe("createThrottles - Sliding Window Lua & Commenter Rate Limiter", () => 
     expect(result.retryDelayMs).toBeGreaterThan(0);
   });
 
+  it("fails closed with 60000ms retryDelayMs when Redis eval throws an error", async () => {
+    mockRedis.eval.mockRejectedValue(new Error("Redis cluster disconnected"));
+    const throttles = createThrottles({
+      redisClient: mockRedis,
+      commenterWindowSeconds: 86400,
+      accountPerHour: 600,
+    });
+
+    const result = await throttles.checkAccountLimit("ig_acc_1");
+    expect(result.success).toBe(false);
+    expect(result.retryDelayMs).toBe(60000);
+  });
 });
+

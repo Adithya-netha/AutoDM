@@ -148,6 +148,17 @@ describe("Shared Package Tests", () => {
       expect(commentMatchesKeyword("Link!", "link")).toBe(true);
       expect(commentMatchesKeyword("hello world", "link")).toBe(false);
     });
+
+    it("trims whitespace on both sides and handles substring matching", () => {
+      expect(commentMatchesKeyword("  send link please  ", "  link  ")).toBe(true);
+      expect(commentMatchesKeyword("mylink", "link")).toBe(true);
+    });
+
+    it("returns false for empty keywords or empty comment text", () => {
+      expect(commentMatchesKeyword("Please send", "")).toBe(false);
+      expect(commentMatchesKeyword("Please send", "   ")).toBe(false);
+      expect(commentMatchesKeyword("", "link")).toBe(false);
+    });
   });
 
   describe("constantTimeEqual and verifyHmacSha256", () => {

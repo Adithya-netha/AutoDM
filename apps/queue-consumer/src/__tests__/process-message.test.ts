@@ -67,8 +67,10 @@ describe("processMessage - Meta Rate Limiting & Error Handling", () => {
 
     const mockAccount = {
       id: "ig_1",
-      access_token: "tok_fallback",
+      user_id: "usr_1",
+      ig_business_account_id: "ig_biz_1",
       connection_status: "connected",
+      token_expires_at: null,
     };
 
     const mockToken = {
@@ -157,6 +159,207 @@ describe("processMessage - Meta Rate Limiting & Error Handling", () => {
   const runProcess = async () => {
     return processMessage(mockJob, mockEnv, mockSupabase as any, mockThrottles as any, mockRedis as any);
   };
+
+  it("successfully dispatches private DM, updates campaign stats and dirty sets in Redis", async () => {
+    await runProcess();
+
+    expect(mockSendPrivateReply).toHaveBeenCalledWith({
+      accessToken: "tok_secure",
+      commentId: "comment_1",
+      message: "Hi there!",
+    });
+
+    // Campaign DM counter incremented
+    expect(mockRedis.incr).toHaveBeenCalledWith("stats:campaign_dms:camp_1");
+    // Added to dirty:campaigns set for batch sync
+    expect(mockRedis.sadd).toHaveBeenCalledWith("dirty:campaigns", "camp_1");
+    // Added to dirty:users set for batch sync
+    expect(mockRedis.sadd).toHaveBeenCalledWith("dirty:users", expect.stringContaining("usr_1:"));
+  });
+
+  it("enforces monthly quota cap: drops job and rolls back Redis counter when quota exceeded", async () => {
+    // Simulate Free tier subscription
+    const mockFreeSub = {
+      plan: "free",
+      status: "active",
+      max_sends_per_month: 1000,
+    };
+
+    mockSupabase.from = vi.fn((table: string) => {
+      if (table === "campaigns") {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: {
+                  id: "camp_1",
+                  user_id: "usr_1",
+                  ig_account_id: "ig_1",
+                  reply_message: "Hi there!",
+                  reply_link: null,
+                  status: "active",
+                },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === "subscriptions") {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({ data: mockFreeSub, error: null }),
+            }),
+          }),
+        };
+      }
+      if (table === "instagram_accounts") {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: { id: "ig_1", user_id: "usr_1", connection_status: "connected" },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === "message_log") {
+        return { insert: mockInsert };
+      }
+      return {
+        select: vi.fn().mockReturnValue({
+          eq: vi.fn().mockReturnValue({ maybeSingle: vi.fn().mockResolvedValue({ data: null }) }),
+        }),
+      };
+    });
+
+    // redis.incr returns 1001 (exceeding Free cap of 1,000)
+    mockRedis.incr.mockResolvedValue(1001);
+
+    await runProcess();
+
+    // Must roll back pre-increment counter in Redis
+    expect(mockRedis.decr).toHaveBeenCalledWith(expect.stringContaining("stats:user_month_dms:usr_1:"));
+
+    // Must log rate limited
+    expect(mockInsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        campaign_id: "camp_1",
+        user_id: "usr_1",
+        status: "rate_limited",
+        meta_error: "free_tier_monthly_cap",
+      })
+    );
+
+    // Meta API must NOT be called!
+    expect(mockSendPrivateReply).not.toHaveBeenCalled();
+  });
+
+  it("drops job and rolls back Redis pre-increment when commenter 24h cooldown is active", async () => {
+    mockThrottles.checkCommenterLimit.mockResolvedValue({ success: false });
+
+    await runProcess();
+
+    // Must roll back pre-increment
+    expect(mockRedis.decr).toHaveBeenCalledWith(expect.stringContaining("stats:user_month_dms:usr_1:"));
+    // Meta API must NOT be called
+    expect(mockSendPrivateReply).not.toHaveBeenCalled();
+  });
+
+  it("delays job and rolls back Redis pre-increment when account hourly rate limit is hit", async () => {
+    mockThrottles.checkAccountLimit.mockResolvedValue({ success: false, retryDelayMs: 30000 });
+
+    await expect(runProcess()).rejects.toThrow(DelayedError);
+
+    // Must roll back pre-increment
+    expect(mockRedis.decr).toHaveBeenCalledWith(expect.stringContaining("stats:user_month_dms:usr_1:"));
+    // Must move to delayed
+    expect(mockJob.moveToDelayed).toHaveBeenCalledWith(expect.any(Number), "mock-token");
+    // Meta API must NOT be called
+    expect(mockSendPrivateReply).not.toHaveBeenCalled();
+  });
+
+  it("drops job cleanly when campaign status is paused", async () => {
+    mockSupabase.from = vi.fn((table: string) => {
+      if (table === "campaigns") {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: {
+                  id: "camp_1",
+                  user_id: "usr_1",
+                  ig_account_id: "ig_1",
+                  status: "paused",
+                },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      return {};
+    });
+
+    await runProcess();
+
+    expect(mockSendPrivateReply).not.toHaveBeenCalled();
+  });
+
+  it("drops job and logs failure when account is in needs_reconnect state", async () => {
+    mockSupabase.from = vi.fn((table: string) => {
+      if (table === "campaigns") {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: {
+                  id: "camp_1",
+                  user_id: "usr_1",
+                  ig_account_id: "ig_1",
+                  status: "active",
+                },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === "instagram_accounts") {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: {
+                  id: "ig_1",
+                  user_id: "usr_1",
+                  connection_status: "needs_reconnect",
+                },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === "message_log") {
+        return { insert: mockInsert };
+      }
+      return {};
+    });
+
+    await runProcess();
+
+    expect(mockSendPrivateReply).not.toHaveBeenCalled();
+    expect(mockInsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: "failed",
+        meta_error: "ig_needs_reconnect",
+      })
+    );
+  });
 
   it("should delay job on APP_LIMIT_90 (Global Quota Hit)", async () => {
     mockSendPrivateReply.mockResolvedValue({ ok: false, code: "APP_LIMIT_90", error: "Rate limit exceeded" });

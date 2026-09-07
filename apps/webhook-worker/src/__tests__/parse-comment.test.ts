@@ -68,4 +68,75 @@ describe("extractCommentsFromPayload", () => {
     };
     expect(extractCommentsFromPayload(payload)).toHaveLength(0);
   });
+
+  it("handles singular field 'comment' and alternative payload key structures", () => {
+    const payload = {
+      object: "instagram",
+      entry: [
+        {
+          changes: [
+            {
+              field: "comment", // Singular field
+              value: {
+                comment_id: "ALT_COMM_789", // Alternate key for id
+                message: "Here is my comment with ALT_KW", // Alternate key for text
+                user: { id: "ALT_USER_555", username: "alt_fan" }, // Alternate key for from
+                post_id: "ALT_POST_333", // Alternate key for media_id
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    const comments = extractCommentsFromPayload(payload);
+    expect(comments).toHaveLength(1);
+    expect(comments[0]).toEqual({
+      comment_id: "ALT_COMM_789",
+      media_id: "ALT_POST_333",
+      commenter_ig_scoped_id: "ALT_USER_555",
+      commenter_username: "alt_fan",
+      text: "Here is my comment with ALT_KW",
+    });
+  });
+
+  it("safely ignores comments missing required fields (empty text, missing comment_id or media_id)", () => {
+    const payload = {
+      object: "instagram",
+      entry: [
+        {
+          changes: [
+            {
+              field: "comments",
+              value: {
+                id: "INCOMPLETE_1",
+                text: "", // Empty text
+                media: { id: "MEDIA_1" },
+              },
+            },
+            {
+              field: "comments",
+              value: {
+                id: "INCOMPLETE_2",
+                text: "Has text but no media",
+                // media is missing
+              },
+            },
+            {
+              field: "comments",
+              value: {
+                // id is missing
+                text: "Has text and media but no id",
+                media: { id: "MEDIA_3" },
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    const comments = extractCommentsFromPayload(payload);
+    expect(comments).toHaveLength(0);
+  });
 });
+
