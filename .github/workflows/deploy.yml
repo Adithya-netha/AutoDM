@@ -40,6 +40,11 @@ jobs:
       - name: Install Dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Build Shared Packages
+        run: |
+          pnpm --filter @AutoDM/shared build
+          pnpm --filter @AutoDM/db build
+
       - name: Run Monorepo Test Suites
         run: pnpm test
 
