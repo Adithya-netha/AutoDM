@@ -51,6 +51,8 @@ jobs:
     needs: test
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
     runs-on: ubuntu-latest
+    env:
+      REPO_OWNER: ""
 
     steps:
       - name: Checkout Code
@@ -68,7 +70,7 @@ jobs:
 
       - name: Downcase Repository Owner
         run: |
-          echo "REPO_OWNER=${GITHUB_REPOSITORY_OWNER@L}" >> $GITHUB_ENV
+          echo "REPO_OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
 
       # 1. Build and Push Web App
       - name: Build & Push Web Image
