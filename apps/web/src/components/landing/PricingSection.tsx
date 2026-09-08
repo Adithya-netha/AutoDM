@@ -102,12 +102,15 @@ export default function PricingSection({
           {/* Pro */}
           <div className="rounded-2xl p-8 flex flex-col justify-between relative overflow-hidden text-white bg-brand-gradient shadow-brand-lg">
             <div className="absolute -top-24 right-0 w-64 h-48 rounded-full bg-white/15 blur-[80px] pointer-events-none" />
-            <span className="absolute top-5 right-5 text-[10px] font-extrabold tracking-widest bg-white text-brand-700 px-2.5 py-1 rounded-full">
-              PRO
+            <span className="absolute top-5 right-5 text-[10px] font-extrabold tracking-widest bg-white text-brand-700 px-2.5 py-1 rounded-full shadow-sm">
+              COMING SOON
             </span>
             <div className="space-y-6 relative">
               <div>
-                <h3 className="text-sm font-bold uppercase tracking-[0.1em] text-white/80">Pro</h3>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-bold uppercase tracking-[0.1em] text-white/80">Pro</h3>
+                  <span className="text-[10px] font-bold bg-white/20 text-white px-2 py-0.5 rounded-full">Coming Very Soon</span>
+                </div>
                 <div className="mt-2 flex items-baseline gap-2">
                   <span className="font-display text-5xl">
                     {annualBilling ? `${symbol}${formatPrice(monthlyEquivalent)}` : `${symbol}${formatPrice(baseMonthlyPrice)}`}
@@ -132,13 +135,18 @@ export default function PricingSection({
                 ))}
               </ul>
             </div>
-            <Link
-              href="/login"
-              className="relative mt-8 inline-flex items-center justify-center gap-2 w-full py-3 rounded-xl font-bold text-sm text-brand-700 bg-white hover:bg-brand-50 transition-all"
-            >
-              <span>Upgrade to Pro</span>
-              <ArrowRightIcon className="w-3.5 h-3.5" />
-            </Link>
+            <div className="space-y-2 mt-8">
+              <Link
+                href="/login"
+                className="relative inline-flex items-center justify-center gap-2 w-full py-3 rounded-xl font-bold text-sm text-brand-700 bg-white hover:bg-brand-50 transition-all shadow-md"
+              >
+                <span>Start Free Automations</span>
+                <ArrowRightIcon className="w-3.5 h-3.5" />
+              </Link>
+              <p className="text-center text-[11px] text-white/75 font-medium">
+                Pro is coming very soon ✨ Automate with 1,000 DMs/mo at zero cost today.
+              </p>
+            </div>
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 pt-2 text-[13px] font-semibold text-surface-700">

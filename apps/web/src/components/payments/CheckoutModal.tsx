@@ -6,7 +6,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import type { BillingInterval, LocalizedPricingBundle } from "@AutoDM/shared";
+import type { LocalizedPricingBundle } from "@AutoDM/shared";
 import {
   SparklesIcon,
   ZapIcon,
@@ -14,8 +14,6 @@ import {
   CheckCircle2Icon,
   ShieldCheckIcon,
   ArrowRightIcon,
-  AlertTriangleIcon,
-  SpinnerIcon,
 } from "@/components/icons";
 
 interface CheckoutModalProps {
@@ -41,40 +39,18 @@ export default function CheckoutModal({
 }: CheckoutModalProps) {
   const router = useRouter();
   const [mounted, setMounted] = useState(false);
-  const [billingCycle, setBillingCycle] = useState<BillingInterval>("yearly");
-  const [isLoading, setIsLoading] = useState(false);
-  const [errorMessage, setErrorMessage] = useState("");
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
-  const isIndia = pricingBundle?.isIndia ?? fallbackIsIndia;
-  const symbol = pricingBundle?.symbol ?? fallbackSymbol;
-
-  const formatPrice = (num: number) => {
-    if (Number.isInteger(num)) return num.toString();
-    return num.toFixed(2);
-  };
-
-  // Resolve pricing directly from the server-provided pricingBundle
-  const discountPercent = pricingBundle?.discountPercent ?? 0;
-  const monthlyAmount = pricingBundle?.monthly.amount ?? fallbackAmount ?? 0;
-  const yearlyAmount = pricingBundle?.yearly.amount ?? Number((monthlyAmount * 12 * (1 - discountPercent / 100)).toFixed(2));
-  const monthlyEquivalent = pricingBundle?.yearly.monthlyEquivalent ?? Number((monthlyAmount * (1 - discountPercent / 100)).toFixed(2));
-  const savingsAmount = pricingBundle?.yearly.savingsAmount ?? Number(Math.max(0, monthlyAmount * 12 - yearlyAmount).toFixed(2));
-
-  const currentPriceDisplay = billingCycle === "yearly" ? `${symbol}${formatPrice(monthlyEquivalent)}` : `${symbol}${formatPrice(monthlyAmount)}`;
-  const currentButtonPrice = billingCycle === "yearly" ? `${symbol}${formatPrice(monthlyEquivalent)}/mo` : `${symbol}${formatPrice(monthlyAmount)}/mo`;
-
   const handleModalClose = useCallback(() => {
-    if (isLoading) return;
     if (onClose) {
       onClose();
     } else {
       router.push("/dashboard");
     }
-  }, [isLoading, onClose, router]);
+  }, [onClose, router]);
 
   // Lock body scroll
   useEffect(() => {
@@ -88,82 +64,18 @@ export default function CheckoutModal({
     };
   }, [isOpen]);
 
-  // Store timezone (Secure flag on HTTPS; Lax to accompany top-level checkout)
-  useEffect(() => {
-    try {
-      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      if (tz) {
-        const secure = window.location.protocol === 'https:' ? '; Secure' : '';
-        document.cookie = `autodm_tz=${encodeURIComponent(tz)}; path=/; max-age=31536000; SameSite=Lax${secure}`;
-      }
-    } catch {
-      // ignore
-    }
-  }, []);
-
   // ESC to close
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && isOpen && !isLoading) {
+      if (e.key === "Escape" && isOpen) {
         handleModalClose();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, isLoading, handleModalClose]);
+  }, [isOpen, handleModalClose]);
 
   if (!isOpen || !mounted) return null;
-
-  const handleCheckout = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    setIsLoading(true);
-    setErrorMessage("");
-
-    try {
-      // Send ONLY billingCycle — server calculates the price from process.env and geo headers
-      const res = await fetch("/api/payments/create-order", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-user-timezone": Intl.DateTimeFormat().resolvedOptions().timeZone || "",
-        },
-        body: JSON.stringify({ billingCycle }),
-      });
-
-      const data = await res.json();
-
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || data.message || "Failed to initialize payment session.");
-      }
-
-      const targetUrl = data.paymentUrl || data.checkoutUrl;
-      if (targetUrl) {
-        // Open-redirect guard: only follow https URLs to our known payment
-        // hosts (Cashfree + app origin). Server compromise shouldn't be able
-        // to bounce users to an arbitrary phishing domain.
-        let ok = false;
-        try {
-          const parsed = new URL(targetUrl, window.location.origin);
-          ok =
-            parsed.protocol === 'https:' &&
-            (/\.cashfree\.com$/.test(parsed.hostname) ||
-              /\.cashfree\.in$/.test(parsed.hostname) ||
-              parsed.hostname === window.location.hostname);
-        } catch {
-          ok = false;
-        }
-        if (!ok) {
-          throw new Error('Received an invalid payment URL. Please try again.');
-        }
-        window.location.href = targetUrl;
-      } else {
-        throw new Error(data.error || data.message || "Drop Autopilot is coming soon for global creators! We are not accepting international payments at this moment. Stay tuned!");
-      }
-    } catch (err: unknown) {
-      setErrorMessage(err instanceof Error ? err.message : "Something went wrong. Please try again.");
-      setIsLoading(false);
-    }
-  };
 
   const modalContent = (
     <div
@@ -177,22 +89,26 @@ export default function CheckoutModal({
         {/* Top gradient bar */}
         <div className="h-1.5 w-full bg-brand-gradient" />
 
-        <div className="p-6 sm:p-7 space-y-5">
+        <div className="p-6 sm:p-7 space-y-6">
           {/* Header */}
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-brand-gradient flex items-center justify-center shadow-brand-sm">
-                <SparklesIcon className="w-4 h-4 text-white" />
+          <div className="flex items-start justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-brand-gradient flex items-center justify-center shadow-brand-md text-lg">
+                🚀
               </div>
               <div>
-                <div className="text-sm font-bold text-surface-900">Drop Autopilot Pro</div>
-                <div className="text-xs text-surface-400">{isIndia ? "🇮🇳 INR Pricing · Cashfree" : "🌍 Global Pricing"}</div>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wide uppercase bg-brand-50 text-brand-700 border border-brand-200">
+                  <span className="w-1.5 h-1.5 rounded-full bg-brand-600 animate-pulse" />
+                  Coming Very Soon
+                </span>
+                <h3 className="text-base sm:text-lg font-bold text-surface-900 mt-1">
+                  Pro is coming very soon ✨
+                </h3>
               </div>
             </div>
             <button
               onClick={handleModalClose}
-              disabled={isLoading}
-              className="p-1.5 rounded-lg text-surface-400 hover:text-surface-700 hover:bg-surface-100 transition-colors disabled:opacity-40 cursor-pointer"
+              className="p-1.5 rounded-lg text-surface-400 hover:text-surface-700 hover:bg-surface-100 transition-colors cursor-pointer"
               type="button"
               aria-label="Close"
             >
@@ -200,141 +116,71 @@ export default function CheckoutModal({
             </button>
           </div>
 
-          {/* Billing Cycle Switcher (Monthly vs Yearly 20% OFF) */}
-          <div className="p-1 rounded-2xl bg-surface-100 border border-surface-200 flex items-center justify-between text-xs font-bold shadow-inner">
-            <button
-              type="button"
-              onClick={() => setBillingCycle("monthly")}
-              className={`flex-1 py-2 rounded-xl text-center transition-all cursor-pointer ${
-                billingCycle === "monthly"
-                  ? "bg-white text-surface-900 shadow-sm"
-                  : "text-surface-500 hover:text-surface-900"
-              }`}
-            >
-              Monthly Billing
-            </button>
-            <button
-              type="button"
-              onClick={() => setBillingCycle("yearly")}
-              className={`flex-1 py-2 rounded-xl text-center transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                billingCycle === "yearly"
-                  ? "bg-white text-surface-900 shadow-sm"
-                  : "text-surface-500 hover:text-surface-900"
-              }`}
-            >
-              <span>Annual Billing</span>
-              <span className="text-[10px] px-2 py-0.5 rounded-full font-extrabold bg-accent-emerald/15 text-accent-emerald border border-accent-emerald/30">
-                SAVE {discountPercent}%
-              </span>
-            </button>
-          </div>
-
-          {/* Price & Savings Display */}
-          <div className="pb-4 border-b border-surface-100">
-            <div className="flex items-baseline gap-2">
-              <span className="text-4xl font-extrabold text-surface-900 tracking-tight">
-                {currentPriceDisplay}
-              </span>
-              <span className="text-surface-400 text-sm">/ month</span>
-              {billingCycle === "yearly" ? (
-                <span className="ml-auto badge bg-accent-emerald/10 text-accent-emerald border border-accent-emerald/20 text-[11px] font-bold">
-                  Save {symbol}{savingsAmount}/yr
-                </span>
-              ) : (
-                <span className="ml-auto badge bg-surface-100 text-surface-600 border border-surface-200 text-[11px]">
-                  Billed Monthly
-                </span>
-              )}
-            </div>
-            <p className="text-[13px] sm:text-sm text-surface-600 font-medium mt-2 leading-relaxed">
-              {billingCycle === "yearly" ? (
-                <>
-                  Billed as one payment of <strong className="text-surface-900 font-bold">{symbol}{formatPrice(yearlyAmount)}/year</strong> ({discountPercent}% discount applied).
-                </>
-              ) : (
-                "Full automation power with zero limits. Cancel anytime with 1 click."
-              )}
+          {/* Core Message (Option 2) */}
+          <div className="p-4 rounded-2xl bg-surface-50 border border-surface-200/80 space-y-2">
+            <p className="text-sm text-surface-700 leading-relaxed">
+              Until it arrives, automate your Instagram comments with our <strong className="text-surface-900 font-bold">Forever Free Plan</strong> — <strong className="text-brand-700 font-semibold">1,000 DMs every month</strong> at zero cost.
+            </p>
+            <p className="text-xs text-surface-500">
+              No credit card required. No trial expiration. Completely on us.
             </p>
           </div>
 
-          {/* Features */}
+          {/* Features Unlocked for Free */}
           <div className="space-y-2.5">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-surface-400">
+              Everything included on your Free Plan:
+            </p>
             {[
-              { label: "Unlimited Active Campaigns", sub: "on all posts & reels" },
-              { label: "Unlimited Automated DMs", sub: "with link auto-delivery" },
-              { label: "Priority Delivery Queue", sub: "< 1.5s response speed" },
-              { label: "Official Meta Graph API", sub: "100% account protection" },
+              { label: "1,000 Automated DMs / Month", sub: "plenty to launch and monetize" },
+              { label: "1 Active Campaign at a Time", sub: "pick your highest-converting post" },
+              { label: "Official Meta Graph API", sub: "100% account safety & compliance" },
+              { label: "Early Bird Pro Notification", sub: "first in line for exclusive founder pricing" },
             ].map((feat) => (
-              <div key={feat.label} className="flex items-start gap-3 text-sm">
-                <CheckCircle2Icon className="w-4 h-4 text-accent-emerald shrink-0 mt-0.5" />
-                <span className="text-surface-700">
+              <div key={feat.label} className="flex items-start gap-3 text-xs sm:text-[13px]">
+                <CheckCircle2Icon className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span className="text-surface-600">
                   <strong className="text-surface-900 font-semibold">{feat.label}</strong>
-                  {" "}{feat.sub}
+                  {" — "}{feat.sub}
                 </span>
               </div>
             ))}
           </div>
 
           {/* Trust badges */}
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-3 gap-2 pt-1">
             {[
-              { icon: ShieldCheckIcon, label: "256-Bit SSL", color: "text-brand-600" },
-              { icon: ZapIcon, label: "Instant Access", color: "text-amber-500" },
-              { icon: SparklesIcon, label: "Cancel Anytime", color: "text-accent-violet" },
+              { icon: ZapIcon, label: "Instant Setup", color: "text-amber-500" },
+              { icon: ShieldCheckIcon, label: "Meta Compliant", color: "text-brand-600" },
+              { icon: SparklesIcon, label: "Zero Cost", color: "text-emerald-600" },
             ].map(({ icon: Icon, label, color }) => (
-              <div key={label} className="p-2.5 rounded-xl bg-surface-50 border border-surface-200 flex flex-col items-center gap-1.5 text-center">
-                <Icon className={`w-4 h-4 ${color}`} />
+              <div key={label} className="p-2 rounded-xl bg-surface-50/75 border border-surface-200 flex flex-col items-center gap-1 text-center">
+                <Icon className={`w-3.5 h-3.5 ${color}`} />
                 <span className="text-[10px] font-semibold text-surface-600">{label}</span>
               </div>
             ))}
           </div>
 
-          {/* Error */}
-          {errorMessage && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-xs flex items-center gap-2 animate-fade-in">
-              <AlertTriangleIcon className="w-4 h-4 shrink-0 text-rose-500" />
-              <span>{errorMessage}</span>
-            </div>
-          )}
-
-          {/* CTA */}
-          <div className="space-y-3 pt-1">
+          {/* Action Button */}
+          <div className="space-y-2.5 pt-2">
             <button
-              onClick={() => handleCheckout()}
-              disabled={isLoading}
+              onClick={() => {
+                handleModalClose();
+                router.push("/dashboard/new");
+              }}
               type="button"
-              className="btn-brand w-full justify-center py-3.5 text-sm shadow-brand-lg"
+              className="btn-brand w-full justify-center py-3 text-sm font-bold shadow-brand-md cursor-pointer"
             >
-              {isLoading ? (
-                <>
-                  <SpinnerIcon className="h-4 w-4 text-white" />
-                  Connecting to Secure Gateway…
-                </>
-              ) : (
-                <>
-                  <ZapIcon className="w-4 h-4" />
-                  Upgrade to Pro · {currentButtonPrice}
-                  <ArrowRightIcon className="w-4 h-4 opacity-80" />
-                </>
-              )}
+              <span>Start Free Automations</span>
+              <ArrowRightIcon className="w-4 h-4" />
             </button>
-
-            <p className="text-center text-[11px] text-surface-400 flex items-center justify-center gap-1.5">
-              <span>🔒</span>
-              {isIndia ? (
-                <>
-                  Secured by <strong className="text-surface-600">Cashfree Payments</strong>
-                  <span>·</span>
-                  UPI, Cards & NetBanking
-                </>
-              ) : (
-                <>
-                  <strong className="text-surface-600">Global Checkout</strong>
-                  <span>·</span>
-                  Coming Soon for Global Creators
-                </>
-              )}
-            </p>
+            <button
+              onClick={handleModalClose}
+              type="button"
+              className="w-full text-center text-xs font-semibold text-surface-500 hover:text-surface-800 transition-colors py-1 cursor-pointer"
+            >
+              Continue on Forever Free Plan
+            </button>
           </div>
         </div>
       </div>
