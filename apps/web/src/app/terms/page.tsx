@@ -33,7 +33,7 @@ export default function TermsOfService() {
           <section className="space-y-3">
             <h2 className="text-lg font-bold text-surface-900">1. What Drop Autopilot Does</h2>
             <p className="text-surface-600 leading-relaxed">
-              Drop Autopilot helps creators, businesses, and brands automate private direct message (DM) delivery
+              Drop Autopilot is an Instagram comment-to-DM automation software product owned, developed, and operated by <strong>Khagaya Automations</strong> (&quot;Company&quot;, &quot;we&quot;, &quot;us&quot;, or &quot;our&quot;). Drop Autopilot helps creators, businesses, and brands automate private direct message (DM) delivery
               when followers comment on their Instagram posts or reels. You select your post, set a trigger keyword,
               and write your reply message. When someone comments with that keyword, our platform automatically sends
               your designated message directly to their inbox.
@@ -160,12 +160,12 @@ export default function TermsOfService() {
 
           {/* 8. Contact & Support */}
           <section className="space-y-4">
-            <h2 className="text-lg font-bold text-surface-900">8. Customer Support &amp; Contact</h2>
+            <h2 className="text-lg font-bold text-surface-900">8. Customer Support &amp; Grievance Redressal</h2>
             <div className="space-y-2 text-surface-600">
               <p>
-                If you have questions regarding these terms, your account, or billing:
+                If you have questions regarding these terms, your account, billing, or consumer grievances:
               </p>
-              <ul className="space-y-1 list-disc pl-5">
+              <ul className="space-y-1.5 list-disc pl-5">
                 <li>
                   <strong>Support Email:</strong>{' '}
                   <a href="mailto:support@dropautopilot.com" className="text-brand-600 font-semibold hover:underline">
@@ -178,20 +178,46 @@ export default function TermsOfService() {
                     privacy@dropautopilot.com
                   </a>
                 </li>
-                <li><strong>Support Hours:</strong> Monday – Friday, 9:00 AM – 6:00 PM (Response time: 24–48 hours)</li>
+                <li><strong>Support Hours:</strong> Monday – Friday, 9:00 AM – 6:00 PM IST (Response time: 24–48 hours)</li>
               </ul>
-              <div className="pt-2 text-xs border-t border-surface-100 space-y-1 text-surface-500">
-                <p><strong>Entity:</strong> Drop Autopilot Technologies (AutoDM)</p>
-                <p><strong>Registered Address:</strong> Hyderabad, Telangana, India - 500081</p>
+              <div className="pt-3 text-xs border-t border-surface-100 space-y-1 text-surface-500">
+                <p><strong>Legal Entity:</strong> Khagaya Automations (Operating &quot;Drop Autopilot&quot;)</p>
+                <p><strong>Registered Address:</strong> Medipally, Jagitial, Telangana 505453, India</p>
+                <p><strong>Consumer Grievance Redressal:</strong> Acknowledged within 48 hours; resolved within 30 days under Consumer Protection (E-Commerce) Rules, 2020.</p>
               </div>
             </div>
           </section>
+
+          {/* 9. Meta Platform Terms & Independent Service */}
+          <section className="space-y-3">
+            <h2 className="text-lg font-bold text-surface-900">9. Independent Service &amp; Meta Platform Compliance</h2>
+            <p className="text-surface-600 leading-relaxed">
+              Drop Autopilot is an independent software product developed and operated by Khagaya Automations. It is not affiliated with, sponsored, endorsed, or certified by Instagram, Meta Platforms, Inc., or any of their affiliates. Drop Autopilot connects to Instagram exclusively through official, permission-based Meta Graph APIs. Your use of the service is also subject to the <a href="https://developers.facebook.com/terms/" target="_blank" rel="noreferrer noopener" className="text-brand-600 font-semibold underline">Meta Platform Terms</a> and <a href="https://help.instagram.com/477434105621119" target="_blank" rel="noreferrer noopener" className="text-brand-600 font-semibold underline">Instagram Community Guidelines</a>.
+            </p>
+          </section>
+
+          {/* 10. Governing Law & Dispute Resolution */}
+          <section className="space-y-3">
+            <h2 className="text-lg font-bold text-surface-900">10. Governing Law &amp; Jurisdiction</h2>
+            <p className="text-surface-600 leading-relaxed">
+              These Terms and your use of Drop Autopilot are governed by and construed in accordance with the laws of <strong>India</strong>. To the extent permitted by applicable law, competent courts located in <strong>Telangana, India</strong> shall have jurisdiction over any disputes arising out of or relating to these Terms or the service.
+            </p>
+            <p className="text-surface-600 leading-relaxed">
+              Nothing in these Terms limits or excludes any statutory right or remedy available to consumers under the <strong>Consumer Protection Act, 2019</strong> or applicable consumer-protection regulations. Before initiating any formal legal proceedings, we encourage users to contact our support team at <a href="mailto:support@dropautopilot.com" className="text-brand-600 font-semibold underline">support@dropautopilot.com</a> to seek an informal and prompt resolution.
+            </p>
+          </section>
         </div>
 
-        <div className="text-center text-xs text-surface-400 pb-8 space-x-4">
-          <span>© {new Date().getFullYear()} Drop Autopilot. All rights reserved.</span>
-          <Link href="/privacy" className="hover:text-surface-700 underline">Privacy</Link>
-          <Link href="/data-deletion" className="hover:text-surface-700 underline">Data Deletion</Link>
+        <div className="text-center text-xs text-surface-400 pb-8 space-y-3">
+          <p className="max-w-2xl mx-auto text-[11px] text-surface-400 leading-relaxed">
+            Drop Autopilot is an independent software product operated by Khagaya Automations and is not affiliated with, sponsored, endorsed, or certified by Instagram or Meta Platforms, Inc. Instagram and Meta are registered trademarks of Meta Platforms, Inc.
+          </p>
+          <div className="space-x-4">
+            <span>© {new Date().getFullYear()} Drop Autopilot by Khagaya Automations. All rights reserved.</span>
+            <Link href="/privacy" className="hover:text-surface-700 underline">Privacy</Link>
+            <Link href="/data-deletion" className="hover:text-surface-700 underline">Data Deletion</Link>
+            <Link href="/contact" className="hover:text-surface-700 underline">Contact</Link>
+          </div>
         </div>
       </div>
     </div>

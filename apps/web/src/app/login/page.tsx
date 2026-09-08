@@ -479,7 +479,7 @@ function LoginForm() {
                 </h1>
                 <p className="text-sm text-surface-500 mt-1.5">
                   {mode === 'password_signup'
-                    ? 'Start automating Instagram DMs in minutes.'
+                    ? 'Drop Autopilot into your workflow in under 2 minutes.'
                     : 'Sign in to your Drop Autopilot dashboard.'}
                 </p>
               </div>
@@ -660,7 +660,8 @@ function LoginForm() {
               <p className="mt-6 text-center text-xs text-surface-500">
                 By continuing, you agree to our{' '}
                 <Link href="/privacy" className="text-brand-700 hover:underline font-semibold">Privacy Policy</Link>
-                {' '}and Terms of Service.
+                {' '}and{' '}
+                <Link href="/terms" className="text-brand-700 hover:underline font-semibold">Terms of Service</Link>.
               </p>
 
               {/* What happens after you sign in */}

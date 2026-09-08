@@ -196,6 +196,19 @@ select:-webkit-autofill {
   animation: slideDown 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes float {
+  0%, 100% {
+    transform: translateY(0px) rotate(2deg);
+  }
+  50% {
+    transform: translateY(-7px) rotate(3deg);
+  }
+}
+
+.animate-float {
+  animation: float 3.5s ease-in-out infinite;
+}
+
 /* ─── Scroll reveal (driven by <Reveal/>) ─────────────────────── */
 .reveal {
   opacity: 0;

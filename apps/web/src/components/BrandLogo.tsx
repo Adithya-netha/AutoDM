@@ -1,6 +1,5 @@
 import React from 'react';
 import Link from 'next/link';
-import { SendIcon } from './icons';
 
 export interface BrandLogoProps {
   size?: 'sm' | 'md' | 'lg';
@@ -11,6 +10,80 @@ export interface BrandLogoProps {
   badgeVariant?: 'solid' | 'glass';
   wordmarkClassName?: string;
   className?: string;
+}
+
+export function BrandIcon({
+  size = 'sm',
+  variant = 'solid',
+  className = '',
+}: {
+  size?: 'sm' | 'md' | 'lg';
+  variant?: 'solid' | 'glass';
+  className?: string;
+}) {
+  const sizeMap = {
+    sm: { px: 32 },
+    md: { px: 38 },
+    lg: { px: 44 },
+  }[size];
+
+  return (
+    <svg
+      width={sizeMap.px}
+      height={sizeMap.px}
+      viewBox="0 0 100 100"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={`shrink-0 transition-transform duration-200 group-hover:scale-[1.04] ${className}`}
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={`bgGrad-${size}-${variant}`} x1="0%" y1="0%" x2="100%" y2="100%">
+          {variant === 'glass' ? (
+            <>
+              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.28" />
+              <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.12" />
+            </>
+          ) : (
+            <>
+              <stop offset="0%" stopColor="#D62976" />
+              <stop offset="100%" stopColor="#962FBF" />
+            </>
+          )}
+        </linearGradient>
+
+        <radialGradient id={`glow-${size}-${variant}`} cx="15%" cy="15%" r="65%">
+          <stop offset="0%" stopColor="#FFFFFF" stopOpacity={variant === 'glass' ? '0.2' : '0.34'} />
+          <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+        </radialGradient>
+
+        <filter id={`shadow-${size}-${variant}`} x="-25%" y="-25%" width="160%" height="160%">
+          <feDropShadow dx="1.6" dy="3.6" stdDeviation="3.2" floodColor="#140523" floodOpacity="0.36" />
+        </filter>
+      </defs>
+
+      {/* Squircle Badge Container */}
+      <rect
+        width="100"
+        height="100"
+        rx="26"
+        fill={`url(#bgGrad-${size}-${variant})`}
+        stroke={variant === 'glass' ? 'rgba(255, 255, 255, 0.35)' : 'none'}
+        strokeWidth={variant === 'glass' ? '1.5' : '0'}
+      />
+      <rect width="100" height="100" rx="26" fill={`url(#glow-${size}-${variant})`} />
+
+      {/* Origami Paper Plane with Shadow */}
+      <g filter={`url(#shadow-${size}-${variant})`}>
+        {/* Right Wing (Under/shaded facet) */}
+        <polygon points="71.5,28.5 46.75,53.25 55.75,73.5" fill="#ECE5F3" />
+        {/* Left Wing (Top/illuminated facet) */}
+        <polygon points="71.5,28.5 26.5,44.25 46.75,53.25" fill="#FFFFFF" />
+        {/* Center fold definition seam */}
+        <line x1="71.5" y1="28.5" x2="46.75" y2="53.25" stroke="#C8BED6" strokeWidth="0.9" strokeLinecap="round" />
+      </g>
+    </svg>
+  );
 }
 
 export default function BrandLogo({
@@ -25,26 +98,15 @@ export default function BrandLogo({
 }: BrandLogoProps) {
   const sizeConfig = {
     sm: {
-      badge: 'w-8 h-8 rounded-xl',
-      icon: 'w-4 h-4',
       text: 'text-[15px]',
     },
     md: {
-      badge: 'w-9 h-9 rounded-xl',
-      icon: 'w-4 h-4',
       text: 'text-base sm:text-lg',
     },
     lg: {
-      badge: 'w-10 h-10 rounded-xl',
-      icon: 'w-5 h-5',
       text: 'text-xl',
     },
   }[size];
-
-  const badgeStyles =
-    badgeVariant === 'glass'
-      ? 'bg-white/20 border border-white/30 text-white backdrop-blur-md shadow-xs'
-      : 'bg-brand-gradient shadow-brand-sm text-white';
 
   const textStyles =
     theme === 'white'
@@ -53,12 +115,7 @@ export default function BrandLogo({
 
   const content = (
     <div className={`inline-flex items-center gap-2.5 shrink-0 group ${className}`}>
-      <div
-        className={`${sizeConfig.badge} ${badgeStyles} flex items-center justify-center transition-transform duration-200 group-hover:scale-[1.03]`}
-        aria-hidden="true"
-      >
-        <SendIcon className={`${sizeConfig.icon} text-white`} />
-      </div>
+      <BrandIcon size={size} variant={badgeVariant} />
       {showWordmark && (
         <span className={`${sizeConfig.text} font-extrabold ${textStyles} tracking-tight select-none ${wordmarkClassName}`}>
           Drop Autopilot

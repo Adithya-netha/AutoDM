@@ -311,14 +311,19 @@ export default async function DataDeletionPage({
 
       {/* ── Footer ─────────────────────────────────────────────────── */}
       <footer className="border-t border-surface-200/80 bg-white/80 backdrop-blur-md py-8 text-xs text-surface-500">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <p>© {new Date().getFullYear()} Drop Autopilot Inc. All rights reserved.</p>
-          <div className="flex items-center gap-6 font-medium">
-            <Link href="/" className="hover:text-surface-900 transition-colors">Home</Link>
-            <Link href="/privacy" className="hover:text-surface-900 transition-colors">Privacy Policy</Link>
-            <Link href="/terms" className="hover:text-surface-900 transition-colors">Terms</Link>
-            <Link href="/data-deletion" className="text-surface-900 font-semibold">Data Deletion</Link>
-            <a href="mailto:privacy@dropautopilot.com" className="hover:text-surface-900 transition-colors">Contact Privacy</a>
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 space-y-4">
+          <p className="text-[11px] text-surface-400 leading-relaxed">
+            Drop Autopilot is an independent software product operated by Khagaya Automations. It is not affiliated with, sponsored, endorsed, or certified by Instagram or Meta Platforms, Inc. Instagram and Meta are registered trademarks of Meta Platforms, Inc.
+          </p>
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-2 border-t border-surface-100">
+            <p>© {new Date().getFullYear()} Drop Autopilot by Khagaya Automations. All rights reserved.</p>
+            <div className="flex items-center gap-6 font-medium">
+              <Link href="/" className="hover:text-surface-900 transition-colors">Home</Link>
+              <Link href="/privacy" className="hover:text-surface-900 transition-colors">Privacy Policy</Link>
+              <Link href="/terms" className="hover:text-surface-900 transition-colors">Terms</Link>
+              <Link href="/data-deletion" className="text-surface-900 font-semibold">Data Deletion</Link>
+              <Link href="/contact" className="hover:text-surface-900 transition-colors">Contact</Link>
+            </div>
           </div>
         </div>
       </footer>

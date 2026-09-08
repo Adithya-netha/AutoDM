@@ -42,7 +42,7 @@ export default function PrivacyPolicy() {
               Introduction
             </h2>
             <p className="text-surface-600 leading-relaxed">
-              Welcome to Drop Autopilot (&quot;we,&quot; &quot;our,&quot; or &quot;us&quot;). We are deeply committed to protecting your personal information and your right to privacy. This Privacy Policy explains how we collect, use, process, and safeguard your data when you visit our website and use our Instagram comment automation platform.
+              Welcome to Drop Autopilot (&quot;we,&quot; &quot;our,&quot; or &quot;us&quot;), a specialized Instagram comment-to-DM automation software product owned and operated by <strong>Khagaya Automations</strong> (&quot;Company&quot;). We are deeply committed to protecting your personal information and your right to privacy. This Privacy Policy explains how we collect, use, process, and safeguard your data when you visit our website and use our Instagram comment automation platform.
             </p>
           </section>
 
@@ -81,6 +81,22 @@ export default function PrivacyPolicy() {
               operate a separate bot inbox. After our single automated private reply,
               you continue any conversation 1:1 in Instagram within Meta&apos;s
               platform windows. This is our Human Agent escalation path.
+            </p>
+          </section>
+
+          <section className="space-y-3">
+            <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
+              <span className="w-6 h-6 rounded-lg bg-brand-50 text-brand-600 text-xs font-bold flex items-center justify-center">2c</span>
+              Incoming Webhook Handling &amp; Commenter Privacy
+            </h2>
+            <p className="text-surface-600 leading-relaxed">
+              Instagram sends comment notifications on your connected media through secure HTTPS webhooks. We inspect comment text strictly in-memory in real time to match against your active campaign trigger keyword.
+            </p>
+            <p className="text-surface-600 leading-relaxed">
+              <strong>If nothing matches:</strong> We store nothing. The notification payload is immediately purged from temporary memory, and no record is written to our database. We never build audience profiles, track individuals, or collect personal dossiers on people who interact with your Instagram account.
+            </p>
+            <p className="text-surface-600 leading-relaxed">
+              <strong>When a keyword matches:</strong> We record only the operational delivery record (the Instagram-scoped user ID, timestamp, and DM delivery status) to display delivery logs in your Creator Studio.
             </p>
           </section>
 
@@ -197,26 +213,38 @@ export default function PrivacyPolicy() {
           <section className="space-y-3 pt-2 border-t border-surface-100">
             <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
               <span className="w-6 h-6 rounded-lg bg-brand-50 text-brand-600 text-xs font-bold flex items-center justify-center">7</span>
-              Contact &amp; Data Protection Officer
+              Contact, Data Protection &amp; Grievance Officer
             </h2>
-            <div className="space-y-2 text-surface-600">
+            <div className="space-y-3 text-surface-600">
               <p>
-                If you have inquiries regarding privacy practices, wish to exercise your rights under GDPR/CCPA, or require immediate data removal:
+                If you have inquiries regarding privacy practices, wish to exercise your rights under GDPR/CCPA, require immediate data removal, or have consumer grievances:
               </p>
-              <ul className="space-y-1 list-disc pl-5">
-                <li><strong>Privacy Team:</strong> <a href="mailto:privacy@dropautopilot.com" className="text-brand-600 font-semibold hover:underline">privacy@dropautopilot.com</a></li>
-                <li><strong>Data Protection Officer:</strong> Adithya Netha (<a href="mailto:privacy@dropautopilot.com" className="text-brand-600 font-semibold hover:underline">privacy@dropautopilot.com</a>)</li>
-                <li><strong>Entity Address:</strong> AutoDM / Drop Autopilot Technologies, Hyderabad, Telangana, India - 500081</li>
+              <ul className="space-y-1.5 list-disc pl-5">
+                <li><strong>Legal Entity:</strong> Khagaya Automations (Operating &quot;Drop Autopilot&quot;)</li>
+                <li><strong>Designation:</strong> Proprietor &amp; Consumer Grievance Officer</li>
+                <li><strong>Registered Address:</strong> Medipally, Jagitial, Telangana 505453, India</li>
+                <li><strong>Support Email:</strong> <a href="mailto:support@dropautopilot.com" className="text-brand-600 font-semibold hover:underline">support@dropautopilot.com</a></li>
+                <li><strong>Privacy &amp; Grievance Email:</strong> <a href="mailto:privacy@dropautopilot.com" className="text-brand-600 font-semibold hover:underline">privacy@dropautopilot.com</a></li>
               </ul>
+              <div className="p-3.5 rounded-xl bg-surface-50 border border-surface-200/80 text-xs text-surface-600 space-y-1">
+                <p className="font-bold text-surface-800">Consumer Grievance Redressal (India):</p>
+                <p>In accordance with the Consumer Protection (E-Commerce) Rules, 2020 and Information Technology Rules, 2021, any complaint received by our Grievance Officer is acknowledged within <strong>48 hours</strong> and addressed within <strong>one month (30 days)</strong>.</p>
+              </div>
             </div>
           </section>
         </div>
 
         {/* Footer */}
-        <div className="text-center text-xs text-surface-400 pb-8 space-x-4">
-          <span>© {new Date().getFullYear()} Drop Autopilot Inc. All rights reserved.</span>
-          <Link href="/terms" className="hover:text-surface-700 underline">Terms</Link>
-          <Link href="/data-deletion" className="hover:text-surface-700 underline">Data Deletion</Link>
+        <div className="text-center text-xs text-surface-400 pb-8 space-y-3">
+          <p className="max-w-2xl mx-auto text-[11px] text-surface-400 leading-relaxed">
+            Drop Autopilot is an independent software product operated by Khagaya Automations. It is not affiliated with, sponsored, endorsed, or certified by Instagram, Meta Platforms, Inc., or any of their affiliates. Instagram and Meta are registered trademarks of Meta Platforms, Inc.
+          </p>
+          <div className="space-x-4">
+            <span>© {new Date().getFullYear()} Drop Autopilot by Khagaya Automations. All rights reserved.</span>
+            <Link href="/terms" className="hover:text-surface-700 underline">Terms</Link>
+            <Link href="/data-deletion" className="hover:text-surface-700 underline">Data Deletion</Link>
+            <Link href="/contact" className="hover:text-surface-700 underline">Contact</Link>
+          </div>
         </div>
       </div>
     </div>

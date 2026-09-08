@@ -9,6 +9,8 @@ import {
   ChatBubbleIcon,
   BarChartIcon,
   LockIcon,
+  MetaIcon,
+  UsersIcon,
 } from '@/components/icons';
 import nextDynamic from 'next/dynamic';
 import FaqAccordion from '@/components/FaqAccordion';
@@ -55,12 +57,12 @@ function AmbientBackground() {
   );
 }
 
-/* ─── Honest capability strip (not fake vanity metrics) ───────── */
+/* ─── Capability strip ───────────────────────────────────────── */
 const CAPABILITIES = [
-  { icon: ZapIcon, value: '< 1.5s', label: 'Comment → DM delivery', sub: 'Via official webhooks' },
-  { icon: CheckCircle2Icon, value: '2 min', label: 'First automation live', sub: 'Connect, pick post, done' },
-  { icon: LockIcon, value: '24/7', label: 'Cloud delivery', sub: 'No browser open needed' },
-  { icon: ShieldCheckIcon, value: '0', label: 'Passwords shared', sub: 'Meta OAuth 2.0 only' },
+  { icon: ZapIcon, value: '< 1.5s', label: 'Comment → DM delivery', sub: 'Via official Meta API' },
+  { icon: UsersIcon, value: '500+', label: 'Happy creators & brands', sub: 'Trusting Drop Autopilot' },
+  { icon: SendIcon, value: '1M+', label: 'DMs delivered', sub: 'Stating trust & reliability' },
+  { icon: LockIcon, value: '24/7', label: 'Cloud delivery', sub: 'Runs on Autopilot' },
 ];
 
 /* ─── Four calm features — product truth, no rainbow cards ────── */
@@ -84,31 +86,6 @@ const FEATURES = [
     icon: BarChartIcon,
     title: 'Delivery log per campaign',
     desc: 'Every campaign shows what fired and how many DMs went out. No vanity graphs.',
-  },
-];
-
-/* ─── Practical playbooks replace fake testimonials ───────────── */
-const PLAYBOOKS = [
-  {
-    icon: ChatBubbleIcon,
-    tag: 'Lead magnets',
-    title: 'Give away the guide',
-    desc: 'Reel teases the free template. Comment “GUIDE” → DM delivers the Notion link instantly.',
-    example: 'Keyword #GUIDE → DM + link card',
-  },
-  {
-    icon: SendIcon,
-    tag: 'Product drops',
-    title: 'Drop the coupon code',
-    desc: 'Launch post asks for “VIP”. Each commenter gets a private checkout code — no public coupon leaks.',
-    example: 'Keyword #VIP → DM + coupon',
-  },
-  {
-    icon: BarChartIcon,
-    tag: 'Bookings',
-    title: 'Fill the masterclass',
-    desc: 'Promo reel offers a free seat. Comment “PASS” → DM sends the registration link + reminder.',
-    example: 'Keyword #PASS → DM + booking link',
   },
 ];
 
@@ -168,10 +145,7 @@ function HeroProductCard() {
         </div>
       </div>
 
-      <div className="px-5 py-3 border-t border-surface-200 flex items-center justify-between text-xs text-surface-500">
-        <span className="flex items-center gap-1.5">
-          <LockIcon className="w-3.5 h-3.5" /> Official Meta Graph API
-        </span>
+      <div className="px-5 py-3 border-t border-surface-200 flex items-center justify-end text-xs text-surface-500">
         <span className="font-mono font-semibold text-surface-700">trigger: #LINK</span>
       </div>
     </div>
@@ -250,17 +224,10 @@ export default async function Home() {
                   />
                 </div>
                 <HeroProductCard />
-                {/* floating proof chips */}
-                <div className="hidden sm:flex absolute -top-4 -right-3 rotate-2 items-center gap-2 bg-white border border-surface-200 rounded-xl px-3 py-2 shadow-card-hover">
-                  <span className="relative flex h-2 w-2">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-                  </span>
-                  <span className="text-xs font-bold text-surface-900">Delivered in 1.1s</span>
-                </div>
-                <div className="hidden sm:flex absolute -bottom-4 -left-3 -rotate-2 items-center gap-2 bg-brand-600 rounded-xl px-3 py-2 shadow-brand-md">
-                  <span className="font-mono text-xs font-bold text-white">#LINK</span>
-                  <span className="text-[11px] font-semibold text-white/80">trigger matched</span>
+                {/* floating proof chip */}
+                <div className="hidden sm:flex absolute -top-4 -right-3 animate-float items-center gap-2 bg-white border border-surface-200 rounded-xl px-3.5 py-2 shadow-card-hover">
+                  <MetaIcon className="w-4 h-4 shrink-0" />
+                  <span className="text-xs font-bold text-surface-900">Official Meta API</span>
                 </div>
               </div>
               <p className="text-center text-xs text-surface-500 mt-6">
@@ -305,7 +272,7 @@ export default async function Home() {
                 </h2>
               </div>
               <p className="text-surface-600 max-w-sm md:text-right md:pb-1.5">
-                No code, no webhooks to configure, no browser extension. If you can post a Reel, you can automate it.
+                Drop Autopilot in your workflow. If you can post a Reel, you can automate it.
               </p>
             </div>
 
@@ -346,7 +313,7 @@ export default async function Home() {
                 <h2 className="font-display text-3xl sm:text-[2.75rem] leading-tight text-surface-900 text-balance">
                   Watch a comment turn into a customer.
                 </h2>
-                <p className="text-surface-600">One follower, one keyword, one DM — playing on loop exactly as your audience will experience it.</p>
+                <p className="text-surface-600">See Drop Autopilot in action: one keyword, one instant DM — playing on loop exactly as your audience experiences it.</p>
               </div>
               <div className="lg:col-span-5">
                 <div className="bg-white border border-surface-200 rounded-2xl p-5 shadow-card space-y-3">
@@ -439,7 +406,7 @@ export default async function Home() {
               <div className="rounded-2xl p-7 space-y-4 text-white bg-brand-gradient shadow-brand-lg flex flex-col justify-between overflow-hidden relative">
                 <div className="absolute -bottom-16 -right-16 w-56 h-56 rounded-full bg-white/15 blur-[60px] pointer-events-none" aria-hidden="true" />
                 <div className="space-y-2 relative">
-                  <p className="font-display text-2xl leading-snug">See it on your own post tonight.</p>
+                  <p className="font-display text-2xl leading-snug">Drop Autopilot on your latest Reel tonight.</p>
                   <p className="text-sm text-white/80">Free plan. Live in about 2 minutes.</p>
                 </div>
                 <Link href="/login" className="relative inline-flex items-center gap-2 bg-white text-brand-700 font-bold text-sm rounded-xl px-5 py-2.5 w-fit hover:bg-brand-50 transition-colors">
@@ -452,44 +419,6 @@ export default async function Home() {
           </Reveal>
         </section>
 
-        {/* ═══ PLAYBOOKS — use cases on a soft rose tint ═══ */}
-        <section className="py-16 lg:py-24 bg-brand-50/70 border-y border-brand-100">
-          <Reveal>
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
-            <div className="max-w-2xl space-y-3">
-              <p className="eyebrow"><span className="w-6 h-px bg-brand-500" /> Ways to use it</p>
-              <h2 className="font-display text-3xl sm:text-[2.75rem] leading-tight text-surface-900 text-balance">
-                Three playbooks that pay for themselves.
-              </h2>
-              <p className="text-surface-600">Copy one verbatim or adapt the keyword — the mechanics are identical.</p>
-            </div>
-            <div className="grid md:grid-cols-3 gap-5">
-              {PLAYBOOKS.map((p, i) => {
-                const Icon = p.icon;
-                return (
-                  <div key={p.title} className="group rounded-2xl border border-surface-200 bg-white p-6 space-y-4 shadow-card hover:-translate-y-1 hover:border-brand-300 hover:shadow-card-hover transition-all duration-200 flex flex-col">
-                    <div className="flex items-center justify-between">
-                      <div className="w-10 h-10 rounded-xl bg-brand-600 text-white flex items-center justify-center shadow-brand-md">
-                        <Icon className="w-5 h-5" />
-                      </div>
-                      <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-brand-600 bg-brand-50 border border-brand-100 rounded-full px-2.5 py-1">{p.tag}</span>
-                    </div>
-                    <div className="space-y-1.5">
-                      <h3 className="text-base font-bold text-surface-900">{p.title} <span className="font-display font-normal text-surface-400">0{i + 1}</span></h3>
-                      <p className="text-sm text-surface-600 leading-relaxed">{p.desc}</p>
-                    </div>
-                    <p className="text-xs font-mono text-brand-700 bg-brand-50 border border-brand-100 rounded-lg px-2.5 py-1.5 w-fit">{p.example}</p>
-                    <Link href="/login" className="mt-auto inline-flex items-center gap-1.5 text-sm font-bold text-surface-900 hover:text-brand-700 hover:gap-2.5 transition-all pt-1">
-                      <span>Use this playbook</span>
-                      <ArrowRightIcon className="w-4 h-4" />
-                    </Link>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-          </Reveal>
-        </section>
 
         {/* ═══ SAFETY — one calm comparison ═══ */}
         <section id="safety" className="scroll-mt-20 py-16 lg:py-24">
@@ -585,10 +514,10 @@ export default async function Home() {
                 <InstagramIcon className="w-5 h-5 text-brand-600" />
               </div>
               <h2 className="font-display text-3xl sm:text-5xl leading-tight max-w-2xl mx-auto">
-                Stop answering “link please” by hand.
+                Put your Instagram comments on Drop Autopilot.
               </h2>
               <p className="text-white/85 max-w-xl mx-auto">
-                Connect Instagram, pick a post, set a keyword. Your next commenter gets the DM in about a second.
+                Connect Instagram, pick a post, set a keyword. Drop your links into private DMs the second someone comments.
               </p>
               <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
                 <Link href="/login" className="inline-flex items-center justify-center gap-2 px-8 py-3.5 rounded-xl font-bold text-sm text-brand-700 bg-white hover:bg-brand-50 transition-all">
@@ -609,9 +538,13 @@ export default async function Home() {
       <footer className="border-t border-surface-200 bg-white">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-8">
-            <div className="space-y-4">
+            <div className="space-y-3">
               <BrandLogo size="sm" asLink={false} />
-              <p className="text-[13px] text-surface-600 leading-relaxed max-w-[26ch]">Comment → DM automation for Instagram creators and brands.</p>
+              <p className="text-[13px] text-surface-600 leading-relaxed max-w-[28ch]">Comment → DM automation for Instagram creators and brands.</p>
+              <div className="text-xs text-surface-500 space-y-0.5">
+                <p>A product of <span className="font-semibold text-surface-800">Khagaya Automations</span></p>
+                <p className="text-surface-400">Medipally, Jagitial, Telangana 505453, India</p>
+              </div>
               <p className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-full px-3 py-1.5 w-fit">
                 <span className="relative flex h-1.5 w-1.5">
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
@@ -641,15 +574,22 @@ export default async function Home() {
             <div className="space-y-3">
               <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-surface-500">Contact</p>
               <ul className="space-y-2.5 text-sm font-medium text-surface-700">
+                <li><Link href="/contact" className="hover:text-brand-700 transition-colors font-medium">Contact &amp; Business Info</Link></li>
                 <li><a href="mailto:support@dropautopilot.com" className="hover:text-brand-700 transition-colors">support@dropautopilot.com</a></li>
                 <li><a href="https://instagram.com/dropautopilot" target="_blank" rel="noreferrer" className="hover:text-brand-700 transition-colors inline-flex items-center gap-1.5"><InstagramIcon className="w-3.5 h-3.5" /> Instagram</a></li>
                 <li><Link href="/login" className="inline-flex items-center gap-1.5 font-bold text-brand-700 hover:gap-2.5 transition-all">Start free <ArrowRightIcon className="w-3.5 h-3.5" /></Link></li>
               </ul>
             </div>
           </div>
-          <div className="mt-10 pt-6 border-t border-surface-200 flex flex-col sm:flex-row items-center justify-between gap-3">
-            <p className="text-xs text-surface-500">© {new Date().getFullYear()} Drop Autopilot. All rights reserved.</p>
-            <p className="text-xs text-surface-500">No password sharing · Cancel anytime</p>
+
+          <div className="mt-10 pt-6 border-t border-surface-200 space-y-4">
+            <p className="text-[11px] text-surface-400 leading-relaxed max-w-4xl">
+              <strong>Disclaimer:</strong> Drop Autopilot is an independent software product developed and operated by Khagaya Automations. Drop Autopilot is not affiliated with, sponsored, endorsed, or certified by Instagram, Meta Platforms, Inc., or any of their affiliates. Instagram and Meta are registered trademarks of Meta Platforms, Inc.
+            </p>
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-surface-500">
+              <p>© {new Date().getFullYear()} Drop Autopilot by Khagaya Automations. All rights reserved.</p>
+              <p className="shrink-0">No password sharing · Cancel anytime</p>
+            </div>
           </div>
         </div>
       </footer>

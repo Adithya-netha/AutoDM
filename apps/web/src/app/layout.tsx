@@ -19,6 +19,10 @@ const displaySerif = Fraunces({
 
 const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://dropautopilot.com";
 
+const metaVerificationCode =
+  process.env.META_DOMAIN_VERIFICATION_CODE ||
+  process.env.NEXT_PUBLIC_META_DOMAIN_VERIFICATION_CODE;
+
 export const metadata: Metadata = {
   title: "Drop Autopilot — Instagram Comment-to-DM Automation for Creators & Brands",
   description: "Drop links, promo codes, and lead magnets into private Instagram DMs on 100% autopilot the second someone comments. Built on the official Meta Graph API.",
@@ -26,6 +30,15 @@ export const metadata: Metadata = {
   alternates: {
     canonical: appUrl,
   },
+  ...(metaVerificationCode
+    ? {
+        verification: {
+          other: {
+            'facebook-domain-verification': metaVerificationCode,
+          },
+        },
+      }
+    : {}),
   keywords: [
     "Instagram comment automation",
     "Drop Autopilot",
