@@ -2,6 +2,7 @@ import { createNextServerClient, createServiceClient } from '@AutoDM/db';
 import { createInstagramClient, createLogger } from '@AutoDM/shared';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
+import { revalidatePath } from 'next/cache';
 import crypto from 'crypto';
 
 const log = createLogger('Web.OAuth');
@@ -164,6 +165,7 @@ export async function GET(request: Request) {
     }
 
     log.info('Instagram account connected', { userId: user.id });
+    revalidatePath('/dashboard');
     return redirectWithStateDeleted(`${appUrl}/dashboard?success=instagram_connected`);
 
   } catch (err: unknown) {

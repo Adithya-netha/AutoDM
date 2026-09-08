@@ -40,13 +40,31 @@ export const getDashboardSubscription = cache(async (userId: string) => {
 export const getDashboardIgAccount = cache(async (userId: string) => {
   const cookieStore = await cookies();
   const supabase = createNextServerClient(cookieStore);
-  const { data } = await supabase
+
+  // 1. Prioritize currently connected account
+  const { data: connectedAccount } = await supabase
+    .from('instagram_accounts')
+    .select('id, ig_business_account_id, connection_status, token_expires_at')
+    .eq('user_id', userId)
+    .eq('connection_status', 'connected')
+    .order('connected_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (connectedAccount) {
+    return connectedAccount;
+  }
+
+  // 2. Fallback to the most recently updated account (even if disconnected/expired)
+  const { data: recentAccount } = await supabase
     .from('instagram_accounts')
     .select('id, ig_business_account_id, connection_status, token_expires_at')
     .eq('user_id', userId)
     .order('connected_at', { ascending: false })
+    .limit(1)
     .maybeSingle();
-  return data ?? null;
+
+  return recentAccount ?? null;
 });
 
 /** Most recent campaigns for the dashboard list. Deduplicated per request. */

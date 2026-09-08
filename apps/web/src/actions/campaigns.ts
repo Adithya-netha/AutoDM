@@ -241,7 +241,14 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
   // 2. Fetch user's subscription & active campaigns count for plan cap enforcement
   const subPromise = supabase.from('subscriptions').select('plan, status, max_campaigns, max_sends_per_month, custom_plan_name').eq('user_id', user.id).maybeSingle();
   const campaignsCountPromise = supabase.from('campaigns').select('id', { count: 'exact', head: true }).eq('user_id', user.id);
-  const igAccountPromise = supabase.from('instagram_accounts').select('id, connection_status').eq('user_id', user.id).order('connected_at', { ascending: false }).maybeSingle();
+  const igAccountPromise = supabase
+    .from('instagram_accounts')
+    .select('id, connection_status')
+    .eq('user_id', user.id)
+    .eq('connection_status', 'connected')
+    .order('connected_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
 
   const [subRes, campaignsCountRes, igAccountRes] = await Promise.all([
     subPromise,
