@@ -7,21 +7,31 @@ import {
   AlertTriangleIcon,
   RefreshCwIcon,
   Trash2Icon,
+  ExternalLinkIcon,
 } from '@/components/icons';
 
 export type ConnectionStatus = 'connected' | 'needs_reconnect' | 'expired' | 'disconnected';
 
+export interface InstagramProfileData {
+  username?: string;
+  name?: string;
+  profilePictureUrl?: string;
+}
+
 export default function InstagramConnection({
   initialStatus,
   expiresAt,
+  profile,
 }: {
   initialStatus: ConnectionStatus;
   expiresAt: string | null;
+  profile?: InstagramProfileData | null;
 }) {
   const [isConnecting, setIsConnecting] = useState(false);
   const [isDisconnecting, setIsDisconnecting] = useState(false);
   const [showConfirmDisconnect, setShowConfirmDisconnect] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [imgError, setImgError] = useState(false);
 
   const expiresTimestamp = expiresAt ? new Date(expiresAt).getTime() : NaN;
   const isExpiringSoon =
@@ -61,52 +71,115 @@ export default function InstagramConnection({
   const isConnected = initialStatus === 'connected';
   const needsReconnect = initialStatus === 'needs_reconnect' || initialStatus === 'expired';
 
+  const displayInitial = (profile?.name || profile?.username || 'IG')
+    .replace(/^[^a-zA-Z0-9]+/, '')
+    .charAt(0)
+    .toUpperCase() || 'IG';
+
   return (
     <>
-      <div className="glass-card p-6 sm:p-7">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
+      <div className="glass-card px-5 py-4 sm:py-4.5 transition-all duration-200">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
 
-          {/* Left: Icon + info */}
-          <div className="flex items-start gap-4">
-            {/* Icon */}
-            <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 shadow-xs ${
-              isConnected
-                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
-                : needsReconnect
-                ? 'bg-rose-50 text-rose-500 border border-rose-200/70'
-                : 'bg-surface-100 text-surface-400 border border-surface-200/70'
-            }`}>
-              <InstagramIcon className="w-6 h-6" />
-            </div>
+          {/* Left: Avatar / Icon + Profile Info */}
+          <div className="flex items-center gap-3.5 min-w-0">
+            {isConnected ? (
+              /* Connected: Compact Profile Photo with Instagram Gradient Ring */
+              <div className="relative shrink-0 w-11 h-11 sm:w-12 sm:h-12 max-w-[48px] max-h-[48px]">
+                <div className="w-full h-full rounded-full p-[2px] bg-gradient-to-tr from-amber-500 via-rose-500 to-purple-600 shadow-xs flex items-center justify-center">
+                  <div className="w-full h-full rounded-full overflow-hidden bg-surface-900 flex items-center justify-center border border-white">
+                    {profile?.profilePictureUrl && !imgError ? (
+                      <img
+                        src={profile.profilePictureUrl}
+                        alt={profile.username || 'Instagram Account'}
+                        className="w-full h-full object-cover block rounded-full"
+                        onError={() => setImgError(true)}
+                      />
+                    ) : (
+                      <span className="text-white font-black text-xs sm:text-sm tracking-wider">
+                        {displayInitial}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                {/* Mini Instagram logo badge overlay */}
+                <div className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-gradient-to-tr from-amber-500 via-rose-500 to-purple-600 text-white flex items-center justify-center border border-white shadow-xs">
+                  <InstagramIcon className="w-2 h-2" />
+                </div>
+              </div>
+            ) : (
+              /* Disconnected / Needs Reconnect Icon */
+              <div
+                className={`w-10 h-10 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center shrink-0 shadow-xs ${
+                  needsReconnect
+                    ? 'bg-rose-50 text-rose-500 border border-rose-200/70'
+                    : 'bg-surface-100 text-surface-400 border border-surface-200/70'
+                }`}
+              >
+                <InstagramIcon className="w-5 h-5" />
+              </div>
+            )}
 
-            <div className="space-y-1.5 min-w-0">
-              <div className="flex items-center gap-2.5 flex-wrap">
-                <h2 className="text-sm font-bold text-surface-900">Instagram Account</h2>
-
+            <div className="space-y-0.5 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
                 {isConnected ? (
-                  <span className="badge bg-emerald-50 text-emerald-700 border border-emerald-200/80 shadow-xs">
-                    <span className="relative flex h-2 w-2">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                      <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+                  <>
+                    {profile?.username ? (
+                      <a
+                        href={`https://instagram.com/${profile.username}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-sm sm:text-base font-extrabold text-surface-900 hover:text-brand-600 transition-colors flex items-center gap-1 group truncate"
+                        title="View profile on Instagram"
+                      >
+                        <span>@{profile.username}</span>
+                        <ExternalLinkIcon className="w-3.5 h-3.5 text-surface-400 group-hover:text-brand-600 transition-colors shrink-0" />
+                      </a>
+                    ) : (
+                      <h2 className="text-sm sm:text-base font-bold text-surface-900">
+                        Instagram Account
+                      </h2>
+                    )}
+
+                    <span className="badge bg-emerald-50 text-emerald-700 border border-emerald-200/80 shadow-xs text-[11px] font-bold py-0.5 px-2">
+                      <span className="relative flex h-1.5 w-1.5 mr-1.5">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                        <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-500" />
+                      </span>
+                      Connected &amp; Active
                     </span>
-                    Connected &amp; Active
-                  </span>
+                  </>
                 ) : needsReconnect ? (
-                  <span className="badge bg-rose-50 text-rose-600 border border-rose-200">
-                    <AlertTriangleIcon className="w-3 h-3" />
-                    Needs Reconnect
-                  </span>
+                  <>
+                    <h2 className="text-sm sm:text-base font-bold text-surface-900">
+                      Instagram Account
+                    </h2>
+                    <span className="badge bg-rose-50 text-rose-600 border border-rose-200 text-xs font-semibold">
+                      <AlertTriangleIcon className="w-3 h-3 mr-1" />
+                      Needs Reconnect
+                    </span>
+                  </>
                 ) : (
-                  <span className="badge bg-surface-100 text-surface-500 border border-surface-200">
-                    Not Connected
-                  </span>
+                  <>
+                    <h2 className="text-sm sm:text-base font-bold text-surface-900">
+                      Instagram Account
+                    </h2>
+                    <span className="badge bg-surface-100 text-surface-500 border border-surface-200 text-xs font-medium">
+                      Not Connected
+                    </span>
+                  </>
                 )}
               </div>
 
-              <p className="text-xs text-surface-500 max-w-xl leading-relaxed">
+              {/* Clean, concise subtitle */}
+              <p className="text-xs text-surface-500">
                 {isConnected
-                  ? 'Your account is linked via official Meta Graph API OAuth 2.0. Comments matching your campaign keywords trigger instant private DMs.'
-                  : 'Connect your Instagram Creator or Business account in 1 click. Zero password sharing, 100% Meta compliant.'}
+                  ? profile?.name
+                    ? `${profile.name} · Professional Account linked via Meta Graph API`
+                    : 'Professional Account linked via Meta Graph API'
+                  : needsReconnect
+                  ? 'Your Instagram session has expired. Reconnect now to resume comment automations.'
+                  : 'Connect your Instagram Professional account in 1 click. Zero password sharing.'}
               </p>
 
               {isExpiringSoon && isConnected && (
@@ -119,14 +192,6 @@ export default function InstagramConnection({
               {actionError && (
                 <p className="text-xs text-rose-600 pt-1 font-medium">{actionError}</p>
               )}
-
-              {/* Meta review checklist: the IG-side toggle is the #1 "connected but silent" cause */}
-              <div className="pt-2 text-[11px] text-surface-500 leading-relaxed max-w-xl">
-                <span className="font-semibold text-surface-700">DM delivery checklist:</span>{' '}
-                Business/Creator account · approved the 3 permissions at connect time ·{' '}
-                <span className="font-semibold">Allow access to messages ON</span> in Instagram →
-                Messages and story replies → Message requests → Connected tools.
-              </div>
             </div>
           </div>
 

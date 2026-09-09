@@ -83,9 +83,9 @@ export default function ContactPage() {
               <ShieldCheckIcon className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-surface-900">Consumer Grievance &amp; Privacy</h2>
+              <h2 className="text-lg font-bold text-surface-900">Data Protection &amp; Grievance Officer</h2>
               <p className="text-xs text-surface-500 mt-1">
-                Designated under the Consumer Protection (E-Commerce) Rules, 2020 &amp; IT Rules, 2021.
+                Designated under the Information Technology Rules, 2021 &amp; DPDP Act, 2023.
               </p>
             </div>
             <div className="pt-2 space-y-2 text-sm">

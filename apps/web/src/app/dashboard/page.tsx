@@ -10,6 +10,7 @@ import CheckoutModal from '@/components/payments/CheckoutModal';
 import { getWebRedis, ensureConnected } from '@/lib/redis';
 import { resolveFullRegionalPricingBundle } from '@/lib/payments/geo';
 import { fetchCashfreePaymentLink, fetchCashfreeOrder } from '@/lib/payments/cashfree-client';
+import { getInstagramProfile } from '@/lib/ig-media';
 import {
   getDashboardUser,
   getDashboardSubscription,
@@ -161,10 +162,11 @@ export default async function DashboardPage({
   const PRO_PRICE_YEARLY_MONTHLY = pricingBundle.yearly.displayPrice;
   const PRO_PRICE_YEARLY_SHORT = pricingBundle.yearly.shortPrice;
 
-  const [account, subscription, campaigns] = await Promise.all([
+  const [account, subscription, campaigns, igProfile] = await Promise.all([
     getDashboardIgAccount(user.id),
     getDashboardSubscription(user.id),
     getDashboardCampaigns(user.id, MAX_CAMPAIGNS_PER_LOAD),
+    getInstagramProfile(user.id),
   ]);
 
   const initialStatus = toConnectionStatus(account?.connection_status);
@@ -372,7 +374,11 @@ export default async function DashboardPage({
       )}
 
       {/* ── Instagram Connection ────────────────────────────────── */}
-      <InstagramConnection initialStatus={initialStatus} expiresAt={expiresAt} />
+      <InstagramConnection
+        initialStatus={initialStatus}
+        expiresAt={expiresAt}
+        profile={igProfile}
+      />
 
       {/* ── Campaigns List ──────────────────────────────────────── */}
       <CampaignList

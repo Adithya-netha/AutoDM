@@ -12,11 +12,78 @@
 //   - Cache-aside (120s TTL) on the first page per IG account to avoid
 //     hammering the Meta Graph API when many creators open the dashboard.
 
+import { cache } from 'react';
 import { createServiceClient } from '@AutoDM/db';
 import { createLogger, createInstagramClient, type MediaItem } from '@AutoDM/shared';
 import { getWebRedis, ensureConnected } from './redis';
 
 const log = createLogger('Web.IGMedia');
+
+export interface InstagramProfileData {
+  username?: string;
+  name?: string;
+  profilePictureUrl?: string;
+}
+
+/**
+ * Loads the user's connected Instagram profile details (username, name, avatar).
+ * Deduplicated with React cache() per request and backed by Redis cache (10 min TTL).
+ */
+export const getInstagramProfile = cache(async (userId: string): Promise<InstagramProfileData | null> => {
+  const context = await getIgAccountContext(userId);
+  if (!context || !context.accessToken) {
+    return null;
+  }
+
+  const redis = getWebRedis();
+  const cacheKey = `cache:ig_profile:${context.igBusinessAccountId}`;
+
+  if (redis) {
+    try {
+      await ensureConnected(redis);
+      const cached = await redis.get(cacheKey);
+      if (cached) {
+        return JSON.parse(cached) as InstagramProfileData;
+      }
+    } catch {
+      // Redis offline or error, proceed to live fetch
+    }
+  }
+
+  try {
+    const apiVersion = process.env.INSTAGRAM_API_VERSION || 'v26.0';
+    const res = await fetch(`https://graph.instagram.com/${apiVersion}/me?fields=id,username,name,profile_picture_url`, {
+      headers: {
+        Authorization: `Bearer ${context.accessToken}`,
+      },
+    });
+
+    if (!res.ok) {
+      log.warn('Failed to fetch Instagram profile from Meta', { status: res.status });
+      return null;
+    }
+
+    const data = await res.json();
+    const profile: InstagramProfileData = {
+      username: data.username,
+      name: data.name,
+      profilePictureUrl: data.profile_picture_url,
+    };
+
+    if (redis && profile.username) {
+      try {
+        await redis.set(cacheKey, JSON.stringify(profile), 'EX', 600);
+      } catch {
+        // ignore
+      }
+    }
+
+    return profile;
+  } catch (err) {
+    log.error('Exception fetching Instagram profile', { err, userId });
+    return null;
+  }
+});
 
 /** Cache-Aside TTL for the first page of Instagram media (seconds). */
 const MEDIA_CACHE_TTL_SECONDS = (() => {

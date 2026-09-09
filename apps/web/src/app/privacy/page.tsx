@@ -191,10 +191,22 @@ export default function PrivacyPolicy() {
                     <td className="p-3">SOC 2 Type II, Encryption at Rest (AES-256)</td>
                   </tr>
                   <tr>
-                    <td className="p-3 font-semibold text-surface-900">Cashfree Payments India Pvt. Ltd.</td>
-                    <td className="p-3">Payment processing for Indian subscriptions (UPI, Cards, Netbanking)</td>
+                    <td className="p-3 font-semibold text-surface-900">InterServer, Inc.</td>
+                    <td className="p-3">Cloud VPS hosting infrastructure &amp; Docker container compute</td>
+                    <td className="p-3">Runtime application backend, transient webhook queues, delivery dispatcher</td>
+                    <td className="p-3">SOC 2 / ISO 27001 Certified Datacenter Facility</td>
+                  </tr>
+                  <tr>
+                    <td className="p-3 font-semibold text-surface-900">Cloudflare, Inc.</td>
+                    <td className="p-3">Reverse proxy, edge caching, SSL/TLS termination &amp; DDoS protection</td>
+                    <td className="p-3">Encrypted web and webhook transit traffic, IP headers</td>
+                    <td className="p-3">SOC 2 Type II, ISO 27001, PCI-DSS Level 1</td>
+                  </tr>
+                  <tr>
+                    <td className="p-3 font-semibold text-surface-900">Razorpay Software Pvt. Ltd.</td>
+                    <td className="p-3">Payment gateway processing for subscriptions and purchases (UPI, Cards, Netbanking)</td>
                     <td className="p-3">Customer ID, order ID, transaction status, billing amount</td>
-                    <td className="p-3">PCI-DSS Level 1, RBI Authorized Entity</td>
+                    <td className="p-3">PCI-DSS Level 1 Compliant, ISO 27001, RBI Authorized Payment Aggregator</td>
                   </tr>
                   <tr>
                     <td className="p-3 font-semibold text-surface-900">Resend, Inc.</td>
@@ -227,8 +239,8 @@ export default function PrivacyPolicy() {
                 <li><strong>Privacy &amp; Grievance Email:</strong> <a href="mailto:privacy@dropautopilot.com" className="text-brand-600 font-semibold hover:underline">privacy@dropautopilot.com</a></li>
               </ul>
               <div className="p-3.5 rounded-xl bg-surface-50 border border-surface-200/80 text-xs text-surface-600 space-y-1">
-                <p className="font-bold text-surface-800">Consumer Grievance Redressal (India):</p>
-                <p>In accordance with the Consumer Protection (E-Commerce) Rules, 2020 and Information Technology Rules, 2021, any complaint received by our Grievance Officer is acknowledged within <strong>48 hours</strong> and addressed within <strong>one month (30 days)</strong>.</p>
+                <p className="font-bold text-surface-800">Grievance Redressal &amp; Data Protection (India):</p>
+                <p>In accordance with the Information Technology (Intermediary Guidelines and Digital Media Ethics Code) Rules, 2021 and Digital Personal Data Protection Act, 2023, any complaint or privacy inquiry received by our Grievance Officer is acknowledged within <strong>48 hours</strong> and addressed within <strong>one month (30 days)</strong>.</p>
               </div>
             </div>
           </section>

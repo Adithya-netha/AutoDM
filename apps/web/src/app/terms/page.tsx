@@ -183,7 +183,7 @@ export default function TermsOfService() {
               <div className="pt-3 text-xs border-t border-surface-100 space-y-1 text-surface-500">
                 <p><strong>Legal Entity:</strong> Khagaya Automations (Operating &quot;Drop Autopilot&quot;)</p>
                 <p><strong>Registered Address:</strong> Medipally, Jagitial, Telangana 505453, India</p>
-                <p><strong>Consumer Grievance Redressal:</strong> Acknowledged within 48 hours; resolved within 30 days under Consumer Protection (E-Commerce) Rules, 2020.</p>
+                <p><strong>Grievance Redressal:</strong> Acknowledged within 48 hours; addressed within 30 days under the Information Technology Rules, 2021.</p>
               </div>
             </div>
           </section>
