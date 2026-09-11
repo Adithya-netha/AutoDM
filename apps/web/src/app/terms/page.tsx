@@ -1,7 +1,14 @@
 import React from 'react';
 import Link from 'next/link';
+import type { Metadata } from 'next';
 import { ArrowLeftIcon } from '../../components/icons';
 import BrandLogo from '../../components/BrandLogo';
+
+export const metadata: Metadata = {
+  title: 'Terms of Service',
+  description:
+    'Terms of Service for Drop Autopilot — the #1 Instagram auto DM and comment-to-DM automation tool. Review our acceptable use policy, payment terms, and Meta API compliance.',
+};
 
 export default function TermsOfService() {
   return (

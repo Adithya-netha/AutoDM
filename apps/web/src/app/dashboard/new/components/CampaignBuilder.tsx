@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import Image from 'next/image';
 import {
   InstagramIcon,
   SparklesIcon,
@@ -65,14 +66,7 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [hasLoadedRemotely, setHasLoadedRemotely] = useState(false);
 
-  useEffect(() => {
-    if (initialMedia.length === 0) {
-      loadInitialMedia();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialMedia.length]);
-
-  const loadInitialMedia = async () => {
+  const loadInitialMedia = useCallback(async () => {
     setIsLoadingMedia(true);
     setMediaError(null);
     try {
@@ -83,8 +77,8 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
         setMediaList(res.media);
         setNextCursor(res.nextCursor ?? null);
         setHasLoadedRemotely(true);
-        if (!selectedMedia && res.media.length > 0) {
-          setSelectedMedia(res.media[0]);
+        if (res.media.length > 0) {
+          setSelectedMedia((prev) => prev ?? res.media![0]);
         }
       }
     } catch (err: unknown) {
@@ -92,7 +86,13 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
     } finally {
       setIsLoadingMedia(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (initialMedia.length === 0) {
+      loadInitialMedia();
+    }
+  }, [initialMedia.length, loadInitialMedia]);
 
   const handleLoadMore = async () => {
     setIsLoadingMore(true);
@@ -220,6 +220,7 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
   };
 
   const SUGGESTED_KEYWORDS = ['LINK', 'GUIDE', 'DISCOUNT', 'VIP', 'PROMO', 'FREE'];
+  const selectedMediaThumb = selectedMedia?.thumbnail_url || selectedMedia?.media_url;
 
   return (
     <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start animate-fade-in">
@@ -336,11 +337,13 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
               {selectedMedia && (
                 <div className="p-3.5 rounded-2xl bg-white border border-emerald-300 shadow-xs flex items-center gap-3">
                   <div className="w-14 h-14 rounded-xl overflow-hidden bg-surface-100 shrink-0 border border-surface-200">
-                    {selectedMedia.thumbnail_url || selectedMedia.media_url ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={selectedMedia.thumbnail_url || selectedMedia.media_url}
+                    {selectedMediaThumb ? (
+                      <Image
+                        src={selectedMediaThumb}
                         alt="Selected post"
+                        width={56}
+                        height={56}
+                        unoptimized
                         className="w-full h-full object-cover"
                       />
                     ) : (
@@ -491,10 +494,12 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
                           }`}
                         >
                           {thumb ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
+                            <Image
                               src={thumb}
                               alt={item.caption || 'Instagram Post'}
+                              width={200}
+                              height={200}
+                              unoptimized
                               className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                             />
                           ) : (

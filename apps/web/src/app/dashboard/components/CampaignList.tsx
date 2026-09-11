@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useTransition, useMemo } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import {
   PlayIcon,
   PauseIcon,
@@ -282,10 +283,12 @@ export default function CampaignList({
                   <div className="flex gap-3 items-start">
                     {campaign.trigger_post_thumbnail_url ? (
                       <div className="w-14 h-14 rounded-xl overflow-hidden bg-surface-100 shrink-0 border border-surface-200 shadow-xs">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
+                        <Image
                           src={campaign.trigger_post_thumbnail_url}
                           alt="Post thumbnail"
+                          width={56}
+                          height={56}
+                          unoptimized
                           className="w-full h-full object-cover"
                           onError={(e) => { (e.target as HTMLElement).style.display = 'none'; }}
                         />

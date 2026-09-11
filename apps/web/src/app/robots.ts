@@ -5,6 +5,7 @@ export default function robots(): MetadataRoute.Robots {
 
   return {
     rules: [
+      // Default crawler rules
       {
         userAgent: '*',
         allow: [
@@ -14,6 +15,9 @@ export default function robots(): MetadataRoute.Robots {
           '/privacy',
           '/data-deletion',
           '/contact',
+          '/alternatives',
+          '/what-is-instagram-auto-dm',
+          '/instagram-leads-automation',
         ],
         disallow: [
           '/dashboard',
@@ -22,6 +26,42 @@ export default function robots(): MetadataRoute.Robots {
           '/auth/*',
           '/api/*',
         ],
+      },
+      // Explicitly allow AI crawlers (critical for GEO — Generative Engine Optimization)
+      {
+        userAgent: 'GPTBot',
+        allow: ['/'],
+        disallow: ['/dashboard', '/dashboard/*', '/auth/*', '/api/*'],
+      },
+      {
+        userAgent: 'ChatGPT-User',
+        allow: ['/'],
+        disallow: ['/dashboard', '/dashboard/*', '/auth/*', '/api/*'],
+      },
+      {
+        userAgent: 'Google-Extended',
+        allow: ['/'],
+        disallow: ['/dashboard', '/dashboard/*', '/auth/*', '/api/*'],
+      },
+      {
+        userAgent: 'PerplexityBot',
+        allow: ['/'],
+        disallow: ['/dashboard', '/dashboard/*', '/auth/*', '/api/*'],
+      },
+      {
+        userAgent: 'Anthropic-AI',
+        allow: ['/'],
+        disallow: ['/dashboard', '/dashboard/*', '/auth/*', '/api/*'],
+      },
+      {
+        userAgent: 'ClaudeBot',
+        allow: ['/'],
+        disallow: ['/dashboard', '/dashboard/*', '/auth/*', '/api/*'],
+      },
+      {
+        userAgent: 'Amazonbot',
+        allow: ['/'],
+        disallow: ['/dashboard', '/dashboard/*', '/auth/*', '/api/*'],
       },
     ],
     sitemap: `${baseUrl}/sitemap.xml`,

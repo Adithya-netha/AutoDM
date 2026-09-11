@@ -16,6 +16,18 @@ const nextConfig = {
     PRO_PRICE_USD: process.env.PRO_PRICE_USD,
     PRO_YEARLY_DISCOUNT_PERCENT: process.env.PRO_YEARLY_DISCOUNT_PERCENT,
   },
+  images: {
+    remotePatterns: [
+      {
+        protocol: 'https',
+        hostname: '**.cdninstagram.com',
+      },
+      {
+        protocol: 'https',
+        hostname: '**.fbcdn.net',
+      },
+    ],
+  },
   output: process.env.OUTPUT_STANDALONE === 'true' || process.platform !== 'win32' ? 'standalone' : undefined,
   transpilePackages: ['@AutoDM/db', '@AutoDM/shared'],
 

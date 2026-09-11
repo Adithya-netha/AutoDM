@@ -1,4 +1,5 @@
 import React from 'react';
+import Image from 'next/image';
 import PhoneFrame from '@/components/ui/PhoneFrame';
 import {
   InstagramIcon,
@@ -66,10 +67,12 @@ export default function InstagramDmMockup({
             <div className="relative shrink-0">
               <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-amber-400 via-rose-500 to-fuchsia-600 p-[1.5px]">
                 {creatorAvatar ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
+                  <Image
                     src={creatorAvatar}
                     alt={creatorName}
+                    width={36}
+                    height={36}
+                    unoptimized
                     className="w-full h-full rounded-full object-cover bg-slate-900"
                   />
                 ) : (
@@ -157,10 +160,12 @@ export default function InstagramDmMockup({
                     <div className="mt-2.5 p-2 rounded-xl bg-black/40 border border-white/15 backdrop-blur-sm space-y-1.5">
                       {postThumbnail && (
                         <div className="w-full h-20 rounded-lg overflow-hidden bg-slate-900">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
+                          <Image
                             src={postThumbnail}
                             alt="Link preview"
+                            width={320}
+                            height={80}
+                            unoptimized
                             className="w-full h-full object-cover"
                           />
                         </div>

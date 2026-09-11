@@ -32,10 +32,6 @@ interface CheckoutModalProps {
 export default function CheckoutModal({
   isOpen,
   onClose,
-  pricingBundle,
-  isIndia: fallbackIsIndia = true,
-  symbol: fallbackSymbol = "₹",
-  amount: fallbackAmount,
 }: CheckoutModalProps) {
   const router = useRouter();
   const [mounted, setMounted] = useState(false);

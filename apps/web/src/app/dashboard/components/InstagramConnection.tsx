@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Image from 'next/image';
 import { startInstagramConnect, disconnectInstagramAccount } from '@/actions/instagram';
 import {
   InstagramIcon,
@@ -89,9 +90,12 @@ export default function InstagramConnection({
                 <div className="w-full h-full rounded-full p-[2px] bg-gradient-to-tr from-amber-500 via-rose-500 to-purple-600 shadow-xs flex items-center justify-center">
                   <div className="w-full h-full rounded-full overflow-hidden bg-surface-900 flex items-center justify-center border border-white">
                     {profile?.profilePictureUrl && !imgError ? (
-                      <img
+                      <Image
                         src={profile.profilePictureUrl}
                         alt={profile.username || 'Instagram Account'}
+                        width={48}
+                        height={48}
+                        unoptimized
                         className="w-full h-full object-cover block rounded-full"
                         onError={() => setImgError(true)}
                       />

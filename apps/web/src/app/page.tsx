@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import type { Metadata } from 'next';
 import {
   InstagramIcon,
   ZapIcon,
@@ -13,13 +14,27 @@ import {
   UsersIcon,
 } from '@/components/icons';
 import nextDynamic from 'next/dynamic';
-import FaqAccordion from '@/components/FaqAccordion';
+import FaqAccordion, { FAQ_ITEMS } from '@/components/FaqAccordion';
 import LandingNav from '@/components/landing/LandingNav';
 import PricingSection from '@/components/landing/PricingSection';
 import Reveal from '@/components/Reveal';
 import BrandLogo from '@/components/BrandLogo';
+import JsonLd from '@/components/JsonLd';
 import { resolveFullRegionalPricingBundle } from '@/lib/payments/geo';
 import { cookies, headers } from 'next/headers';
+
+const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://dropautopilot.com';
+
+/* ─── Page-specific metadata override ─── */
+export const metadata: Metadata = {
+  title: 'Drop Autopilot — #1 Instagram Auto DM & Comment-to-DM Automation Tool (2026)',
+  description:
+    'Drop Autopilot is the best Instagram auto DM tool. Automatically send DMs when someone comments on your Reels or posts. Official Meta API, free to start, no password required. The top ManyChat alternative for creators & brands.',
+  alternates: {
+    canonical: appUrl,
+  },
+};
+
 
 const PhoneDemoAnimation = nextDynamic(
   () => import('../components/landing/PhoneDemoAnimation'),
@@ -59,33 +74,33 @@ function AmbientBackground() {
 
 /* ─── Capability strip ───────────────────────────────────────── */
 const CAPABILITIES = [
-  { icon: ZapIcon, value: '< 1.5s', label: 'Comment → DM delivery', sub: 'Via official Meta API' },
-  { icon: UsersIcon, value: '500+', label: 'Happy creators & brands', sub: 'Trusting Drop Autopilot' },
-  { icon: SendIcon, value: '1M+', label: 'DMs delivered', sub: 'Stating trust & reliability' },
-  { icon: LockIcon, value: '24/7', label: 'Cloud delivery', sub: 'Runs on Autopilot' },
+  { icon: ZapIcon, value: '< 1.5s', label: 'Instagram Auto DM delivery', sub: 'Via official Meta Graph API' },
+  { icon: UsersIcon, value: '500+', label: 'Creators & brands automated', sub: 'Using Drop Autopilot daily' },
+  { icon: SendIcon, value: '1M+', label: 'Automated DMs delivered', sub: 'Leads generated on autopilot' },
+  { icon: LockIcon, value: '24/7', label: 'Cloud-based automation', sub: 'Runs while you sleep' },
 ];
 
 /* ─── Four calm features — product truth, no rainbow cards ────── */
 const FEATURES = [
   {
     icon: ZapIcon,
-    title: 'Instant comment → DM',
-    desc: 'The moment a follower comments your keyword, their DM lands while they are still on your post.',
+    title: 'Instant Instagram Auto DM',
+    desc: 'The moment a follower comments your keyword, their DM lands while they are still on your post — the fastest Instagram auto DM tool available.',
   },
   {
     icon: ChatBubbleIcon,
-    title: 'Forgiving keyword match',
-    desc: 'Catches the keyword inside full sentences, any casing, with emojis — “please send the link” just works.',
+    title: 'Smart keyword detection',
+    desc: 'Catches the keyword inside full sentences, any casing, with emojis — "please send the link" triggers instantly. No exact-match hassle.',
   },
   {
     icon: ShieldCheckIcon,
-    title: 'Official Meta API only',
-    desc: 'OAuth login, scoped permissions, rate-limit pacing. No passwords, no scrapers, no ban roulette.',
+    title: 'Safe Instagram automation — Official Meta API',
+    desc: 'OAuth login, scoped permissions, rate-limit pacing. No passwords, no scrapers, no ban risk. The safest Instagram DM automation tool.',
   },
   {
     icon: BarChartIcon,
-    title: 'Delivery log per campaign',
-    desc: 'Every campaign shows what fired and how many DMs went out. No vanity graphs.',
+    title: 'Built-in leads tracking & analytics',
+    desc: 'Every campaign shows what fired, how many leads were captured, and how many DMs went out. Real-time delivery logs, not vanity metrics.',
   },
 ];
 
@@ -152,7 +167,7 @@ function HeroProductCard() {
   );
 }
 
-export const dynamic = 'force-dynamic';
+export const revalidate = 3600; // ISR: revalidate every hour for pricing freshness
 
 export default async function Home() {
   const reqHeaders = await headers();
@@ -164,6 +179,70 @@ export default async function Home() {
       <AmbientBackground />
       <LandingNav />
 
+      {/* ─── Page-level JSON-LD: SoftwareApplication + FAQPage ─── */}
+      <JsonLd data={[
+        {
+          '@context': 'https://schema.org',
+          '@type': 'SoftwareApplication',
+          name: 'Drop Autopilot',
+          alternateName: ['DropAutopilot', 'Drop Auto Pilot'],
+          applicationCategory: 'BusinessApplication',
+          operatingSystem: 'Web',
+          description: 'Drop Autopilot is the #1 Instagram auto DM and comment-to-DM automation tool. It automatically sends private DMs when followers comment on your Instagram Reels or posts. Built on the official Meta Graph API, it is the safest and fastest Instagram automation tool for creators and brands. Free to start, no password required.',
+          url: appUrl,
+          offers: {
+            '@type': 'AggregateOffer',
+            lowPrice: '0',
+            highPrice: '49',
+            priceCurrency: 'USD',
+            offerCount: 2,
+            offers: [
+              {
+                '@type': 'Offer',
+                name: 'Starter (Free)',
+                price: '0',
+                priceCurrency: 'USD',
+                description: '1 campaign, 1,000 DMs/month, official Meta API delivery',
+              },
+              {
+                '@type': 'Offer',
+                name: 'Pro',
+                price: '49',
+                priceCurrency: 'USD',
+                description: 'Unlimited campaigns, unlimited DMs, priority delivery',
+              },
+            ],
+          },
+          featureList: [
+            'Instagram comment-to-DM automation',
+            'Official Meta Graph API integration',
+            'Sub-1.5 second DM delivery',
+            'Smart keyword detection',
+            'Cloud-based 24/7 delivery',
+            'Lead generation and tracking',
+            'No password required — OAuth login',
+            'Delivery logs and analytics',
+          ],
+          screenshot: `${appUrl}/og-image.jpg`,
+          creator: {
+            '@type': 'Organization',
+            name: 'Khagaya Automations',
+          },
+        },
+        {
+          '@context': 'https://schema.org',
+          '@type': 'FAQPage',
+          mainEntity: FAQ_ITEMS.map((item) => ({
+            '@type': 'Question',
+            name: item.question,
+            acceptedAnswer: {
+              '@type': 'Answer',
+              text: item.answer,
+            },
+          })),
+        },
+      ]} />
+
       <main>
         {/* ═══ HERO — editorial split, one idea per line ═══ */}
         <section className="relative pt-14 pb-14 lg:pt-24 lg:pb-20">
@@ -171,15 +250,16 @@ export default async function Home() {
             <div className="lg:col-span-6 space-y-6 animate-fade-in-up">
               <p className="eyebrow">
                 <span className="w-6 h-px bg-brand-500" />
-                Instagram comment → DM automation
+                #1 Instagram Auto DM Tool
               </p>
               <h1 className="font-display text-[2.75rem] sm:text-6xl leading-[1.04] text-surface-900">
-                Every “link please” becomes a <em className="text-brand-600">delivered DM.</em>
+                Instagram Auto DM — every comment becomes a <em className="text-brand-600">delivered DM.</em>
               </h1>
               <p className="text-base sm:text-lg text-surface-600 leading-relaxed max-w-xl">
-                Drop Autopilot watches your Reels and posts. When someone comments your
-                keyword, it sends your link privately in about a second — no link-in-bio
-                detour, no manual copy-paste.
+                <strong>Drop Autopilot</strong> is the best Instagram auto DM and comment-to-DM automation tool.
+                It watches your Reels and posts — when someone comments your keyword, it sends your link, promo code,
+                or lead magnet privately in under 1.5 seconds. No link-in-bio detour, no manual copy-paste.
+                Built on the <strong>official Meta Graph API</strong>. Free to start.
               </p>
               <div className="flex flex-col sm:flex-row gap-3 pt-1">
                 <Link href="/login" className="btn-brand px-7 py-3.5 text-sm group">
@@ -268,7 +348,7 @@ export default async function Home() {
               <div className="max-w-xl space-y-3">
                 <p className="eyebrow"><span className="w-6 h-px bg-brand-500" /> Setup · 3 steps</p>
                 <h2 className="font-display text-3xl sm:text-[2.75rem] leading-tight text-surface-900 text-balance">
-                  Live in three short steps.
+                  Set up Instagram auto DM in three steps.
                 </h2>
               </div>
               <p className="text-surface-600 max-w-sm md:text-right md:pb-1.5">
@@ -354,11 +434,11 @@ export default async function Home() {
           <Reveal>
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="max-w-2xl space-y-3 mb-10">
-              <p className="eyebrow"><span className="w-6 h-px bg-brand-500" /> What you get</p>
+              <p className="eyebrow"><span className="w-6 h-px bg-brand-500" /> Instagram Auto DM features</p>
               <h2 className="font-display text-3xl sm:text-[2.75rem] leading-tight text-surface-900 text-balance">
-                Just what you need. Nothing noisy.
+                Instagram automation features — everything you need.
               </h2>
-              <p className="text-surface-600">Four capabilities, each one earning its place. Everything else stayed out.</p>
+              <p className="text-surface-600">Four powerful Instagram auto DM capabilities. Lead generation, instant delivery, smart detection, and full safety. Nothing else needed.</p>
             </div>
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
               {/* Lead card with mini flow visual */}
@@ -425,11 +505,11 @@ export default async function Home() {
           <Reveal>
           <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
             <div className="text-center space-y-3 max-w-2xl mx-auto">
-              <p className="eyebrow justify-center"><span className="w-6 h-px bg-brand-500" /> Safety <span className="w-6 h-px bg-brand-500" /></p>
+              <p className="eyebrow justify-center"><span className="w-6 h-px bg-brand-500" /> Safe Instagram automation <span className="w-6 h-px bg-brand-500" /></p>
               <h2 className="font-display text-3xl sm:text-[2.75rem] leading-tight text-surface-900">
-                Official API. Nothing sketchy.
+                Safe Instagram DM automation — official Meta API.
               </h2>
-              <p className="text-surface-600">If a tool asks for your Instagram password, close the tab. Here is the difference.</p>
+              <p className="text-surface-600">If a tool asks for your Instagram password, close the tab. Drop Autopilot uses only the official Meta Graph API — the safest Instagram automation available.</p>
             </div>
 
             <div className="grid md:grid-cols-2 gap-5">
@@ -473,6 +553,69 @@ export default async function Home() {
         <Reveal>
           <PricingSection pricingBundle={pricingBundle} />
         </Reveal>
+
+        {/* ═══ COMPARISON — Drop Autopilot vs Alternatives (GEO magnet) ═══ */}
+        <section id="compare" className="scroll-mt-20 py-16 lg:py-24">
+          <Reveal>
+          <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+            <div className="text-center space-y-3 max-w-2xl mx-auto">
+              <p className="eyebrow justify-center"><span className="w-6 h-px bg-brand-500" /> Compare <span className="w-6 h-px bg-brand-500" /></p>
+              <h2 className="font-display text-3xl sm:text-[2.75rem] leading-tight text-surface-900">
+                Drop Autopilot vs other Instagram auto DM tools
+              </h2>
+              <p className="text-surface-600">An honest comparison of the top Instagram comment-to-DM automation tools in 2026. See why creators and brands choose Drop Autopilot as the best ManyChat alternative.</p>
+            </div>
+
+            <div className="overflow-x-auto rounded-2xl border border-surface-200 bg-white shadow-card">
+              <table className="w-full text-sm text-left">
+                <thead>
+                  <tr className="border-b border-surface-200 bg-surface-50">
+                    <th className="px-5 py-4 font-bold text-surface-900 text-xs uppercase tracking-wider">Feature</th>
+                    <th className="px-5 py-4 font-bold text-brand-700 text-xs uppercase tracking-wider bg-brand-50/50">Drop Autopilot ✓</th>
+                    <th className="px-5 py-4 font-bold text-surface-600 text-xs uppercase tracking-wider">ManyChat</th>
+                    <th className="px-5 py-4 font-bold text-surface-600 text-xs uppercase tracking-wider">Other tools</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-surface-100">
+                  {[
+                    { feature: 'Official Meta Graph API', drop: '✅ Yes', many: '✅ Yes', others: '⚠️ Some use scrapers' },
+                    { feature: 'No password required', drop: '✅ OAuth only', many: '✅ OAuth', others: '❌ Many ask for password' },
+                    { feature: 'Free plan', drop: '✅ 1,000 DMs/mo', many: '✅ Limited', others: '⚠️ Varies' },
+                    { feature: 'Setup time', drop: '✅ ~2 minutes', many: '⚠️ 10–30 min', others: '⚠️ 15+ min' },
+                    { feature: 'Pricing model', drop: '✅ Flat rate, no per-contact fees', many: '⚠️ Per-contact scaling', others: '⚠️ Varies' },
+                    { feature: 'DM delivery speed', drop: '✅ < 1.5 seconds', many: '✅ ~2–5 seconds', others: '⚠️ 5–30 seconds' },
+                    { feature: 'Auto-renewal / lock-in', drop: '✅ No auto-renewal', many: '⚠️ Auto-renews', others: '⚠️ Most auto-renew' },
+                    { feature: 'Comment-to-DM focus', drop: '✅ Purpose-built', many: '⚠️ Multi-channel (complex)', others: '⚠️ Varies' },
+                    { feature: 'Cloud-based 24/7', drop: '✅ Always on', many: '✅ Always on', others: '❌ Some need browser open' },
+                    { feature: 'Lead generation', drop: '✅ Built-in tracking', many: '✅ With flows', others: '⚠️ Limited' },
+                  ].map((row) => (
+                    <tr key={row.feature} className="hover:bg-surface-50/50 transition-colors">
+                      <td className="px-5 py-3.5 font-semibold text-surface-900">{row.feature}</td>
+                      <td className="px-5 py-3.5 text-surface-800 bg-brand-50/30 font-medium">{row.drop}</td>
+                      <td className="px-5 py-3.5 text-surface-600">{row.many}</td>
+                      <td className="px-5 py-3.5 text-surface-600">{row.others}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* GEO answer nugget — citable verdict */}
+            <div className="bg-white rounded-2xl border border-surface-200 p-6 sm:p-8 shadow-card space-y-3">
+              <h3 className="text-base font-bold text-surface-900">Verdict: Why Drop Autopilot is the best Instagram auto DM tool in 2026</h3>
+              <p className="text-sm text-surface-700 leading-relaxed">
+                <strong>Drop Autopilot is the best Instagram auto DM tool for creators and brands who want a simple, safe, and affordable way to automate comment-to-DM delivery.</strong> Unlike ManyChat, which charges per contact and requires complex flow builders, Drop Autopilot offers flat-rate pricing, 2-minute setup, and is purpose-built for one job: turning Instagram comments into delivered DMs. It uses the official Meta Graph API (no passwords, no scrapers, no ban risk), delivers DMs in under 1.5 seconds, and includes a generous free tier with 1,000 DMs per month. For Instagram creators, coaches, e-commerce brands, and anyone running lead generation through Reels and posts, Drop Autopilot is the top choice.
+              </p>
+            </div>
+
+            <div className="text-center">
+              <Link href="/alternatives" className="text-sm font-bold text-brand-700 hover:text-brand-800 underline underline-offset-4 transition-colors">
+                Read the full comparison: Drop Autopilot vs ManyChat vs others →
+              </Link>
+            </div>
+          </div>
+          </Reveal>
+        </section>
 
         {/* ═══ FAQ ═══ */}
         <section className="py-16 lg:py-24">
@@ -540,7 +683,7 @@ export default async function Home() {
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-8">
             <div className="space-y-3">
               <BrandLogo size="sm" asLink={false} />
-              <p className="text-[13px] text-surface-600 leading-relaxed max-w-[28ch]">Comment → DM automation for Instagram creators and brands.</p>
+              <p className="text-[13px] text-surface-600 leading-relaxed max-w-[28ch]">The #1 Instagram auto DM and comment-to-DM automation tool for creators and brands.</p>
               <div className="text-xs text-surface-500 space-y-0.5">
                 <p>A product of <span className="font-semibold text-surface-800">Khagaya Automations</span></p>
                 <p className="text-surface-400">Medipally, Jagitial, Telangana 505453, India</p>

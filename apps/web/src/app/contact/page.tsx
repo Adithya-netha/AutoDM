@@ -4,9 +4,6 @@ import {
   ArrowLeftIcon,
   MailIcon,
   ShieldCheckIcon,
-  CheckCircle2Icon,
-  ExternalLinkIcon,
-  InstagramIcon,
   InfoIcon,
 } from '@/components/icons';
 import BrandLogo from '@/components/BrandLogo';
