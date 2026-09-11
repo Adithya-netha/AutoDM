@@ -14,7 +14,8 @@ import {
   UsersIcon,
 } from '@/components/icons';
 import nextDynamic from 'next/dynamic';
-import FaqAccordion, { FAQ_ITEMS } from '@/components/FaqAccordion';
+import FaqAccordion from '@/components/FaqAccordion';
+import { FAQ_ITEMS } from '@/lib/faq-data';
 import LandingNav from '@/components/landing/LandingNav';
 import PricingSection from '@/components/landing/PricingSection';
 import Reveal from '@/components/Reveal';
@@ -167,7 +168,7 @@ function HeroProductCard() {
   );
 }
 
-export const revalidate = 3600; // ISR: revalidate every hour for pricing freshness
+export const dynamic = 'force-dynamic';
 
 export default async function Home() {
   const reqHeaders = await headers();
