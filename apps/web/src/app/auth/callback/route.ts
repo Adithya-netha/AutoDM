@@ -1,5 +1,6 @@
 import { createNextServerClient } from '@AutoDM/db';
 import { type EmailOtpType } from '@supabase/supabase-js';
+import { getSafeCanonicalUrl, sanitizeRedirectPath } from '@/lib/safe-url';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { createLogger } from '@AutoDM/shared';
@@ -7,19 +8,14 @@ import { createLogger } from '@AutoDM/shared';
 const log = createLogger('Web.AuthCallback');
 
 export async function GET(request: Request) {
-  const { searchParams, origin } = new URL(request.url);
+  const { searchParams } = new URL(request.url);
   const code = searchParams.get('code');
   const token_hash = searchParams.get('token_hash');
   const type = searchParams.get('type') as EmailOtpType | null;
 
   // Sanitize next redirect parameter to prevent open redirect
-  const rawNext = searchParams.get('next') ?? '/dashboard';
-  const next =
-    rawNext.startsWith('/') && !rawNext.startsWith('//') && !rawNext.includes('\\')
-      ? rawNext
-      : '/dashboard';
+  const next = sanitizeRedirectPath(searchParams.get('next'), '/dashboard');
 
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || origin;
   const cookieStore = await cookies();
   const supabase = createNextServerClient(cookieStore);
 
@@ -28,7 +24,7 @@ export async function GET(request: Request) {
     const { error } = await supabase.auth.verifyOtp({ token_hash, type });
     if (!error) {
       log.info('Successfully verified OTP token_hash', { type, next });
-      return NextResponse.redirect(`${appUrl}${next}`);
+      return NextResponse.redirect(getSafeCanonicalUrl(next, request));
     } else {
       log.warn('Failed to verify OTP token_hash', { type, error: error.message });
     }
@@ -39,7 +35,7 @@ export async function GET(request: Request) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) {
       log.info('Successfully exchanged PKCE code for session', { next });
-      return NextResponse.redirect(`${appUrl}${next}`);
+      return NextResponse.redirect(getSafeCanonicalUrl(next, request));
     } else {
       log.warn('Failed to exchange PKCE code for session', { error: error.message });
     }
@@ -51,5 +47,5 @@ export async function GET(request: Request) {
     hasTokenHash: !!token_hash,
     type,
   });
-  return NextResponse.redirect(`${appUrl}/login?error=auth-callback-failed`);
+  return NextResponse.redirect(getSafeCanonicalUrl('/login?error=auth-callback-failed', request));
 }

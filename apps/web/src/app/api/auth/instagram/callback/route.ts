@@ -1,5 +1,6 @@
 import { createNextServerClient, createServiceClient } from '@AutoDM/db';
 import { createInstagramClient, createLogger } from '@AutoDM/shared';
+import { getSafeCanonicalUrl, getStaticAppOrigin } from '@/lib/safe-url';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
@@ -14,49 +15,52 @@ function redirectWithStateDeleted(url: string) {
 }
 
 export async function GET(request: Request) {
-  const { searchParams, origin } = new URL(request.url);
+  const { searchParams } = new URL(request.url);
   const code = searchParams.get('code');
   const state = searchParams.get('state');
   const error = searchParams.get('error');
   const errorReason = searchParams.get('error_reason');
 
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || origin;
+  // Helper to build safe, validated, canonical redirect URLs
+  const safeRedirect = (pathWithQuery: string) =>
+    redirectWithStateDeleted(getSafeCanonicalUrl(pathWithQuery, request));
 
-  // Handle user denying consent
+  const cookieStore = await cookies();
+
+  // Verify active user session first so unauthenticated requests fail-fast to login
+  const supabaseSessionClient = createNextServerClient(cookieStore);
+  const { data: { user } } = await supabaseSessionClient.auth.getUser();
+
+  if (!user) {
+    return safeRedirect('/login?error=unauthorized');
+  }
+
+  // Handle user denying consent or blocked by Meta
   if (error === 'access_denied' || errorReason === 'user_denied') {
-    return redirectWithStateDeleted(`${appUrl}/dashboard?error=denied`);
+    return safeRedirect('/dashboard?error=denied');
   }
 
   if (!code || !state) {
-    return redirectWithStateDeleted(`${appUrl}/dashboard?error=missing_params`);
+    return safeRedirect('/dashboard?error=missing_params');
   }
 
-  const cookieStore = await cookies();
   const savedState = cookieStore.get('ig_oauth_state')?.value;
 
   // 1. Validate Cookie State presence + strict binding to this browser session
   if (!savedState || savedState !== state) {
     log.warn('OAuth state cookie missing or mismatched with query state');
-    return redirectWithStateDeleted(`${appUrl}/dashboard?error=invalid_state`);
-  }
-
-  // Get current user session
-  const supabaseSessionClient = createNextServerClient(cookieStore);
-  const { data: { user } } = await supabaseSessionClient.auth.getUser();
-
-  if (!user) {
-    return redirectWithStateDeleted(`${appUrl}/login?error=unauthorized`);
+    return safeRedirect('/dashboard?error=invalid_state');
   }
 
   // 2. Validate HMAC-signed state payload
   const appSecret = process.env.META_APP_SECRET;
   if (!appSecret) {
-    return redirectWithStateDeleted(`${appUrl}/dashboard?error=oauth_failed`);
+    return safeRedirect('/dashboard?error=oauth_failed');
   }
 
   const stateParts = state.split('.');
   if (stateParts.length !== 2) {
-    return redirectWithStateDeleted(`${appUrl}/dashboard?error=invalid_state`);
+    return safeRedirect('/dashboard?error=invalid_state');
   }
 
   const [payloadBase64, hmacSig] = stateParts;
@@ -66,17 +70,17 @@ export async function GET(request: Request) {
   const sigBufB = Buffer.from(computedSig);
 
   if (sigBufA.length !== sigBufB.length || !crypto.timingSafeEqual(sigBufA, sigBufB)) {
-    return redirectWithStateDeleted(`${appUrl}/dashboard?error=invalid_state`);
+    return safeRedirect('/dashboard?error=invalid_state');
   }
 
   try {
     const payload = JSON.parse(Buffer.from(payloadBase64, 'base64url').toString('utf8'));
     // Verify bound user.id and 10-minute expiry
     if (payload.userId !== user.id || Date.now() - payload.iat > 10 * 60 * 1000) {
-      return redirectWithStateDeleted(`${appUrl}/dashboard?error=invalid_state`);
+      return safeRedirect('/dashboard?error=invalid_state');
     }
   } catch {
-    return redirectWithStateDeleted(`${appUrl}/dashboard?error=invalid_state`);
+    return safeRedirect('/dashboard?error=invalid_state');
   }
 
   try {
@@ -87,7 +91,7 @@ export async function GET(request: Request) {
     };
 
     const igClient = createInstagramClient(env);
-    const redirectUri = `${appUrl}/api/auth/instagram/callback`;
+    const redirectUri = `${getStaticAppOrigin()}/api/auth/instagram/callback`;
 
     // 3. Exchange code for short-lived token
     const shortLivedRes = await igClient.exchangeCodeForShortLivedToken(code, redirectUri);
@@ -132,7 +136,7 @@ export async function GET(request: Request) {
 
     if (dbError || !accountRow) {
       log.error('Failed to upsert instagram_accounts row', { err: dbError });
-      return redirectWithStateDeleted(`${appUrl}/dashboard?error=db_save_failed`);
+      return safeRedirect('/dashboard?error=db_save_failed');
     }
 
     // 8. Securely store token in instagram_tokens (service-role only table)
@@ -148,7 +152,7 @@ export async function GET(request: Request) {
 
     if (tokenWriteError) {
       log.error('Failed to write isolated instagram_tokens row', { err: tokenWriteError });
-      return redirectWithStateDeleted(`${appUrl}/dashboard?error=db_save_failed`);
+      return safeRedirect('/dashboard?error=db_save_failed');
     }
 
     // 9. Mark any previously connected accounts for this user as disconnected
@@ -166,19 +170,19 @@ export async function GET(request: Request) {
 
     log.info('Instagram account connected', { userId: user.id });
     revalidatePath('/dashboard');
-    return redirectWithStateDeleted(`${appUrl}/dashboard?success=instagram_connected`);
+    return safeRedirect('/dashboard?success=instagram_connected');
 
   } catch (err: unknown) {
     log.error('Instagram OAuth flow failed', { err });
 
     const errorMessage = err instanceof Error ? err.message : String(err);
     if (errorMessage.includes('No Facebook Pages linked')) {
-      return redirectWithStateDeleted(`${appUrl}/dashboard?error=no_page_linked`);
+      return safeRedirect('/dashboard?error=no_page_linked');
     } else if (errorMessage.includes('No Instagram Professional account')) {
-      return redirectWithStateDeleted(`${appUrl}/dashboard?error=not_professional`);
+      return safeRedirect('/dashboard?error=not_professional');
     }
 
-    return redirectWithStateDeleted(`${appUrl}/dashboard?error=oauth_failed`);
+    return safeRedirect('/dashboard?error=oauth_failed');
   }
 }
 

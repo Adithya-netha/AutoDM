@@ -2,6 +2,7 @@
 
 import { createNextServerClient, createServiceClient } from '@AutoDM/db';
 import { createLogger } from '@AutoDM/shared';
+import { getStaticAppOrigin } from '@/lib/safe-url';
 import { cookies, headers } from 'next/headers';
 import { getWebRedis, ensureConnected } from '@/lib/redis';
 import { sendSignupVerificationEmail, sendPasswordResetEmail } from '@/lib/email/resend';
@@ -125,21 +126,12 @@ async function clearEmailAuthRateLimit(email: string) {
     // Non-blocking cleanup
   }
 }
-
 /**
  * Validates the canonical app URL used for OAuth/email redirects.
  * Returns fallback when unset or malformed so callers can fall back safely.
  */
 function getValidatedAppUrl(): string {
-  const raw = process.env.NEXT_PUBLIC_APP_URL;
-  if (!raw) return 'http://localhost:3000';
-  try {
-    const parsed = new URL(raw);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return 'http://localhost:3000';
-    return parsed.origin;
-  } catch {
-    return 'http://localhost:3000';
-  }
+  return getStaticAppOrigin();
 }
 
 function buildAuthCallbackUrl(params: {

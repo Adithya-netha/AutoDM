@@ -1,6 +1,7 @@
 'use server';
 
 import { createNextServerClient } from '@AutoDM/db';
+import { getStaticAppOrigin } from '@/lib/safe-url';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import crypto from 'crypto';
@@ -16,10 +17,10 @@ export async function startInstagramConnect() {
 
   const clientId = process.env.META_APP_ID;
   const appSecret = process.env.META_APP_SECRET;
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL;
+  const appUrl = getStaticAppOrigin();
 
-  if (!clientId || !appSecret || !appUrl) {
-    throw new Error('META_APP_ID, META_APP_SECRET, or NEXT_PUBLIC_APP_URL is not configured');
+  if (!clientId || !appSecret) {
+    throw new Error('META_APP_ID or META_APP_SECRET is not configured');
   }
 
   // 1. Generate an HMAC-signed state payload bound to user.id and timestamp

@@ -1,4 +1,5 @@
 import { createNextServerClient } from '@AutoDM/db';
+import { getSafeCanonicalUrl } from '@/lib/safe-url';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 
@@ -8,7 +9,6 @@ export async function POST(request: Request) {
 
   await supabase.auth.signOut();
 
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || request.url;
-  return NextResponse.redirect(new URL('/', baseUrl), { status: 303 });
+  return NextResponse.redirect(getSafeCanonicalUrl('/', request), { status: 303 });
 }
 

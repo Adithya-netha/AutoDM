@@ -28,6 +28,7 @@ type AuthMode = 'password_login' | 'password_signup' | 'forgot_password';
 const QUERY_ERROR_MESSAGES: Record<string, string> = {
   'auth-callback-failed': 'Verification or reset link is invalid or has expired. Please request a new one.',
   unauthorized: 'Please sign in to access your dashboard.',
+  'session-expired': 'Your session has expired. Please sign in again to continue.',
 };
 
 const BRAND_FEATURES = [

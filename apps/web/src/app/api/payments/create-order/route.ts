@@ -8,6 +8,7 @@ import { cookies, headers } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 import { createCashfreePaymentLink } from "../../../../lib/payments/cashfree-client";
 import { resolveRegionalPricing } from "../../../../lib/payments/geo";
+import { getSafeCanonicalOrigin } from "@/lib/safe-url";
 
 const log = createLogger("Payments.API.CreateOrder");
 
@@ -49,7 +50,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || new URL(request.url).origin;
+    const appUrl = getSafeCanonicalOrigin(request);
     const webhookWorkerUrl = process.env.WEBHOOK_WORKER_URL || process.env.BACKEND_WEBHOOK_URL;
 
     log.info("Processing order creation request", {

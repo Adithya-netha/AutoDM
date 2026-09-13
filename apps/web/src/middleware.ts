@@ -45,22 +45,33 @@ export async function middleware(request: NextRequest) {
   // Only perform page route redirects on standard GET page navigations.
   // Server Actions (POST requests) manage their own redirects and responses.
   if (request.method === 'GET') {
-    // Protect the dashboard route
+    // Protect the dashboard route: redirect unauthenticated users to login
     if (request.nextUrl.pathname.startsWith('/dashboard') && !user) {
-      const url = request.nextUrl.clone();
-      url.pathname = '/login';
-      const redirectResponse = NextResponse.redirect(url);
+      const loginUrl = new URL('/login', request.nextUrl.origin);
+      // Cleanly pack destination path and query into ?next= to prevent leaking error params
+      loginUrl.searchParams.set('next', request.nextUrl.pathname + request.nextUrl.search);
+      const redirectResponse = NextResponse.redirect(loginUrl);
       supabaseResponse.cookies.getAll().forEach((cookie) => {
         redirectResponse.cookies.set(cookie.name, cookie.value, cookie);
       });
       return redirectResponse;
     }
 
-    // Redirect logged-in users away from the login page
+    // Redirect logged-in users away from the login page to their destination or dashboard
     if (request.nextUrl.pathname === '/login' && user) {
-      const url = request.nextUrl.clone();
-      url.pathname = '/dashboard';
-      const redirectResponse = NextResponse.redirect(url);
+      const rawNext = request.nextUrl.searchParams.get('next');
+      const safeNext =
+        rawNext &&
+        rawNext.startsWith('/') &&
+        !rawNext.startsWith('//') &&
+        !rawNext.includes('\\') &&
+        !/[\r\n\0]/.test(rawNext)
+          ? rawNext
+          : '/dashboard';
+
+      // Safely construct destination URL so query strings (e.g. ?tab=...) are not %3F encoded in pathname
+      const destinationUrl = new URL(safeNext, request.nextUrl.origin);
+      const redirectResponse = NextResponse.redirect(destinationUrl);
       supabaseResponse.cookies.getAll().forEach((cookie) => {
         redirectResponse.cookies.set(cookie.name, cookie.value, cookie);
       });
