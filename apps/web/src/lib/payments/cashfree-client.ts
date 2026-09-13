@@ -5,13 +5,17 @@ import { createLogger } from "@AutoDM/shared";
 
 const log = createLogger("Payments.Cashfree");
 
-const CASHFREE_APP_ID = process.env.CASHFREE_APP_ID;
-const CASHFREE_SECRET_KEY = process.env.CASHFREE_SECRET_KEY;
-const isProduction = process.env.CASHFREE_ENV?.toUpperCase() === "PRODUCTION";
-const CASHFREE_BASE_URL = isProduction
-  ? "https://api.cashfree.com/pg"
-  : "https://sandbox.cashfree.com/pg";
-const CASHFREE_API_VERSION = process.env.CASHFREE_API_VERSION || "2023-08-01";
+function getCashfreeConfig() {
+  const appId = process.env.CASHFREE_APP_ID;
+  const secretKey = process.env.CASHFREE_SECRET_KEY;
+  const isProduction = process.env.CASHFREE_ENV?.toUpperCase() === "PRODUCTION";
+  const baseUrl = isProduction
+    ? "https://api.cashfree.com/pg"
+    : "https://sandbox.cashfree.com/pg";
+  const apiVersion = process.env.CASHFREE_API_VERSION || "2023-08-01";
+
+  return { appId, secretKey, isProduction, baseUrl, apiVersion };
+}
 
 export interface CreateCashfreeLinkParams {
   linkId: string;
@@ -31,8 +35,7 @@ export interface CreateCashfreeLinkParams {
  * Zero external JavaScript SDKs required on client side!
  */
 export async function createCashfreePaymentLink(params: CreateCashfreeLinkParams) {
-  const appId = CASHFREE_APP_ID || process.env.CASHFREE_APP_ID;
-  const secretKey = CASHFREE_SECRET_KEY || process.env.CASHFREE_SECRET_KEY;
+  const { appId, secretKey, isProduction, baseUrl, apiVersion } = getCashfreeConfig();
 
   if (!appId || !secretKey) {
     throw new Error("Cashfree credentials missing on server. Please set CASHFREE_APP_ID and CASHFREE_SECRET_KEY in .env.");
@@ -67,7 +70,7 @@ export async function createCashfreePaymentLink(params: CreateCashfreeLinkParams
   };
 
   log.info("Creating Cashfree Payment Link", {
-    url: `${CASHFREE_BASE_URL}/links`,
+    url: `${baseUrl}/links`,
     linkId: params.linkId,
     amount: params.linkAmount,
     currency: params.linkCurrency || "INR",
@@ -75,13 +78,13 @@ export async function createCashfreePaymentLink(params: CreateCashfreeLinkParams
     environment: isProduction ? "PRODUCTION" : "SANDBOX",
   });
 
-  const response = await fetch(`${CASHFREE_BASE_URL}/links`, {
+  const response = await fetch(`${baseUrl}/links`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       "x-client-id": appId,
       "x-client-secret": secretKey,
-      "x-api-version": CASHFREE_API_VERSION,
+      "x-api-version": apiVersion,
     },
     body: JSON.stringify(linkPayload),
   });
@@ -115,8 +118,7 @@ export async function createCashfreeOrder(params: {
   notifyUrl?: string;
   orderNote?: string;
 }) {
-  const appId = CASHFREE_APP_ID || process.env.CASHFREE_APP_ID;
-  const secretKey = CASHFREE_SECRET_KEY || process.env.CASHFREE_SECRET_KEY;
+  const { appId, secretKey, baseUrl, apiVersion } = getCashfreeConfig();
 
   if (!appId || !secretKey) {
     throw new Error("Cashfree credentials missing on server.");
@@ -143,13 +145,13 @@ export async function createCashfreeOrder(params: {
     order_note: params.orderNote || "Drop Autopilot Pro Creator Plan",
   };
 
-  const response = await fetch(`${CASHFREE_BASE_URL}/orders`, {
+  const response = await fetch(`${baseUrl}/orders`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       "x-client-id": appId,
       "x-client-secret": secretKey,
-      "x-api-version": CASHFREE_API_VERSION,
+      "x-api-version": apiVersion,
     },
     body: JSON.stringify(orderPayload),
   });
@@ -172,19 +174,18 @@ export async function createCashfreeOrder(params: {
  * Fetches order payment status directly from Cashfree PG API for validation.
  */
 export async function fetchCashfreeOrder(orderId: string) {
-  const appId = CASHFREE_APP_ID || process.env.CASHFREE_APP_ID;
-  const secretKey = CASHFREE_SECRET_KEY || process.env.CASHFREE_SECRET_KEY;
+  const { appId, secretKey, baseUrl, apiVersion } = getCashfreeConfig();
 
   if (!appId || !secretKey) {
     throw new Error("Cashfree credentials missing on server.");
   }
 
-  const response = await fetch(`${CASHFREE_BASE_URL}/orders/${encodeURIComponent(orderId)}/payments`, {
+  const response = await fetch(`${baseUrl}/orders/${encodeURIComponent(orderId)}/payments`, {
     method: "GET",
     headers: {
       "x-client-id": appId,
       "x-client-secret": secretKey,
-      "x-api-version": CASHFREE_API_VERSION,
+      "x-api-version": apiVersion,
     },
   });
 
@@ -202,19 +203,18 @@ export async function fetchCashfreeOrder(orderId: string) {
  * Fetches payment link details from Cashfree to verify fulfillment on return.
  */
 export async function fetchCashfreePaymentLink(linkId: string) {
-  const appId = CASHFREE_APP_ID || process.env.CASHFREE_APP_ID;
-  const secretKey = CASHFREE_SECRET_KEY || process.env.CASHFREE_SECRET_KEY;
+  const { appId, secretKey, baseUrl, apiVersion } = getCashfreeConfig();
 
   if (!appId || !secretKey) {
     throw new Error("Cashfree credentials missing on server.");
   }
 
-  const response = await fetch(`${CASHFREE_BASE_URL}/links/${encodeURIComponent(linkId)}`, {
+  const response = await fetch(`${baseUrl}/links/${encodeURIComponent(linkId)}`, {
     method: "GET",
     headers: {
       "x-client-id": appId,
       "x-client-secret": secretKey,
-      "x-api-version": CASHFREE_API_VERSION,
+      "x-api-version": apiVersion,
     },
   });
 

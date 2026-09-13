@@ -151,6 +151,7 @@ describe("processMessage - Meta Rate Limiting & Error Handling", () => {
 
     mockThrottles = {
       checkCommenterLimit: vi.fn().mockResolvedValue({ success: true }),
+      releaseCommenterLimit: vi.fn().mockResolvedValue(undefined),
       checkAccountLimit: vi.fn().mockResolvedValue({ success: true, retryDelayMs: 0 }),
     };
 
@@ -274,8 +275,9 @@ describe("processMessage - Meta Rate Limiting & Error Handling", () => {
 
     await expect(runProcess()).rejects.toThrow(DelayedError);
 
-    // Must roll back pre-increment
+    // Must roll back pre-increment and release commenter lock for retries
     expect(mockRedis.decr).toHaveBeenCalledWith(expect.stringContaining("stats:user_month_dms:usr_1:"));
+    expect(mockThrottles.releaseCommenterLimit).toHaveBeenCalledWith("camp_1", "user_1");
     // Must move to delayed
     expect(mockJob.moveToDelayed).toHaveBeenCalledWith(expect.any(Number), "mock-token");
     // Meta API must NOT be called

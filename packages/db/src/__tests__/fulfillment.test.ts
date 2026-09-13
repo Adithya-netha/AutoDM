@@ -371,4 +371,28 @@ describe("fulfillProSubscription - Core Database Fulfillment & Additive Renewal 
       })
     ).rejects.toThrow("DB error activating subscription: Database connection lost");
   });
+
+  it("throws descriptive error when webhook_events insert fails with non-23505 error", async () => {
+    const selectEventMock = vi.fn().mockReturnValue({
+      eq: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({ maybeSingle: vi.fn().mockResolvedValue({ data: null }) }) }),
+    });
+    const insertEventMock = vi.fn().mockResolvedValue({
+      error: { code: "50000", message: "disk full or dead connection" },
+    });
+
+    mockSupabase.from.mockImplementation((table: string) => {
+      if (table === "webhook_events") return { select: selectEventMock, insert: insertEventMock };
+      return {};
+    });
+
+    await expect(
+      fulfillProSubscription({
+        supabase: mockSupabase,
+        userId: "usr_ledger_err",
+        orderId: "ord_ledger_err",
+        paymentId: "pay_ledger_err",
+      })
+    ).rejects.toThrow("Failed to record webhook event ledger: disk full or dead connection");
+  });
 });
+

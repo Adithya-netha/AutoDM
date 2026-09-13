@@ -252,6 +252,7 @@ export async function processMessage(
       delaySeconds: Math.round(retryDelay / 1000),
     });
     if (preIncremented) await redis.decr(monthKey);
+    await throttles.releaseCommenterLimit(campaign.id, payload.recipient_ig_scoped_id);
 
     if (job.attemptsMade >= 30) {
       await logRateLimited(supabase, payload, "account_limit_exceeded", campaign.user_id);
@@ -281,6 +282,7 @@ export async function processMessage(
   if (!accessToken) {
     log.error("Missing access token for connected account", { accountId: igAccountMeta.id });
     if (preIncremented) await redis.decr(monthKey);
+    await throttles.releaseCommenterLimit(campaign.id, payload.recipient_ig_scoped_id);
     await logFailed(supabase, payload, "missing_access_token", campaign.user_id);
     return;
   }
@@ -318,10 +320,11 @@ export async function processMessage(
     log.info("DM sent", { commentId: payload.comment_id, campaignId: campaign.id });
     return;
   } else {
-    // 9. Error handling: rollback Free pre-increment
+    // 9. Error handling: rollback Free pre-increment and release commenter lock for retries
     if (preIncremented) {
       await redis.decr(monthKey);
     }
+    await throttles.releaseCommenterLimit(campaign.id, payload.recipient_ig_scoped_id);
 
     // Dynamic Meta Headers (App & Page usage limits)
     if (result.code === "APP_LIMIT_90" || result.code === 4) {

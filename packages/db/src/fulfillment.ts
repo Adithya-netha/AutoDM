@@ -80,19 +80,23 @@ export async function fulfillProSubscription(
       processed_at: new Date().toISOString(),
     });
 
-  if (eventInsertError && eventInsertError.code === "23505") {
-    // Unique violation: a concurrent worker just recorded this payment
-    const { data: sub } = await supabase
-      .from("subscriptions")
-      .select("renews_at")
-      .eq("user_id", userId)
-      .maybeSingle();
+  if (eventInsertError) {
+    if (eventInsertError.code === "23505") {
+      // Unique violation: a concurrent worker just recorded this payment
+      const { data: sub } = await supabase
+        .from("subscriptions")
+        .select("renews_at")
+        .eq("user_id", userId)
+        .maybeSingle();
 
-    return {
-      alreadyFulfilled: true,
-      renewsAt: sub?.renews_at || new Date().toISOString(),
-      durationDays: isYearly ? 365 : 30,
-    };
+      return {
+        alreadyFulfilled: true,
+        renewsAt: sub?.renews_at || new Date().toISOString(),
+        durationDays: isYearly ? 365 : 30,
+      };
+    }
+
+    throw new Error(`Failed to record webhook event ledger: ${eventInsertError.message}`);
   }
 
   // 3. Fetch existing subscription to support additive early renewals

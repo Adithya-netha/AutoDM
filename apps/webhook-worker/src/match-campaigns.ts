@@ -125,8 +125,9 @@ async function loadCampaignsForMedia(
     }
 
     const campaigns = data || [];
-    // Cache active campaigns for 5 minutes (300s), or empty results for 60s
-    const ttl = campaigns.length > 0 ? 300 : 60;
+    // Cache active campaigns for 5 minutes (300s), or empty results for 10s
+    // (10s negative cache prevents prolonged lockouts when a creator posts a test comment right as campaign is saved)
+    const ttl = campaigns.length > 0 ? 300 : 10;
     await redis.set(cacheKey, JSON.stringify(campaigns), "EX", ttl);
     return campaigns;
   } finally {

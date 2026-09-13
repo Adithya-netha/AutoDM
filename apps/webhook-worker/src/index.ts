@@ -72,7 +72,13 @@ app.use(
   })
 );
 
+let isShuttingDown = false;
+let inFlightMatchingCount = 0;
+
 app.get("/health", async (_req, res) => {
+  if (isShuttingDown) {
+    return res.status(503).send("SHUTTING_DOWN");
+  }
   try {
     const pong = await redis.ping();
     const ok = pong === "PONG";
@@ -81,9 +87,6 @@ app.get("/health", async (_req, res) => {
     res.status(503).send("REDIS_DOWN");
   }
 });
-
-// In-flight concurrency limiter (protects memory during spikes)
-let inFlightMatchingCount = 0;
 
 // 0. Environment Validation on Startup
 if (!process.env.META_APP_SECRET || !process.env.META_WEBHOOK_VERIFY_TOKEN || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
@@ -127,6 +130,11 @@ app.get("/api/webhooks/meta", (req, res) => {
 
 // 2. POST ingestion
 app.post("/api/webhooks/meta", async (req: RequestWithRawBody, res: Response) => {
+  if (isShuttingDown) {
+    res.setHeader("Retry-After", "5");
+    return res.status(503).send("Server shutting down");
+  }
+
   try {
     const rawBody = req.rawBody;
     const signatureHeader = req.header("X-Hub-Signature-256") || null;
@@ -188,6 +196,11 @@ app.post("/api/webhooks/meta", async (req: RequestWithRawBody, res: Response) =>
 
 // 3. POST ingestion for Cashfree Payments Webhook
 app.post("/api/webhooks/cashfree", async (req: RequestWithRawBody, res: Response) => {
+  if (isShuttingDown) {
+    res.setHeader("Retry-After", "5");
+    return res.status(503).send("Server shutting down");
+  }
+
   try {
     const rawBody = req.rawBody;
     const signature = req.header("x-webhook-signature") || null;
@@ -327,16 +340,24 @@ const server = app.listen(port, () => {
   log.info(`Webhook worker listening on port ${port}`);
 });
 
-let isShuttingDown = false;
 const shutdown = async () => {
   if (isShuttingDown) return;
   isShuttingDown = true;
-  log.info("Shutting down webhook worker...");
+  log.info("Shutting down webhook worker, closing HTTP listener...");
   server.close();
+
+  // Wait for in-flight matching operations to complete (up to 10s grace period)
+  const drainDeadline = Date.now() + 10000;
+  while (inFlightMatchingCount > 0 && Date.now() < drainDeadline) {
+    log.info("Draining in-flight comment matching jobs...", { inFlight: inFlightMatchingCount });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+
   try {
     await sendQueue.close();
     await paymentQueue.close();
     await redis.quit();
+    log.info("All queues and connections closed cleanly");
   } catch (err) {
     log.error("Error during shutdown", { err });
   }

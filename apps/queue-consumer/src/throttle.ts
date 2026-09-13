@@ -36,6 +36,11 @@ export function createThrottles(config: ThrottleConfig) {
       return { success: res !== null };
     },
 
+    async releaseCommenterLimit(campaignId: string, commenterId: string): Promise<void> {
+      const key = `rl:commenter:${campaignId}:${commenterId}`;
+      await redis.del(key).catch(() => {});
+    },
+
     async checkAccountLimit(igAccountId: string): Promise<{ success: boolean; retryDelayMs?: number }> {
       const key = `rl:account:${igAccountId}:hour`;
       const now = Date.now();
