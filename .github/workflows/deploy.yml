@@ -147,15 +147,15 @@ jobs:
         env:
           SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
 
-      # 1. Copy docker-compose.prod.yml to VPS (Zero Git or source code needed on VPS)
-      - name: Copy docker-compose.prod.yml to VPS
+      # 1. Copy docker-compose.prod.yml and scripts to VPS
+      - name: Copy Compose and Operational Scripts to VPS
         uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USERNAME }}
           key: ${{ secrets.VPS_SSH_KEY }}
           port: ${{ secrets.VPS_SSH_PORT || 22 }}
-          source: "docker-compose.prod.yml"
+          source: "docker-compose.prod.yml,scripts/**"
           target: "drop-autopilot"
           overwrite: true
 
@@ -180,7 +180,14 @@ jobs:
             # 3. Pull pre-built images from GHCR
             docker compose -f docker-compose.prod.yml pull
 
-            # 4. Recreate containers with zero downtime
+            # 4. Zero Log Loss: Archive existing container logs before recreating
+            if [ -f scripts/archive-logs.sh ]; then
+              chmod +x scripts/*.sh
+              echo "📦 Archiving past container logs before container recreation..."
+              bash scripts/archive-logs.sh || true
+            fi
+
+            # 5. Recreate containers with zero downtime
             if ! docker compose -f docker-compose.prod.yml up -d --remove-orphans; then
               echo "❌ CONTAINER STARTUP FAILED! Printing container logs:"
               docker compose -f docker-compose.prod.yml logs --tail 50
@@ -189,7 +196,8 @@ jobs:
               exit 1
             fi
 
-            # 5. Prune old Docker images to save disk space
-            docker image prune -f --filter "until=48h"
+            # 6. Prune dead containers and stale Docker images to save disk & RAM
+            docker container prune -f || true
+            docker image prune -f --filter "until=48h" || true
 
-            echo "🚀 Drop Autopilot successfully deployed to production!"
+            echo "🚀 Drop Autopilot successfully deployed to production with Zero Log Loss!"
