@@ -9,7 +9,7 @@ import UpgradeButton from '@/components/payments/UpgradeButton';
 import CheckoutModal from '@/components/payments/CheckoutModal';
 import { getWebRedis, ensureConnected } from '@/lib/redis';
 import { resolveFullRegionalPricingBundle } from '@/lib/payments/geo';
-import { fetchCashfreePaymentLink, fetchCashfreeOrder } from '@/lib/payments/cashfree-client';
+import { fetchCashfreeOrder, fetchCashfreeOrderPayments } from '@/lib/payments/cashfree-client';
 import { getInstagramProfile } from '@/lib/ig-media';
 import {
   getDashboardUser,
@@ -44,7 +44,7 @@ function toConnectionStatus(value: string | null | undefined): ConnectionStatus 
 export default async function DashboardPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ upgrade?: string; payment?: string; link_id?: string; order_id?: string }>;
+  searchParams?: Promise<{ upgrade?: string; payment?: string; order_id?: string }>;
 }) {
   const resolvedSearchParams = await searchParams;
   const user = await getDashboardUser();
@@ -54,97 +54,69 @@ export default async function DashboardPage({
   }
 
   // 1. Instant fallback payment verification upon return from Cashfree (Secure & Idempotent)
-  if (resolvedSearchParams?.payment === 'success' || resolvedSearchParams?.link_id || resolvedSearchParams?.order_id) {
-    const linkId = resolvedSearchParams.link_id;
-    const orderId = resolvedSearchParams.order_id;
-    const targetId = linkId || orderId;
+  if (resolvedSearchParams?.payment === 'success' || resolvedSearchParams?.order_id) {
+    const orderId = resolvedSearchParams.order_id?.trim();
 
-    // Reject unreplaced template tokens (e.g. literal "{link_id}")
-    if (targetId && !targetId.includes('{')) {
+    // Reject missing or unreplaced template tokens (e.g. literal "{order_id}")
+    if (orderId && !orderId.includes('{')) {
       let shouldRedirect = false;
       try {
-        let isPaid = false;
-        let amount = 0;
-        let currency = 'INR';
-        let verifiedCustomerId: string | null = null;
-        let verifiedPaymentId = targetId;
-
-        if (linkId) {
-          const linkData = await fetchCashfreePaymentLink(linkId);
-          if (linkData?.link_status === 'PAID') {
-            // Exact binding: only fulfill when Cashfree confirms OUR user.id.
-            verifiedCustomerId = linkData?.customer_details?.customer_id || null;
-            if (verifiedCustomerId && verifiedCustomerId !== user.id) {
-              verifiedCustomerId = null;
-              isPaid = false;
-            } else {
-              isPaid = true;
-              amount = Number(linkData.link_amount_paid || linkData.link_amount || 0);
-              currency = linkData.link_currency || 'INR';
-            }
-          }
-        } else if (orderId) {
-          const payments = await fetchCashfreeOrder(orderId);
-          if (Array.isArray(payments)) {
-            const successPayment = payments.find(
-              (p: { payment_status?: string; cf_payment_id?: string | number; payment_amount?: number | string; payment_currency?: string }) =>
-                p.payment_status === 'SUCCESS'
-            );
-            if (successPayment) {
-              isPaid = true;
-              verifiedPaymentId = String(successPayment.cf_payment_id || targetId);
-              amount = Number(successPayment.payment_amount) || 0;
-              currency = successPayment.payment_currency || 'INR';
-              // Order IDs are `cf_{mo|yr}_{prefix}_{ts}` — exact prefix match only.
-              if (orderId && new RegExp(`^cf_(mo|yr)_${user.id.slice(0, 8)}_\\d+$`).test(orderId)) {
-                verifiedCustomerId = user.id;
-              }
-            }
-          }
-        }
-
-        // CRITICAL IDOR & OWNERSHIP PROTECTION:
-        // Target ID prefix must strictly match our user ID prefix AND
-        // if Cashfree returns customer_id, it must match user.id exactly.
         const expectedPrefix = user.id.slice(0, 8);
-        const idMatches =
-          (linkId && new RegExp(`^cf_(mo|yr)_${expectedPrefix}_\\d+$`).test(linkId)) ||
-          (orderId && new RegExp(`^cf_(mo|yr)_${expectedPrefix}_\\d+$`).test(orderId));
-        const customerMatches = verifiedCustomerId ? verifiedCustomerId === user.id : true;
-        const isOwner = Boolean(idMatches) && customerMatches;
+        const ownedPattern = new RegExp(`^cf_(mo|yr)_${expectedPrefix}_\\d+$`);
 
-        // Billing cycle is authoritative from order ID prefix set by our server at checkout
-        const isYearly = /^cf_yr_/.test(targetId);
+        if (ownedPattern.test(orderId)) {
+          const orderData = await fetchCashfreeOrder(orderId);
+          const isPaid = orderData?.order_status === 'PAID';
+          const customerMatches = orderData?.customer_details?.customer_id === user.id;
 
-        if (isPaid && isOwner) {
-          const supabaseAdmin = createServiceClient();
-          await fulfillProSubscription({
-            supabase: supabaseAdmin,
-            userId: user.id,
-            orderId: targetId,
-            paymentId: verifiedPaymentId,
-            provider: 'cashfree',
-            amount,
-            currency,
-            isYearly,
-          });
+          if (isPaid && customerMatches) {
+            let paymentId = String(orderData.cf_order_id || orderId);
+            let paymentMethod = 'cashfree';
+            const amount = Number(orderData.order_amount) || 0;
+            const currency = orderData.order_currency || 'INR';
+            const isYearly = /^cf_yr_/.test(orderId);
 
-          // Invalidate Redis subscription cache so the upgraded status is reflected immediately
-          try {
-            const redis = getWebRedis();
-            if (redis) {
-              await ensureConnected(redis);
-              await redis.del(`cache:subscription:${user.id}`);
+            try {
+              const payments = await fetchCashfreeOrderPayments(orderId);
+              const successPayment = payments.find((p) => p.payment_status === 'SUCCESS');
+              if (successPayment) {
+                paymentId = String(successPayment.cf_payment_id || paymentId);
+                paymentMethod = String(successPayment.payment_group || paymentMethod);
+              }
+            } catch {
+              // Fallback to order-level identifiers
             }
-          } catch {
-            // Redis cache will naturally expire via TTL
-          }
 
-          // Trigger a clean redirect so the layout and page re-render with the updated Pro subscription immediately
-          shouldRedirect = true;
+            const supabaseAdmin = createServiceClient();
+            await fulfillProSubscription({
+              supabase: supabaseAdmin,
+              userId: user.id,
+              orderId,
+              paymentId,
+              provider: 'cashfree',
+              amount,
+              currency,
+              isYearly,
+              paymentMethod,
+            });
+
+            // Invalidate Redis subscription cache so the upgraded status is reflected immediately
+            try {
+              const redis = getWebRedis();
+              if (redis) {
+                await ensureConnected(redis);
+                await redis.del(`cache:subscription:${user.id}`);
+              }
+            } catch {
+              // Redis cache will naturally expire via TTL
+            }
+
+            // Trigger clean redirect to remove ?order_id from URL and reload fresh Pro layout
+            shouldRedirect = true;
+          }
         }
       } catch (verifyErr) {
-        log.error('Instant payment activation error', { err: verifyErr, userId: user.id });
+        log.error('Instant payment activation error', { err: verifyErr, userId: user.id, orderId });
       }
 
       if (shouldRedirect) {

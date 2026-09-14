@@ -6,7 +6,7 @@ import { createNextServerClient } from "@AutoDM/db";
 import { createLogger, type BillingInterval } from "@AutoDM/shared";
 import { cookies, headers } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
-import { createCashfreePaymentLink } from "../../../../lib/payments/cashfree-client";
+import { createCashfreeOrder } from "../../../../lib/payments/cashfree-client";
 import { resolveRegionalPricing } from "../../../../lib/payments/geo";
 import { getSafeCanonicalOrigin } from "@/lib/safe-url";
 
@@ -26,8 +26,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized. Please sign in to upgrade." }, { status: 401 });
     }
 
-    // 2. Parse client input (billingCycle and optional phone) — NEVER trust client-provided prices
-    let body: { phone?: string; billingCycle?: string } = {};
+    // 2. Parse client input (billingCycle) — NEVER trust client-provided prices
+    let body: { billingCycle?: string } = {};
     try {
       body = await request.json();
     } catch {
@@ -63,38 +63,39 @@ export async function POST(request: NextRequest) {
       currency: regionalPlan.currency,
     });
 
-    // 4. Handle India / Cashfree Hosted Payment Link
+    // 4. Handle India / Cashfree Standard PG Order
     if (regionalPlan.isIndia || regionalPlan.provider === "cashfree") {
       if (!user.email) {
-        return NextResponse.json({ error: "An email address is required to create a payment link." }, { status: 400 });
+        return NextResponse.json({ error: "An email address is required to create a payment order." }, { status: 400 });
       }
       const cycleSuffix = billingCycle === "yearly" ? "yr" : "mo";
-      const linkId = `cf_${cycleSuffix}_${user.id.slice(0, 8)}_${Date.now()}`;
-      const returnUrl = `${appUrl}/dashboard?payment=success&link_id={link_id}`;
+      const orderId = `cf_${cycleSuffix}_${user.id.slice(0, 8)}_${Date.now()}`;
+      // Cashfree appends ?order_id=... automatically upon redirect
+      const returnUrl = `${appUrl}/dashboard?payment=success`;
       const notifyUrl = webhookWorkerUrl ? `${webhookWorkerUrl}/api/webhooks/cashfree` : undefined;
 
-      const linkResult = await createCashfreePaymentLink({
-        linkId,
-        linkAmount: regionalPlan.amount,
-        linkCurrency: regionalPlan.currency,
+      const orderResult = await createCashfreeOrder({
+        orderId,
+        orderAmount: regionalPlan.amount,
+        orderCurrency: regionalPlan.currency,
         customerId: user.id,
         customerEmail: user.email,
-        customerPhone: body.phone,
         customerName: user.user_metadata?.full_name || user.email?.split("@")[0] || "Drop Autopilot Creator",
         returnUrl,
         notifyUrl,
-        purpose: `Drop Autopilot Pro ${billingCycle === "yearly" ? `Yearly (${regionalPlan.discountPercent}% OFF)` : "Monthly"} (${regionalPlan.displayPrice})`,
+        orderNote: `Drop Autopilot Pro ${billingCycle === "yearly" ? `Yearly (${regionalPlan.discountPercent}% OFF)` : "Monthly"} (${regionalPlan.displayPrice})`,
       });
 
       return NextResponse.json({
         success: true,
         provider: "cashfree" as const,
         billingCycle,
-        paymentUrl: linkResult.linkUrl,
-        linkId: linkResult.linkId,
+        orderId: orderResult.orderId,
+        paymentSessionId: orderResult.paymentSessionId,
         amount: regionalPlan.amount,
         currency: regionalPlan.currency,
         symbol: regionalPlan.symbol,
+        mode: process.env.CASHFREE_ENV?.toUpperCase() === "PRODUCTION" ? "production" : "sandbox",
       });
     }
 

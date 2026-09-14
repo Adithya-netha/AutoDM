@@ -56,16 +56,45 @@ const nextConfig = {
       ...(customSupabaseOrigin ? [customSupabaseOrigin] : []),
     ].join(' ');
 
+    const scriptSrc = [
+      "'self'",
+      "'unsafe-inline'",
+      "https://sdk.cashfree.com",
+      "https://*.cashfree.com",
+      ...(isDev ? ["'unsafe-eval'"] : []),
+    ].join(' ');
+
+    const frameSrc = [
+      "'self'",
+      "https://sdk.cashfree.com",
+      "https://*.cashfree.com",
+      "https:", // Required for bank 3DS authentication challenge iframes
+    ].join(' ');
+
+    const styleSrc = [
+      "'self'",
+      "'unsafe-inline'",
+      "https://sdk.cashfree.com",
+    ].join(' ');
+
+    const formAction = [
+      "'self'",
+      "https://*.cashfree.com",
+      "https://*.cashfree.in",
+      "https:",
+    ].join(' ');
+
     const csp = [
       "default-src 'self'",
-      `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}`,
-      "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data: blob: https:",
+      `script-src ${scriptSrc}`,
+      `style-src ${styleSrc}`,
+      "img-src 'self' data: blob: https: https://sdk.cashfree.com",
       "font-src 'self' data: https://fonts.gstatic.com",
       `connect-src ${connectSrc}`,
+      `frame-src ${frameSrc}`,
+      `form-action ${formAction}`,
       "object-src 'none'",
       "base-uri 'self'",
-      "form-action 'self'",
       "frame-ancestors 'none'",
     ].join('; ');
 

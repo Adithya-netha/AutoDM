@@ -102,14 +102,14 @@ export default function PricingSection({
           {/* Pro */}
           <div className="rounded-2xl p-8 flex flex-col justify-between relative overflow-hidden text-white bg-brand-gradient shadow-brand-lg">
             <div className="absolute -top-24 right-0 w-64 h-48 rounded-full bg-white/15 blur-[80px] pointer-events-none" />
-            <span className="absolute top-5 right-5 text-[10px] font-extrabold tracking-widest bg-white text-brand-700 px-2.5 py-1 rounded-full shadow-sm">
-              COMING SOON
+            <span className="absolute top-5 right-5 text-[10px] font-extrabold tracking-widest bg-emerald-400 text-surface-950 px-2.5 py-1 rounded-full shadow-sm">
+              MOST POPULAR
             </span>
             <div className="space-y-6 relative">
               <div>
                 <div className="flex items-center gap-2">
                   <h3 className="text-sm font-bold uppercase tracking-[0.1em] text-white/80">Pro</h3>
-                  <span className="text-[10px] font-bold bg-white/20 text-white px-2 py-0.5 rounded-full">Coming Very Soon</span>
+                  <span className="text-[10px] font-bold bg-white/20 text-white px-2 py-0.5 rounded-full">Full Automation</span>
                 </div>
                 <div className="mt-2 flex items-baseline gap-2">
                   <span className="font-display text-5xl">
@@ -124,7 +124,7 @@ export default function PricingSection({
               <ul className="space-y-3 text-sm text-white/85">
                 {[
                   'Unlimited campaigns',
-                  'Unlimited DMs',
+                  '100,000 DMs / month',
                   'Priority < 1.5s delivery',
                   'Full logs + priority support',
                 ].map((f) => (
@@ -140,11 +140,11 @@ export default function PricingSection({
                 href="/login"
                 className="relative inline-flex items-center justify-center gap-2 w-full py-3 rounded-xl font-bold text-sm text-brand-700 bg-white hover:bg-brand-50 transition-all shadow-md"
               >
-                <span>Start Free Automations</span>
+                <span>Get Started with Pro</span>
                 <ArrowRightIcon className="w-3.5 h-3.5" />
               </Link>
-              <p className="text-center text-[11px] text-white/75 font-medium">
-                Pro is coming very soon ✨ Automate with 1,000 DMs/mo at zero cost today.
+              <p className="text-center text-[11px] text-white/80 font-medium">
+                Instant activation · Secured by Cashfree Payments
               </p>
             </div>
           </div>

@@ -1,5 +1,5 @@
 // apps/web/src/lib/payments/cashfree-client.ts
-// Direct, zero-dependency Cashfree PG and Payment Links API client for Next.js 15.
+// Direct, zero-dependency Cashfree PG API client for Next.js 15.
 
 import { createLogger } from "@AutoDM/shared";
 
@@ -17,96 +17,7 @@ function getCashfreeConfig() {
   return { appId, secretKey, isProduction, baseUrl, apiVersion };
 }
 
-export interface CreateCashfreeLinkParams {
-  linkId: string;
-  linkAmount: number;
-  linkCurrency?: string;
-  customerId: string;
-  customerEmail: string;
-  customerPhone?: string;
-  customerName?: string;
-  returnUrl: string;
-  notifyUrl?: string;
-  purpose?: string;
-}
-
-/**
- * Creates a secure, hosted payment link with Cashfree and returns the direct checkout link_url.
- * Zero external JavaScript SDKs required on client side!
- */
-export async function createCashfreePaymentLink(params: CreateCashfreeLinkParams) {
-  const { appId, secretKey, isProduction, baseUrl, apiVersion } = getCashfreeConfig();
-
-  if (!appId || !secretKey) {
-    throw new Error("Cashfree credentials missing on server. Please set CASHFREE_APP_ID and CASHFREE_SECRET_KEY in .env.");
-  }
-
-  // Format customer phone (Cashfree requires a 10-digit phone number)
-  let phone = (params.customerPhone || "").replace(/\D/g, "");
-  if (phone.length < 10) {
-    phone = "9999999999";
-  }
-  if (phone.length > 10) {
-    phone = phone.slice(-10);
-  }
-
-  const linkPayload = {
-    link_id: params.linkId,
-    link_amount: params.linkAmount,
-    link_currency: params.linkCurrency || "INR",
-    link_purpose: params.purpose || "Drop Autopilot Pro Plan",
-    customer_details: {
-      customer_id: params.customerId,
-      customer_email: params.customerEmail,
-      customer_phone: phone,
-      customer_name: params.customerName || "Drop Autopilot Creator",
-    },
-    link_meta: {
-      return_url: params.returnUrl,
-      ...(params.notifyUrl ? { notify_url: params.notifyUrl } : {}),
-      upi_intent: false,
-    },
-    link_auto_reminders: false,
-  };
-
-  log.info("Creating Cashfree Payment Link", {
-    url: `${baseUrl}/links`,
-    linkId: params.linkId,
-    amount: params.linkAmount,
-    currency: params.linkCurrency || "INR",
-    customerId: params.customerId,
-    environment: isProduction ? "PRODUCTION" : "SANDBOX",
-  });
-
-  const response = await fetch(`${baseUrl}/links`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-client-id": appId,
-      "x-client-secret": secretKey,
-      "x-api-version": apiVersion,
-    },
-    body: JSON.stringify(linkPayload),
-  });
-
-  const data = await response.json();
-
-  if (!response.ok || !data.link_url) {
-    log.error("Cashfree create payment link error", { status: response.status, data });
-    throw new Error(data.message || data.error || `Cashfree error (${response.status}): ${JSON.stringify(data)}`);
-  }
-
-  return {
-    linkId: data.link_id || data.cf_link_id || params.linkId,
-    linkUrl: data.link_url,
-    linkStatus: data.link_status,
-  };
-}
-
-/**
- * Creates a payment order on Cashfree and returns the payment_session_id.
- */
-export async function createCashfreeOrder(params: {
+export interface CreateCashfreeOrderParams {
   orderId: string;
   orderAmount: number;
   orderCurrency?: string;
@@ -117,11 +28,60 @@ export async function createCashfreeOrder(params: {
   returnUrl: string;
   notifyUrl?: string;
   orderNote?: string;
-}) {
-  const { appId, secretKey, baseUrl, apiVersion } = getCashfreeConfig();
+}
+
+export interface CashfreeOrderResponse {
+  orderId: string;
+  paymentSessionId: string;
+  orderStatus: string;
+  orderAmount: number;
+  orderCurrency: string;
+}
+
+export interface CashfreeOrderEntity {
+  order_id: string;
+  cf_order_id: string | number;
+  order_status: "PAID" | "ACTIVE" | "EXPIRED" | string;
+  order_amount: number;
+  order_currency: string;
+  customer_details?: {
+    customer_id?: string;
+    customer_name?: string | null;
+    customer_email?: string | null;
+    customer_phone?: string | null;
+  };
+  order_meta?: {
+    return_url?: string;
+    notify_url?: string;
+  };
+  created_at?: string;
+}
+
+export interface CashfreePaymentEntity {
+  cf_payment_id: string | number;
+  order_id: string;
+  payment_amount: number;
+  payment_currency: string;
+  payment_status: "SUCCESS" | "FAILED" | "PENDING" | "USER_DROPPED" | "CANCELLED" | "VOID" | string;
+  payment_time?: string;
+  payment_group?: string;
+  payment_method?: Record<string, unknown>;
+  error_details?: {
+    error_code?: string;
+    error_reason?: string;
+    error_source?: string;
+    error_description?: string;
+  };
+}
+
+/**
+ * Creates a standard Payment Gateway order on Cashfree and returns the payment_session_id.
+ */
+export async function createCashfreeOrder(params: CreateCashfreeOrderParams): Promise<CashfreeOrderResponse> {
+  const { appId, secretKey, baseUrl, apiVersion, isProduction } = getCashfreeConfig();
 
   if (!appId || !secretKey) {
-    throw new Error("Cashfree credentials missing on server.");
+    throw new Error("Cashfree credentials missing on server. Please set CASHFREE_APP_ID and CASHFREE_SECRET_KEY in environment.");
   }
 
   let phone = (params.customerPhone || "").replace(/\D/g, "");
@@ -145,6 +105,14 @@ export async function createCashfreeOrder(params: {
     order_note: params.orderNote || "Drop Autopilot Pro Creator Plan",
   };
 
+  log.info("Creating Cashfree Order", {
+    orderId: params.orderId,
+    amount: params.orderAmount,
+    currency: params.orderCurrency || "INR",
+    customerId: params.customerId,
+    environment: isProduction ? "PRODUCTION" : "SANDBOX",
+  });
+
   const response = await fetch(`${baseUrl}/orders`, {
     method: "POST",
     headers: {
@@ -159,7 +127,11 @@ export async function createCashfreeOrder(params: {
   const data = await response.json();
 
   if (!response.ok || !data.payment_session_id) {
-    log.error("Cashfree order creation API error", { status: response.status, data });
+    log.error("Cashfree order creation API error", {
+      status: response.status,
+      code: data.code || data.error_code,
+      message: data.message,
+    });
     throw new Error(data.message || data.error || `Cashfree error (${response.status})`);
   }
 
@@ -167,13 +139,50 @@ export async function createCashfreeOrder(params: {
     orderId: data.order_id,
     paymentSessionId: data.payment_session_id,
     orderStatus: data.order_status,
+    orderAmount: Number(data.order_amount) || params.orderAmount,
+    orderCurrency: data.order_currency || params.orderCurrency || "INR",
   };
 }
 
 /**
- * Fetches order payment status directly from Cashfree PG API for validation.
+ * Fetches order entity directly from Cashfree PG API (GET /pg/orders/{order_id}).
+ * Authoritative check for order_status === 'PAID'.
  */
-export async function fetchCashfreeOrder(orderId: string) {
+export async function fetchCashfreeOrder(orderId: string): Promise<CashfreeOrderEntity> {
+  const { appId, secretKey, baseUrl, apiVersion } = getCashfreeConfig();
+
+  if (!appId || !secretKey) {
+    throw new Error("Cashfree credentials missing on server.");
+  }
+
+  const response = await fetch(`${baseUrl}/orders/${encodeURIComponent(orderId)}`, {
+    method: "GET",
+    headers: {
+      "x-client-id": appId,
+      "x-client-secret": secretKey,
+      "x-api-version": apiVersion,
+    },
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    log.error("Cashfree fetch order error", {
+      status: response.status,
+      orderId,
+      code: data.code || data.error_code,
+      message: data.message,
+    });
+    throw new Error(data.message || `Failed to fetch order ${orderId}`);
+  }
+
+  return data as CashfreeOrderEntity;
+}
+
+/**
+ * Fetches payment attempts for an order from Cashfree PG API (GET /pg/orders/{order_id}/payments).
+ */
+export async function fetchCashfreeOrderPayments(orderId: string): Promise<CashfreePaymentEntity[]> {
   const { appId, secretKey, baseUrl, apiVersion } = getCashfreeConfig();
 
   if (!appId || !secretKey) {
@@ -192,39 +201,14 @@ export async function fetchCashfreeOrder(orderId: string) {
   const data = await response.json();
 
   if (!response.ok) {
-    log.error("Cashfree fetch order payments error", { status: response.status, data });
-    throw new Error(data.message || "Failed to fetch payments for order");
+    log.error("Cashfree fetch order payments error", {
+      status: response.status,
+      orderId,
+      code: data.code || data.error_code,
+      message: data.message,
+    });
+    throw new Error(data.message || `Failed to fetch payments for order ${orderId}`);
   }
 
-  return data;
+  return Array.isArray(data) ? (data as CashfreePaymentEntity[]) : [];
 }
-
-/**
- * Fetches payment link details from Cashfree to verify fulfillment on return.
- */
-export async function fetchCashfreePaymentLink(linkId: string) {
-  const { appId, secretKey, baseUrl, apiVersion } = getCashfreeConfig();
-
-  if (!appId || !secretKey) {
-    throw new Error("Cashfree credentials missing on server.");
-  }
-
-  const response = await fetch(`${baseUrl}/links/${encodeURIComponent(linkId)}`, {
-    method: "GET",
-    headers: {
-      "x-client-id": appId,
-      "x-client-secret": secretKey,
-      "x-api-version": apiVersion,
-    },
-  });
-
-  const data = await response.json();
-
-  if (!response.ok) {
-    log.error("Cashfree fetch payment link error", { status: response.status, data });
-    throw new Error(data.message || "Failed to fetch payment link");
-  }
-
-  return data;
-}
-
