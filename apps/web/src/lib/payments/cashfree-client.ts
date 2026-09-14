@@ -28,6 +28,7 @@ export interface CreateCashfreeOrderParams {
   returnUrl: string;
   notifyUrl?: string;
   orderNote?: string;
+  orderExpiryMinutes?: number;
 }
 
 export interface CashfreeOrderResponse {
@@ -88,6 +89,9 @@ export async function createCashfreeOrder(params: CreateCashfreeOrderParams): Pr
   if (phone.length < 10) phone = "9999999999";
   if (phone.length > 10) phone = phone.slice(-10);
 
+  const expiryMinutes = params.orderExpiryMinutes ?? 40;
+  const orderExpiryTime = new Date(Date.now() + expiryMinutes * 60 * 1000).toISOString();
+
   const orderPayload = {
     order_id: params.orderId,
     order_amount: params.orderAmount,
@@ -102,6 +106,7 @@ export async function createCashfreeOrder(params: CreateCashfreeOrderParams): Pr
       return_url: params.returnUrl,
       ...(params.notifyUrl ? { notify_url: params.notifyUrl } : {}),
     },
+    order_expiry_time: orderExpiryTime,
     order_note: params.orderNote || "Drop Autopilot Pro Creator Plan",
   };
 
@@ -110,6 +115,7 @@ export async function createCashfreeOrder(params: CreateCashfreeOrderParams): Pr
     amount: params.orderAmount,
     currency: params.orderCurrency || "INR",
     customerId: params.customerId,
+    expiryTime: orderExpiryTime,
     environment: isProduction ? "PRODUCTION" : "SANDBOX",
   });
 

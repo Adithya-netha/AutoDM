@@ -84,6 +84,7 @@ export async function POST(request: NextRequest) {
         returnUrl,
         notifyUrl,
         orderNote: `Drop Autopilot Pro ${billingCycle === "yearly" ? `Yearly (${regionalPlan.discountPercent}% OFF)` : "Monthly"} (${regionalPlan.displayPrice})`,
+        orderExpiryMinutes: 40,
       });
 
       return NextResponse.json({
