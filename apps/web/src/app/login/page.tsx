@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   signInWithPassword,
+  signInWithGoogle,
   signUpWithPassword,
   resendVerificationEmail,
   verifySignupOtp,
@@ -20,6 +21,7 @@ import {
   KeyIcon,
   EyeIcon,
   EyeOffIcon,
+  GoogleIcon,
 } from '@/components/icons';
 import BrandLogo from '@/components/BrandLogo';
 
@@ -28,6 +30,7 @@ type AuthMode = 'password_login' | 'password_signup' | 'forgot_password';
 const QUERY_ERROR_MESSAGES: Record<string, string> = {
   'auth-callback-failed': 'Password reset link is invalid or has expired. Please request a new one.',
   'otp-required': 'Please enter the 6-digit verification code sent to your email to activate your account.',
+  'oauth-failed': 'Could not sign in with Google. Please try again.',
   unauthorized: 'Please sign in to access your dashboard.',
   'session-expired': 'Your session has expired. Please sign in again to continue.',
 };
@@ -81,6 +84,7 @@ function LoginForm() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
 
@@ -212,6 +216,31 @@ function LoginForm() {
       setOtpError(formatAuthErrorMessage(err));
     } finally {
       setIsVerifyingOtp(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    if (status === 'loading' || isGoogleLoading) return;
+    setIsGoogleLoading(true);
+    setStatus('idle');
+    setErrorMessage('');
+    try {
+      const res = await signInWithGoogle();
+      if (res?.error) {
+        setStatus('error');
+        setErrorMessage(res.error);
+        setIsGoogleLoading(false);
+      } else if (res?.url) {
+        window.location.href = res.url;
+      } else {
+        setStatus('error');
+        setErrorMessage('Failed to initialize Google login. Please try again.');
+        setIsGoogleLoading(false);
+      }
+    } catch (err: unknown) {
+      setStatus('error');
+      setErrorMessage(formatAuthErrorMessage(err));
+      setIsGoogleLoading(false);
     }
   };
 
@@ -565,6 +594,39 @@ function LoginForm() {
                 </p>
               </div>
 
+              {/* Google OAuth Button */}
+              <button
+                type="button"
+                id="google-signin-btn"
+                onClick={handleGoogleSignIn}
+                disabled={status === 'loading' || isGoogleLoading}
+                className="w-full flex items-center justify-center gap-3 py-3 px-4 rounded-xl border border-surface-200 bg-white hover:bg-surface-50 text-surface-700 font-semibold text-sm shadow-card hover:shadow-brand-sm transition-all duration-150 cursor-pointer disabled:opacity-50"
+              >
+                {isGoogleLoading ? (
+                  <>
+                    <span className="w-4 h-4 rounded-full border-2 border-surface-300 border-t-surface-700 animate-spin" />
+                    <span>Connecting to Google…</span>
+                  </>
+                ) : (
+                  <>
+                    <GoogleIcon className="w-5 h-5 shrink-0" />
+                    <span>Continue with Google</span>
+                  </>
+                )}
+              </button>
+
+              {/* Divider */}
+              <div className="relative my-6 text-center">
+                <div className="absolute inset-0 flex items-center">
+                  <div className="w-full border-t border-surface-200" />
+                </div>
+                <div className="relative flex justify-center text-xs">
+                  <span className="bg-surface-50 px-3 text-surface-400 font-medium">
+                    or continue with email
+                  </span>
+                </div>
+              </div>
+
               {/* Mode tabs */}
               <div className="flex p-1 rounded-xl bg-surface-100 border border-surface-200 mb-7">
                 <button
@@ -614,7 +676,7 @@ function LoginForm() {
                     <AlertTriangleIcon className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                     <div>
                       <span className="font-bold block">Email not verified yet</span>
-                      <span>Please check your inbox or request a new verification link below.</span>
+                      <span>Please check your inbox for your 6-digit verification code or request a new one below.</span>
                     </div>
                   </div>
                   <button
@@ -631,7 +693,7 @@ function LoginForm() {
                     ) : resendCooldown > 0 ? (
                       <span>Resend in {resendCooldown}s</span>
                     ) : (
-                      <span>Resend Verification Email</span>
+                      <span>Resend Verification Code</span>
                     )}
                   </button>
                   {resendFeedback && (

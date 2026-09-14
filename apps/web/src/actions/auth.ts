@@ -212,6 +212,35 @@ export async function signInWithPassword(email: string, password: string): Promi
   return { success: true };
 }
 
+/**
+ * Initiates Google OAuth via Supabase PKCE flow.
+ * Returns the authorization URL for client redirection.
+ */
+export async function signInWithGoogle(): Promise<{ url?: string; error?: string }> {
+  const cookieStore = await cookies();
+  const supabase = createNextServerClient(cookieStore);
+  const appUrl = getValidatedAppUrl();
+
+  const { data, error } = await supabase.auth.signInWithOAuth({
+    provider: 'google',
+    options: {
+      redirectTo: `${appUrl}/auth/callback`,
+      queryParams: {
+        access_type: 'offline',
+        prompt: 'select_account',
+      },
+    },
+  });
+
+  if (error || !data?.url) {
+    log.error('Failed to initiate Google OAuth sign-in', { error: error?.message });
+    return { error: error?.message || 'Failed to initialize Google login. Please try again.' };
+  }
+
+  log.info('Google OAuth authorization URL created successfully');
+  return { url: data.url };
+}
+
 export async function signUpWithPassword(email: string, password: string): Promise<{
   success?: boolean;
   error?: string;

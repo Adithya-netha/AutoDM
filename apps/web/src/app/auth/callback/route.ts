@@ -19,6 +19,14 @@ export async function GET(request: Request) {
   const cookieStore = await cookies();
   const supabase = createNextServerClient(cookieStore);
 
+  // Handle OAuth provider error returns (e.g. user cancelled Google OAuth consent)
+  const errorParam = searchParams.get('error');
+  const errorDescription = searchParams.get('error_description');
+  if (errorParam) {
+    log.warn('OAuth provider error received during auth callback', { error: errorParam, errorDescription });
+    return NextResponse.redirect(getSafeCanonicalUrl('/login?error=oauth-failed', request));
+  }
+
   // Reject signup/magiclink verification attempts — signup email verification is strictly via in-app 6-digit OTP
   if (type === 'signup' || type === 'magiclink') {
     log.warn('Magic link verification attempt rejected — account verification requires 6-digit OTP in the app', { type });
