@@ -7,6 +7,7 @@ import {
   signInWithPassword,
   signUpWithPassword,
   resendVerificationEmail,
+  verifySignupOtp,
   requestPasswordReset,
 } from '@/actions/auth';
 import {
@@ -85,6 +86,9 @@ function LoginForm() {
 
   // Email verification screen state
   const [awaitingVerificationEmail, setAwaitingVerificationEmail] = useState<string | null>(null);
+  const [otpCode, setOtpCode] = useState('');
+  const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
+  const [otpError, setOtpError] = useState<string | null>(null);
   const [awaitingResetEmail, setAwaitingResetEmail] = useState<string | null>(null);
   const [unconfirmedEmailPrompt, setUnconfirmedEmailPrompt] = useState<string | null>(null);
   const [resendCooldown, setResendCooldown] = useState(0);
@@ -132,9 +136,11 @@ function LoginForm() {
         }
         const res = await signInWithPassword(email, password);
         if (res?.error === 'email_not_confirmed') {
-          setStatus('error');
-          setUnconfirmedEmailPrompt(res.email || email);
-          setErrorMessage('Your email address is not verified yet.');
+          setStatus('idle');
+          setAwaitingVerificationEmail(res.email || email);
+          setResendCooldown(60);
+          setResendFeedback('Your email is not verified yet. Please enter the 6-digit code sent to your inbox.');
+          return;
         } else if (res?.error) {
           setStatus('error');
           setErrorMessage(res.error);
@@ -184,16 +190,42 @@ function LoginForm() {
     }
   };
 
+  const handleVerifyOtp = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!awaitingVerificationEmail) return;
+    const cleanCode = otpCode.trim().replace(/\D/g, '');
+    if (cleanCode.length !== 6) {
+      setOtpError('Please enter the complete 6-digit verification code.');
+      return;
+    }
+    setIsVerifyingOtp(true);
+    setOtpError(null);
+    try {
+      const res = await verifySignupOtp(awaitingVerificationEmail, cleanCode);
+      if (res?.error) {
+        setOtpError(res.error);
+      } else if (res?.success) {
+        router.refresh();
+        router.push('/dashboard');
+      }
+    } catch (err: unknown) {
+      setOtpError(formatAuthErrorMessage(err));
+    } finally {
+      setIsVerifyingOtp(false);
+    }
+  };
+
   const handleResendVerification = async (targetEmail: string) => {
     if (resendCooldown > 0 || isResending) return;
     setIsResending(true);
     setResendFeedback(null);
+    setOtpError(null);
     try {
       const res = await resendVerificationEmail(targetEmail);
       if (res?.error) {
         setResendFeedback(res.error);
       } else {
-        setResendFeedback('Verification email sent! Please check your inbox.');
+        setResendFeedback('A new 6-digit verification code has been sent to your inbox.');
         setResendCooldown(60);
       }
     } catch {
@@ -284,27 +316,31 @@ function LoginForm() {
 
         <div className="w-full max-w-[420px] relative z-10 animate-fade-in">
 
-          {/* ── View 1: Awaiting Email Verification (Post Signup) ── */}
+          {/* ── View 1: 6-Digit OTP Verification (Post Signup) ── */}
           {awaitingVerificationEmail ? (
-            <div className="bg-white rounded-2xl border border-surface-200 p-8 shadow-card text-center space-y-6">
+            <div className="bg-white rounded-2xl border border-surface-200 p-8 shadow-card text-center space-y-6 animate-fade-in">
               <div className="w-16 h-16 mx-auto rounded-2xl bg-brand-50 border border-brand-100 flex items-center justify-center text-brand-600 shadow-sm">
-                <MailIcon className="w-8 h-8" />
+                <ShieldCheckIcon className="w-8 h-8" />
               </div>
 
               <div className="space-y-2">
                 <h1 className="text-2xl font-extrabold text-surface-900 tracking-tight">
-                  Verify your email
+                  Enter verification code
                 </h1>
                 <p className="text-xs text-surface-500 leading-relaxed">
-                  We sent a confirmation link to:
+                  We sent a 6-digit verification code to:
                 </p>
                 <div className="font-mono text-sm font-semibold text-surface-900 bg-surface-100/80 px-3 py-1.5 rounded-lg break-all">
                   {awaitingVerificationEmail}
                 </div>
-                <p className="text-xs text-surface-500 leading-relaxed pt-1">
-                  Click the link inside the email to verify your account and automatically open your dashboard.
-                </p>
               </div>
+
+              {otpError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-xs font-medium text-left flex items-start gap-2">
+                  <AlertTriangleIcon className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{otpError}</span>
+                </div>
+              )}
 
               {resendFeedback && (
                 <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-medium">
@@ -312,22 +348,64 @@ function LoginForm() {
                 </div>
               )}
 
+              <form onSubmit={handleVerifyOtp} className="space-y-4 pt-1">
+                <div className="space-y-1.5 text-left">
+                  <label htmlFor="otp-input" className="block text-xs font-semibold text-surface-600 uppercase tracking-wider text-center">
+                    6-Digit Verification Code
+                  </label>
+                  <input
+                    id="otp-input"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    value={otpCode}
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/\D/g, '').slice(0, 6);
+                      setOtpCode(val);
+                      if (val.length === 6) {
+                        setOtpError(null);
+                      }
+                    }}
+                    placeholder="• • • • • •"
+                    className="w-full text-center font-mono text-2xl font-bold tracking-[0.5em] py-3 rounded-xl border border-surface-200 bg-surface-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 transition-all text-surface-900 placeholder:text-surface-300"
+                    disabled={isVerifyingOtp}
+                    autoFocus
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isVerifyingOtp || otpCode.replace(/\D/g, '').length !== 6}
+                  className="btn-brand w-full justify-center py-3 text-sm font-bold shadow-brand-md cursor-pointer disabled:opacity-50 transition-all"
+                >
+                  {isVerifyingOtp ? (
+                    <>
+                      <div className="w-4 h-4 rounded-full border-2 border-white/30 border-t-white animate-spin" />
+                      <span>Verifying code…</span>
+                    </>
+                  ) : (
+                    'Verify & Open Dashboard →'
+                  )}
+                </button>
+              </form>
+
               <div className="space-y-3 pt-2">
                 <button
                   type="button"
                   onClick={() => handleResendVerification(awaitingVerificationEmail)}
                   disabled={resendCooldown > 0 || isResending}
-                  className="w-full btn-secondary py-2.5 text-xs font-semibold disabled:opacity-50"
+                  className="w-full btn-secondary py-2.5 text-xs font-semibold disabled:opacity-50 cursor-pointer"
                 >
                   {isResending ? (
                     <>
                       <RefreshCwIcon className="w-3.5 h-3.5 animate-spin" />
-                      <span>Sending email…</span>
+                      <span>Sending new code…</span>
                     </>
                   ) : resendCooldown > 0 ? (
-                    <span>Resend email in {resendCooldown}s</span>
+                    <span>Resend code in {resendCooldown}s</span>
                   ) : (
-                    <span>Resend verification email</span>
+                    <span>Resend 6-digit code</span>
                   )}
                 </button>
 
@@ -335,6 +413,8 @@ function LoginForm() {
                   type="button"
                   onClick={() => {
                     setAwaitingVerificationEmail(null);
+                    setOtpCode('');
+                    setOtpError(null);
                     setMode('password_login');
                   }}
                   className="text-xs font-semibold text-surface-400 hover:text-surface-700 transition-colors block mx-auto cursor-pointer"

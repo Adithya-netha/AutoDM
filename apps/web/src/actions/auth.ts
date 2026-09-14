@@ -245,6 +245,7 @@ export async function signUpWithPassword(email: string, password: string): Promi
     },
   });
 
+  const otpCode = data?.properties?.email_otp;
   const verificationUrl = buildAuthCallbackUrl({
     appUrl,
     hashedToken: data?.properties?.hashed_token,
@@ -266,10 +267,11 @@ export async function signUpWithPassword(email: string, password: string): Promi
     };
   }
 
-  // 3. Dispatch verification email via Resend
-  if (verificationUrl) {
+  // 3. Dispatch verification email with 6-digit OTP via Resend
+  if (otpCode || verificationUrl) {
     const emailResult = await sendSignupVerificationEmail({
       to: cleanEmail,
+      otpCode,
       verificationUrl,
     });
 
@@ -281,7 +283,7 @@ export async function signUpWithPassword(email: string, password: string): Promi
     }
   }
 
-  log.info('Signup verification dispatched via Resend');
+  log.info('Signup verification dispatched with OTP via Resend');
   return { success: true, email: cleanEmail, needsVerification: true };
 }
 
@@ -303,6 +305,7 @@ export async function resendVerificationEmail(email: string): Promise<{
   const appUrl = getValidatedAppUrl();
   const supabaseAdmin = createServiceClient();
 
+  // Generate verification link and 6-digit OTP
   const { data, error } = await supabaseAdmin.auth.admin.generateLink({
     type: 'magiclink',
     email: cleanEmail,
@@ -311,21 +314,23 @@ export async function resendVerificationEmail(email: string): Promise<{
     },
   });
 
-  if (error || (!data?.properties?.hashed_token && !data?.properties?.action_link)) {
+  if (error || (!data?.properties?.email_otp && !data?.properties?.hashed_token)) {
     // Anti-enumeration: return success to avoid leaking user existence
-    log.warn('Resend verification link generation rejected', { error: error?.message });
+    log.warn('Resend verification OTP generation rejected', { error: error?.message });
     return { success: true };
   }
 
+  const otpCode = data?.properties?.email_otp;
   const verificationUrl = buildAuthCallbackUrl({
     appUrl,
     hashedToken: data?.properties?.hashed_token,
     fallbackActionLink: data?.properties?.action_link,
-    type: 'email',
+    type: 'signup',
   });
 
   const emailResult = await sendSignupVerificationEmail({
     to: cleanEmail,
+    otpCode,
     verificationUrl,
   });
 
@@ -333,7 +338,80 @@ export async function resendVerificationEmail(email: string): Promise<{
     return { error: 'Failed to send verification email. Please try again later.' };
   }
 
-  log.info('Verification email resent via Resend');
+  log.info('Verification OTP resent via Resend');
+  return { success: true };
+}
+
+/**
+ * Verifies a 6-digit signup OTP code and activates the user session.
+ */
+export async function verifySignupOtp(
+  email: string,
+  otpCode: string
+): Promise<{
+  success?: boolean;
+  error?: string;
+}> {
+  const cleanEmail = email.trim().toLowerCase();
+  const cleanOtp = otpCode.trim().replace(/\D/g, '');
+
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return { error: 'Please enter a valid email address.' };
+  }
+
+  if (!cleanOtp || cleanOtp.length !== 6) {
+    return { error: 'Please enter a complete 6-digit verification code.' };
+  }
+
+  // Rate-limit OTP attempts to prevent brute-forcing (5 attempts per window)
+  const rateLimit = await checkAuthRateLimit(`otp:${cleanEmail}`);
+  if (!rateLimit.allowed) {
+    return { error: rateLimit.error };
+  }
+
+  const cookieStore = await cookies();
+  const supabase = createNextServerClient(cookieStore);
+
+  // 1. Try verifying with type 'signup'
+  let { data, error } = await supabase.auth.verifyOtp({
+    email: cleanEmail,
+    token: cleanOtp,
+    type: 'signup',
+  });
+
+  // 2. If 'signup' fails, fallback to 'email' or 'magiclink'
+  if (error) {
+    const fallbackEmail = await supabase.auth.verifyOtp({
+      email: cleanEmail,
+      token: cleanOtp,
+      type: 'email',
+    });
+    if (fallbackEmail.data?.session) {
+      data = fallbackEmail.data;
+      error = null;
+    } else {
+      const fallbackMagic = await supabase.auth.verifyOtp({
+        email: cleanEmail,
+        token: cleanOtp,
+        type: 'magiclink',
+      });
+      if (fallbackMagic.data?.session) {
+        data = fallbackMagic.data;
+        error = null;
+      }
+    }
+  }
+
+  if (error || !data?.session) {
+    log.warn('OTP verification failed', { email: cleanEmail, error: error?.message });
+    return { error: 'Invalid or expired verification code. Please check your 6-digit code or request a new one.' };
+  }
+
+  // Clear rate limits upon successful verification
+  await clearEmailAuthRateLimit(`otp:${cleanEmail}`);
+  await clearEmailAuthRateLimit(cleanEmail);
+
+  log.info('OTP verification successful, user session active', { userId: data.user?.id });
   return { success: true };
 }
 

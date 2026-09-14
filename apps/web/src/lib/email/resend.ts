@@ -32,7 +32,8 @@ export interface SendEmailResult {
  */
 export async function sendSignupVerificationEmail(params: {
   to: string;
-  verificationUrl: string;
+  otpCode?: string;
+  verificationUrl?: string;
 }): Promise<SendEmailResult> {
   const resend = getResendClient();
   const from = process.env.RESEND_FROM_EMAIL || 'Drop Autopilot <team@dropautopilot.com>';
@@ -45,6 +46,7 @@ export async function sendSignupVerificationEmail(params: {
 
   const { html, text } = renderSignupVerificationEmail({
     email: params.to,
+    otpCode: params.otpCode,
     verificationUrl: params.verificationUrl,
   });
 

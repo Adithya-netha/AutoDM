@@ -3,13 +3,16 @@
 
 export interface VerificationEmailProps {
   email: string;
-  verificationUrl: string;
+  otpCode?: string;
+  verificationUrl?: string;
 }
 
 export interface PasswordResetEmailProps {
   email: string;
   resetUrl: string;
 }
+
+const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://dropautopilot.com';
 
 /**
  * Escapes unsafe HTML characters to prevent XSS in email clients.
@@ -25,10 +28,12 @@ function escapeHtml(str: string): string {
 
 export function renderSignupVerificationEmail({
   email,
+  otpCode,
   verificationUrl,
 }: VerificationEmailProps): { html: string; text: string } {
   const safeEmail = escapeHtml(email);
-  const safeUrl = escapeHtml(verificationUrl);
+  const safeOtp = otpCode ? escapeHtml(otpCode.trim()) : '';
+  const safeUrl = verificationUrl ? escapeHtml(verificationUrl) : '';
 
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -69,18 +74,17 @@ export function renderSignupVerificationEmail({
       font-size: 18px;
       font-weight: 800;
       letter-spacing: -0.5px;
-    }
-    .logo-badge {
       display: inline-block;
-      width: 28px;
-      height: 28px;
-      line-height: 28px;
-      border-radius: 8px;
-      background: rgba(255, 255, 255, 0.2);
-      color: #ffffff;
-      font-size: 14px;
-      margin-right: 8px;
       vertical-align: middle;
+    }
+    .logo-img {
+      display: inline-block;
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      vertical-align: middle;
+      margin-right: 8px;
+      border: 0;
     }
     .content {
       padding: 32px 28px;
@@ -98,9 +102,25 @@ export function renderSignupVerificationEmail({
       color: #57534e;
       margin: 0 0 20px 0;
     }
-    .btn-container {
+    .otp-container {
       text-align: center;
       margin: 28px 0;
+    }
+    .otp-badge {
+      display: inline-block;
+      background-color: #f5f5f4;
+      border: 2px dashed #d6d3d1;
+      border-radius: 14px;
+      padding: 16px 28px;
+      letter-spacing: 8px;
+      font-family: 'Courier New', Courier, monospace;
+      font-size: 32px;
+      font-weight: 800;
+      color: #1c1917;
+    }
+    .btn-container {
+      text-align: center;
+      margin: 20px 0 28px 0;
     }
     .btn {
       display: inline-block;
@@ -112,27 +132,6 @@ export function renderSignupVerificationEmail({
       padding: 13px 28px;
       border-radius: 12px;
       box-shadow: 0 4px 14px rgba(214, 41, 118, 0.3);
-    }
-    .fallback-box {
-      margin-top: 24px;
-      padding: 14px 16px;
-      background-color: #f5f5f4;
-      border-radius: 10px;
-      border: 1px solid #e7e5e4;
-      word-break: break-all;
-    }
-    .fallback-label {
-      font-size: 11px;
-      color: #78716c;
-      font-weight: 600;
-      margin-bottom: 4px;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-    }
-    .fallback-url {
-      font-size: 12px;
-      color: #C22665;
-      font-family: monospace;
     }
     .footer {
       padding: 20px 28px;
@@ -149,29 +148,40 @@ export function renderSignupVerificationEmail({
   <div class="wrapper">
     <div class="container">
       <div class="header">
-        <span class="logo-badge">✈</span>
+        <img src="${appUrl}/favicon.svg" alt="Drop Autopilot" class="logo-img" width="32" height="32" />
         <span class="brand-name">Drop Autopilot</span>
       </div>
       <div class="content">
         <h1>Verify your email address</h1>
         <p>
-          Welcome to Drop Autopilot! Please confirm that <strong>${safeEmail}</strong> belongs to you by clicking the button below. Once verified, your account will be activated immediately.
+          Welcome to Drop Autopilot! Please enter the 6-digit verification code below to verify that <strong>${safeEmail}</strong> belongs to you.
         </p>
 
+        ${safeOtp ? `
+        <div class="otp-container">
+          <div style="font-size: 12px; font-weight: 700; color: #78716c; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px;">
+            Your Verification Code
+          </div>
+          <div class="otp-badge">
+            ${safeOtp}
+          </div>
+          <div style="font-size: 12px; color: #78716c; margin-top: 8px;">
+            Enter this code on the verification screen to activate your account.
+          </div>
+        </div>
+        ` : ''}
+
+        ${safeUrl ? `
         <div class="btn-container">
           <a href="${safeUrl}" class="btn" target="_blank" rel="noopener noreferrer">
             Verify &amp; Activate Account →
           </a>
         </div>
+        ` : ''}
 
         <p style="font-size: 13px; color: #78716c; margin-bottom: 0;">
-          This verification link is valid for <strong>10 minutes</strong>. If you did not create a Drop Autopilot account, you can safely ignore this email.
+          This verification code is valid for <strong>10 minutes</strong>. If you did not create a Drop Autopilot account, you can safely ignore this email.
         </p>
-
-        <div class="fallback-box">
-          <div class="fallback-label">Or copy &amp; paste this link in your browser:</div>
-          <div class="fallback-url">${safeUrl}</div>
-        </div>
       </div>
       <div class="footer">
         © ${new Date().getFullYear()} Drop Autopilot. Official Instagram Graph API Automation.<br>
@@ -184,11 +194,9 @@ export function renderSignupVerificationEmail({
 
   const text = `Verify your Drop Autopilot account
 
-Welcome to Drop Autopilot! Please confirm your email address (${email}) by visiting the link below:
+Welcome to Drop Autopilot! Please confirm your email address (${email}) using your 6-digit verification code:
 
-${verificationUrl}
-
-This link is valid for 10 minutes. If you did not create an account, you can ignore this email.
+${otpCode ? `VERIFICATION CODE: ${otpCode}\n\n` : ''}${verificationUrl ? `Or visit this link directly to verify:\n${verificationUrl}\n\n` : ''}This code is valid for 10 minutes. If you did not create an account, you can ignore this email.
 
 © ${new Date().getFullYear()} Drop Autopilot
 `;
@@ -233,27 +241,23 @@ export function renderPasswordResetEmail({
       box-shadow: 0 4px 12px rgba(0, 0, 0, 0.03);
     }
     .header {
-      padding: 32px 32px 24px 32px;
+      padding: 24px 32px;
       border-bottom: 1px solid #f5f5f4;
       text-align: left;
     }
-    .logo-badge {
+    .logo-img {
       display: inline-block;
       width: 36px;
       height: 36px;
       border-radius: 10px;
-      background: linear-gradient(135deg, #D62976 0%, #962FBF 100%);
-      text-align: center;
-      line-height: 36px;
-      color: #ffffff;
-      font-size: 16px;
-      font-weight: bold;
+      vertical-align: middle;
+      margin-right: 10px;
+      border: 0;
     }
     .brand-name {
       font-size: 18px;
       font-weight: 800;
       color: #1c1917;
-      margin-left: 10px;
       vertical-align: middle;
       letter-spacing: -0.5px;
     }
@@ -324,7 +328,7 @@ export function renderPasswordResetEmail({
   <div class="wrapper">
     <div class="container">
       <div class="header">
-        <span class="logo-badge">✈</span>
+        <img src="${appUrl}/favicon.svg" alt="Drop Autopilot" class="logo-img" width="36" height="36" />
         <span class="brand-name">Drop Autopilot</span>
       </div>
       <div class="content">
