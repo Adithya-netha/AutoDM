@@ -309,7 +309,7 @@ export default function CampaignList({
                           href={campaign.trigger_post_permalink as string}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-[11px] text-surface-500 hover:text-brand-600 mt-1.5 transition-colors block"
+                          className="inline-flex items-center gap-1 text-[11px] text-surface-500 hover:text-brand-600 mt-1.5 transition-colors"
                         >
                           <span>View on Instagram</span>
                           <ExternalLinkIcon className="w-3 h-3" />

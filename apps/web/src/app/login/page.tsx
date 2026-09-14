@@ -17,7 +17,6 @@ import {
   ShieldCheckIcon,
   SendIcon,
   RefreshCwIcon,
-  MailIcon,
   KeyIcon,
   EyeIcon,
   EyeOffIcon,
