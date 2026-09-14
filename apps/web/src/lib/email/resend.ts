@@ -28,12 +28,11 @@ export interface SendEmailResult {
 }
 
 /**
- * Sends an account verification email with a secure link via Resend.
+ * Sends an account verification email containing the 6-digit OTP code via Resend.
  */
 export async function sendSignupVerificationEmail(params: {
   to: string;
-  otpCode?: string;
-  verificationUrl?: string;
+  otpCode: string;
 }): Promise<SendEmailResult> {
   const resend = getResendClient();
   const from = process.env.RESEND_FROM_EMAIL || 'Drop Autopilot <team@dropautopilot.com>';
@@ -47,7 +46,6 @@ export async function sendSignupVerificationEmail(params: {
   const { html, text } = renderSignupVerificationEmail({
     email: params.to,
     otpCode: params.otpCode,
-    verificationUrl: params.verificationUrl,
   });
 
   try {
@@ -55,7 +53,7 @@ export async function sendSignupVerificationEmail(params: {
       from,
       to: params.to,
       replyTo,
-      subject: 'Verify your Drop Autopilot account',
+      subject: `${params.otpCode} is your Drop Autopilot verification code`,
       html,
       text,
     });

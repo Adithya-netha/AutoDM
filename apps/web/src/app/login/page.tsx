@@ -26,7 +26,8 @@ import BrandLogo from '@/components/BrandLogo';
 type AuthMode = 'password_login' | 'password_signup' | 'forgot_password';
 
 const QUERY_ERROR_MESSAGES: Record<string, string> = {
-  'auth-callback-failed': 'Verification or reset link is invalid or has expired. Please request a new one.',
+  'auth-callback-failed': 'Password reset link is invalid or has expired. Please request a new one.',
+  'otp-required': 'Please enter the 6-digit verification code sent to your email to activate your account.',
   unauthorized: 'Please sign in to access your dashboard.',
   'session-expired': 'Your session has expired. Please sign in again to continue.',
 };

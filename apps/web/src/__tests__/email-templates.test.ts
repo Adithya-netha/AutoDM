@@ -5,35 +5,36 @@ import {
 } from '../lib/email/templates';
 
 describe('renderSignupVerificationEmail', () => {
-  it('renders a valid HTML email containing the 6-digit OTP, logo, and escaped email', () => {
+  it('renders a valid HTML email containing strictly the 6-digit OTP, logo, and escaped email without any magic links', () => {
     const email = 'user@example.com';
     const otpCode = '987654';
-    const verificationUrl = 'https://dropautopilot.com/auth/callback?code=test-code-123';
 
-    const { html, text } = renderSignupVerificationEmail({ email, otpCode, verificationUrl });
+    const { html, text } = renderSignupVerificationEmail({ email, otpCode });
 
     expect(html).toContain('Verify your email address');
     expect(html).toContain('user@example.com');
     expect(html).toContain('987654');
+    expect(html).toContain('Your Verification Code');
     expect(html).toContain('favicon.svg');
     expect(html).not.toContain('✈');
     expect(html).toContain('10 minutes');
+    // Ensure no magic link verification button or link exists
+    expect(html).not.toContain('Verify &amp; Activate Account');
+    expect(html).not.toContain('auth/callback');
 
     expect(text).toContain('Verify your Drop Autopilot account');
-    expect(text).toContain('987654');
+    expect(text).toContain('VERIFICATION CODE: 987654');
     expect(text).toContain('10 minutes');
-    expect(text).toContain(verificationUrl);
+    expect(text).not.toContain('auth/callback');
   });
 
-  it('safely escapes XSS characters in email, otp, and url', () => {
+  it('safely escapes XSS characters in email and otp', () => {
     const maliciousEmail = '<script>alert("xss")</script>@example.com';
     const maliciousOtp = '<img src=x onerror=alert(1)>123456';
-    const maliciousUrl = 'https://example.com/callback?foo="><script>alert(1)</script>';
 
     const { html } = renderSignupVerificationEmail({
       email: maliciousEmail,
       otpCode: maliciousOtp,
-      verificationUrl: maliciousUrl,
     });
 
     expect(html).not.toContain('<script>');

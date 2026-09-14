@@ -19,14 +19,20 @@ export async function GET(request: Request) {
   const cookieStore = await cookies();
   const supabase = createNextServerClient(cookieStore);
 
-  // 1. Handle token_hash verification (direct Supabase OTP / verify link)
-  if (token_hash && type) {
-    const { error } = await supabase.auth.verifyOtp({ token_hash, type });
+  // Reject signup/magiclink verification attempts — signup email verification is strictly via in-app 6-digit OTP
+  if (type === 'signup' || type === 'magiclink') {
+    log.warn('Magic link verification attempt rejected — account verification requires 6-digit OTP in the app', { type });
+    return NextResponse.redirect(getSafeCanonicalUrl('/login?error=otp-required', request));
+  }
+
+  // 1. Handle token_hash verification (strictly for password recovery)
+  if (token_hash && type === 'recovery') {
+    const { error } = await supabase.auth.verifyOtp({ token_hash, type: 'recovery' });
     if (!error) {
-      log.info('Successfully verified OTP token_hash', { type, next });
+      log.info('Successfully verified recovery token_hash for password reset', { next });
       return NextResponse.redirect(getSafeCanonicalUrl(next, request));
     } else {
-      log.warn('Failed to verify OTP token_hash', { type, error: error.message });
+      log.warn('Failed to verify recovery token_hash', { error: error.message });
     }
   }
 

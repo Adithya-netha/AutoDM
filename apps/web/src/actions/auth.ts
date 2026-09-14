@@ -134,17 +134,16 @@ function getValidatedAppUrl(): string {
   return getStaticAppOrigin();
 }
 
-function buildAuthCallbackUrl(params: {
+function buildPasswordRecoveryUrl(params: {
   appUrl: string;
   hashedToken?: string;
   fallbackActionLink?: string;
-  type: 'signup' | 'recovery' | 'email';
   next?: string;
 }): string {
   if (params.hashedToken) {
     const search = new URLSearchParams({
       token_hash: params.hashedToken,
-      type: params.type,
+      type: 'recovery',
     });
     if (params.next) {
       search.set('next', params.next);
@@ -232,25 +231,13 @@ export async function signUpWithPassword(email: string, password: string): Promi
     return { error: validationError };
   }
 
-  const appUrl = getValidatedAppUrl();
   const supabaseAdmin = createServiceClient();
 
-  // 2. Generate secure signup verification link via Supabase Admin API
+  // 2. Generate secure 6-digit signup OTP via Supabase Admin API
   const { data, error } = await supabaseAdmin.auth.admin.generateLink({
     type: 'signup',
     email: cleanEmail,
     password,
-    options: {
-      redirectTo: `${appUrl}/auth/callback`,
-    },
-  });
-
-  const otpCode = data?.properties?.email_otp;
-  const verificationUrl = buildAuthCallbackUrl({
-    appUrl,
-    hashedToken: data?.properties?.hashed_token,
-    fallbackActionLink: data?.properties?.action_link,
-    type: 'signup',
   });
 
   // Handle case where user is already registered in auth.users
@@ -261,29 +248,34 @@ export async function signUpWithPassword(email: string, password: string): Promi
         error: 'An account with this email already exists. Please sign in with your password instead.',
       };
     }
-    log.warn('Supabase signup link generation failed', { error: error.message });
+    log.warn('Supabase signup OTP generation failed', { error: error.message, email: cleanEmail });
     return {
       error: error.message || 'Failed to create account. Please try again.',
     };
   }
 
-  // 3. Dispatch verification email with 6-digit OTP via Resend
-  if (otpCode || verificationUrl) {
-    const emailResult = await sendSignupVerificationEmail({
-      to: cleanEmail,
-      otpCode,
-      verificationUrl,
-    });
-
-    if (!emailResult.success) {
-      log.error('Failed to dispatch verification email via Resend', { error: emailResult.error });
-      return {
-        error: 'Failed to send verification email. Please check your email address or try again later.',
-      };
-    }
+  const otpCode = data?.properties?.email_otp;
+  if (!otpCode) {
+    log.error('Supabase admin failed to produce email_otp for signup', { email: cleanEmail });
+    return {
+      error: 'Failed to generate verification code. Please try again.',
+    };
   }
 
-  log.info('Signup verification dispatched with OTP via Resend');
+  // 3. Dispatch verification email with strictly the 6-digit OTP via Resend (no magic links)
+  const emailResult = await sendSignupVerificationEmail({
+    to: cleanEmail,
+    otpCode,
+  });
+
+  if (!emailResult.success) {
+    log.error('Failed to dispatch verification email via Resend', { email: cleanEmail, error: emailResult.error });
+    return {
+      error: 'Failed to send verification email. Please check your email address or try again later.',
+    };
+  }
+
+  log.info('Signup verification OTP dispatched via Resend', { email: cleanEmail });
   return { success: true, email: cleanEmail, needsVerification: true };
 }
 
@@ -302,43 +294,33 @@ export async function resendVerificationEmail(email: string): Promise<{
     return { error: 'Please enter a valid email address.' };
   }
 
-  const appUrl = getValidatedAppUrl();
   const supabaseAdmin = createServiceClient();
 
-  // Generate verification link and 6-digit OTP
+  // Generate new 6-digit OTP code for unconfirmed account
   const { data, error } = await supabaseAdmin.auth.admin.generateLink({
     type: 'magiclink',
     email: cleanEmail,
-    options: {
-      redirectTo: `${appUrl}/auth/callback`,
-    },
   });
 
-  if (error || (!data?.properties?.email_otp && !data?.properties?.hashed_token)) {
+  if (error || !data?.properties?.email_otp) {
     // Anti-enumeration: return success to avoid leaking user existence
-    log.warn('Resend verification OTP generation rejected', { error: error?.message });
+    log.warn('Resend verification OTP generation rejected', { error: error?.message, email: cleanEmail });
     return { success: true };
   }
 
-  const otpCode = data?.properties?.email_otp;
-  const verificationUrl = buildAuthCallbackUrl({
-    appUrl,
-    hashedToken: data?.properties?.hashed_token,
-    fallbackActionLink: data?.properties?.action_link,
-    type: 'signup',
-  });
+  const otpCode = data.properties.email_otp;
 
   const emailResult = await sendSignupVerificationEmail({
     to: cleanEmail,
     otpCode,
-    verificationUrl,
   });
 
   if (!emailResult.success) {
+    log.error('Failed to resend verification OTP via Resend', { email: cleanEmail, error: emailResult.error });
     return { error: 'Failed to send verification email. Please try again later.' };
   }
 
-  log.info('Verification OTP resent via Resend');
+  log.info('Resent verification OTP dispatched via Resend', { email: cleanEmail });
   return { success: true };
 }
 
@@ -372,14 +354,14 @@ export async function verifySignupOtp(
   const cookieStore = await cookies();
   const supabase = createNextServerClient(cookieStore);
 
-  // 1. Try verifying with type 'signup'
+  // 1. Verify 6-digit numeric OTP with type 'signup'
   let { data, error } = await supabase.auth.verifyOtp({
     email: cleanEmail,
     token: cleanOtp,
     type: 'signup',
   });
 
-  // 2. If 'signup' fails, fallback to 'email' or 'magiclink'
+  // 2. If 'signup' fails (e.g. for resent OTPs generated by admin API), verify with type 'email' or fallback token
   if (error) {
     const fallbackEmail = await supabase.auth.verifyOtp({
       email: cleanEmail,
@@ -390,13 +372,13 @@ export async function verifySignupOtp(
       data = fallbackEmail.data;
       error = null;
     } else {
-      const fallbackMagic = await supabase.auth.verifyOtp({
+      const fallbackOtp = await supabase.auth.verifyOtp({
         email: cleanEmail,
         token: cleanOtp,
         type: 'magiclink',
       });
-      if (fallbackMagic.data?.session) {
-        data = fallbackMagic.data;
+      if (fallbackOtp.data?.session) {
+        data = fallbackOtp.data;
         error = null;
       }
     }
@@ -453,11 +435,10 @@ export async function requestPasswordReset(email: string): Promise<{
     return { success: true, email: cleanEmail };
   }
 
-  const resetUrl = buildAuthCallbackUrl({
+  const resetUrl = buildPasswordRecoveryUrl({
     appUrl,
     hashedToken: data?.properties?.hashed_token,
     fallbackActionLink: data?.properties?.action_link,
-    type: 'recovery',
     next: '/reset-password',
   });
 

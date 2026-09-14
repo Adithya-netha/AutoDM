@@ -3,8 +3,7 @@
 
 export interface VerificationEmailProps {
   email: string;
-  otpCode?: string;
-  verificationUrl?: string;
+  otpCode: string;
 }
 
 export interface PasswordResetEmailProps {
@@ -29,11 +28,9 @@ function escapeHtml(str: string): string {
 export function renderSignupVerificationEmail({
   email,
   otpCode,
-  verificationUrl,
 }: VerificationEmailProps): { html: string; text: string } {
   const safeEmail = escapeHtml(email);
-  const safeOtp = otpCode ? escapeHtml(otpCode.trim()) : '';
-  const safeUrl = verificationUrl ? escapeHtml(verificationUrl) : '';
+  const safeOtp = escapeHtml(otpCode.trim());
 
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -118,21 +115,6 @@ export function renderSignupVerificationEmail({
       font-weight: 800;
       color: #1c1917;
     }
-    .btn-container {
-      text-align: center;
-      margin: 20px 0 28px 0;
-    }
-    .btn {
-      display: inline-block;
-      background: linear-gradient(135deg, #D62976 0%, #962FBF 100%);
-      color: #ffffff !important;
-      font-size: 14px;
-      font-weight: 700;
-      text-decoration: none;
-      padding: 13px 28px;
-      border-radius: 12px;
-      box-shadow: 0 4px 14px rgba(214, 41, 118, 0.3);
-    }
     .footer {
       padding: 20px 28px;
       background-color: #fafaf9;
@@ -157,7 +139,6 @@ export function renderSignupVerificationEmail({
           Welcome to Drop Autopilot! Please enter the 6-digit verification code below to verify that <strong>${safeEmail}</strong> belongs to you.
         </p>
 
-        ${safeOtp ? `
         <div class="otp-container">
           <div style="font-size: 12px; font-weight: 700; color: #78716c; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px;">
             Your Verification Code
@@ -169,15 +150,6 @@ export function renderSignupVerificationEmail({
             Enter this code on the verification screen to activate your account.
           </div>
         </div>
-        ` : ''}
-
-        ${safeUrl ? `
-        <div class="btn-container">
-          <a href="${safeUrl}" class="btn" target="_blank" rel="noopener noreferrer">
-            Verify &amp; Activate Account →
-          </a>
-        </div>
-        ` : ''}
 
         <p style="font-size: 13px; color: #78716c; margin-bottom: 0;">
           This verification code is valid for <strong>10 minutes</strong>. If you did not create a Drop Autopilot account, you can safely ignore this email.
@@ -194,9 +166,11 @@ export function renderSignupVerificationEmail({
 
   const text = `Verify your Drop Autopilot account
 
-Welcome to Drop Autopilot! Please confirm your email address (${email}) using your 6-digit verification code:
+Welcome to Drop Autopilot! Please confirm your email address (${email}) by entering your 6-digit verification code:
 
-${otpCode ? `VERIFICATION CODE: ${otpCode}\n\n` : ''}${verificationUrl ? `Or visit this link directly to verify:\n${verificationUrl}\n\n` : ''}This code is valid for 10 minutes. If you did not create an account, you can ignore this email.
+VERIFICATION CODE: ${otpCode}
+
+Enter this code on the verification screen in Drop Autopilot. This code is valid for 10 minutes. If you did not create an account, you can ignore this email.
 
 © ${new Date().getFullYear()} Drop Autopilot
 `;
