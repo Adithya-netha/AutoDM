@@ -14,6 +14,7 @@ describe("Geo & Regional Pricing Engine (apps/web)", () => {
     process.env.PRO_YEARLY_DISCOUNT_PERCENT = "20";
     delete process.env.FORCE_GEO_COUNTRY;
     delete process.env.DEFAULT_GEO_COUNTRY;
+    delete process.env.TRUST_GEO_HEADERS;
   });
 
   afterEach(() => {
@@ -28,31 +29,40 @@ describe("Geo & Regional Pricing Engine (apps/web)", () => {
       expect(country).toBe("IN");
     });
 
-    it("extracts country from edge proxy headers (cf-ipcountry, x-country-code, x-vercel-ip-country)", () => {
+    it("ignores spoofable geo headers by default (H4)", () => {
+      // Any buyer can set these with curl/devtools — must not affect pricing
+      expect(resolveCountryCode(new Headers({ "cf-ipcountry": "us" }))).toBe("IN");
+      expect(resolveCountryCode(new Headers({ "x-country-code": "us" }))).toBe("IN");
+      expect(resolveCountryCode(new Headers({ "x-vercel-ip-country": "gb" }))).toBe("IN");
+      expect(resolveCountryCode(new Headers({ "x-real-ip-country": "de" }))).toBe("IN");
+    });
+
+    it("honors edge headers only when TRUST_GEO_HEADERS=true", () => {
+      process.env.TRUST_GEO_HEADERS = "true";
       expect(resolveCountryCode(new Headers({ "cf-ipcountry": "in" }))).toBe("IN");
-      expect(resolveCountryCode(new Headers({ "x-country-code": "us" }))).toBe("US");
       expect(resolveCountryCode(new Headers({ "x-vercel-ip-country": "gb" }))).toBe("GB");
-      expect(resolveCountryCode(new Headers({ "x-real-ip-country": "de" }))).toBe("DE");
+      expect(resolveCountryCode(new Headers({ "cf-ipcountry": "XX" }))).toBe("IN");
     });
 
     it("ignores placeholder or invalid length header countries", () => {
+      process.env.TRUST_GEO_HEADERS = "true";
       const headers = new Headers({ "cf-ipcountry": "XX" });
-      expect(resolveCountryCode(headers)).toBe("GLOBAL");
+      expect(resolveCountryCode(headers)).toBe("IN");
     });
 
-    it("respects autodm_country cookie override", () => {
+    it("ignores autodm_country cookie override (spoofable, H4)", () => {
       const headers = new Headers();
       const mockCookies = {
-        get: (name: string) => (name === "autodm_country" ? { value: "in" } : undefined),
+        get: (name: string) => (name === "autodm_country" ? { value: "us" } : undefined),
       };
       expect(resolveCountryCode(headers, mockCookies)).toBe("IN");
     });
 
-    it("falls back to DEFAULT_GEO_COUNTRY or GLOBAL", () => {
-      expect(resolveCountryCode(new Headers())).toBe("GLOBAL");
-
-      process.env.DEFAULT_GEO_COUNTRY = "IN";
+    it("falls back to DEFAULT_GEO_COUNTRY or IN", () => {
       expect(resolveCountryCode(new Headers())).toBe("IN");
+
+      process.env.DEFAULT_GEO_COUNTRY = "US";
+      expect(resolveCountryCode(new Headers())).toBe("US");
     });
   });
 
@@ -82,7 +92,8 @@ describe("Geo & Regional Pricing Engine (apps/web)", () => {
       expect(pricing.annualTotalDisplay).toBe("₹7670.40/year");
     });
 
-    it("resolves Global USD Dodo pricing for US visitors", () => {
+    it("resolves Global USD Dodo pricing for US visitors (trusted edge only)", () => {
+      process.env.TRUST_GEO_HEADERS = "true";
       const headers = new Headers({ "cf-ipcountry": "US" });
       const monthly = resolveRegionalPricing(headers, undefined, "monthly");
 

@@ -86,5 +86,6 @@ export const config = {
   // Only run session refresh / route protection where it matters.
   // Running getUser() on every request (landing page, marketing, API
   // routes) costs a Supabase Auth network roundtrip per hit.
-  matcher: ['/dashboard/:path*', '/login', '/auth/:path*'],
+  // /admin is layout-guarded; matching it here keeps the session fresh.
+  matcher: ['/dashboard/:path*', '/admin/:path*', '/login', '/auth/:path*'],
 };

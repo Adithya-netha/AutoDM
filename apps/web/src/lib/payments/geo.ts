@@ -1,69 +1,75 @@
 // apps/web/src/lib/payments/geo.ts
 // Universal geolocation and regional pricing resolver.
-// Defaults strictly to GLOBAL (USD) unless an edge proxy header indicates otherwise.
+// Defaults to IN (India / INR) for domestic creator focus, or GLOBAL (USD) via proxy headers.
 
-import { getLocalizedPlanPrice, getLocalizedPricingBundle, type BillingInterval } from "@AutoDM/shared";
+import {
+  getLocalizedPlanPrice,
+  getLocalizedPricingBundle,
+  type BillingInterval,
+  type PlanKey,
+  type PlanConfigRecord,
+} from "@AutoDM/shared";
 
 /**
- * Resolves the user's country code from request headers or env overrides.
- * Default fallback is GLOBAL (USD).
+ * Resolves the user's country code from server-side configuration only.
+ *
+ * H4: never trust client-set geo headers (x-country-code, cf-ipcountry, ...)
+ * or the autodm_country cookie — any buyer can spoof them with curl/devtools
+ * and pick the cheaper currency. Edge headers are honored only when the
+ * operator confirms a trusted edge overwrites them (TRUST_GEO_HEADERS=true
+ * behind Cloudflare/Vercel). Otherwise India/INR is the default.
  */
 export function resolveCountryCode(
   headers: Headers,
-  cookies?: { get(name: string): { value: string } | undefined }
+  _cookies?: { get(name: string): { value: string } | undefined }
 ): string {
   // 1. Explicit env override (for local debugging or testing)
   if (process.env.FORCE_GEO_COUNTRY) {
     return process.env.FORCE_GEO_COUNTRY.trim().toUpperCase();
   }
 
-  // 2. Direct edge proxy headers (Cloudflare, Vercel, Nginx)
-  const headerCountry =
-    headers.get("x-country-code") ||
-    headers.get("cf-ipcountry") ||
-    headers.get("x-vercel-ip-country") ||
-    headers.get("x-real-ip-country");
+  // 2. Trusted edge proxy headers (opt-in only — see H4 note above)
+  if (process.env.TRUST_GEO_HEADERS === 'true') {
+    const headerCountry =
+      headers.get("cf-ipcountry") ||
+      headers.get("x-vercel-ip-country");
 
-  if (headerCountry && headerCountry.length === 2 && headerCountry !== "XX") {
-    return headerCountry.trim().toUpperCase();
-  }
-
-  // 3. Cookie override if user explicitly selected currency
-  if (cookies) {
-    const cookieCountry = cookies.get("autodm_country")?.value;
-    if (cookieCountry && cookieCountry.length === 2) {
-      return cookieCountry.trim().toUpperCase();
+    if (headerCountry && headerCountry.length === 2 && headerCountry !== "XX") {
+      return headerCountry.trim().toUpperCase();
     }
   }
 
-  // 4. Default fallback: GLOBAL (USD)
   if (process.env.DEFAULT_GEO_COUNTRY) {
     return process.env.DEFAULT_GEO_COUNTRY.trim().toUpperCase();
   }
 
-  return "GLOBAL";
+  // Default fallback is domestic India (INR via Cashfree)
+  return "IN";
 }
 
 /**
- * Returns localized pricing and provider details for a specific billing interval.
+ * Returns localized pricing and provider details for a specific billing interval and plan.
  */
 export function resolveRegionalPricing(
   headers: Headers,
   cookies?: { get(name: string): { value: string } | undefined },
-  billingInterval: BillingInterval = "monthly"
+  billingInterval: BillingInterval = "monthly",
+  planKey: PlanKey = "pro",
+  config?: PlanConfigRecord | null
 ) {
   const countryCode = resolveCountryCode(headers, cookies);
-  return getLocalizedPlanPrice(countryCode, billingInterval);
+  return getLocalizedPlanPrice(countryCode, billingInterval, planKey, config);
 }
 
 /**
  * Returns full pricing bundle containing both monthly and yearly pricing options.
- * Used by Server Components to pass complete pricing state to checkout modals.
  */
 export function resolveFullRegionalPricingBundle(
   headers: Headers,
-  cookies?: { get(name: string): { value: string } | undefined }
+  cookies?: { get(name: string): { value: string } | undefined },
+  planKey: PlanKey = "pro",
+  config?: PlanConfigRecord | null
 ) {
   const countryCode = resolveCountryCode(headers, cookies);
-  return getLocalizedPricingBundle(countryCode);
+  return getLocalizedPricingBundle(countryCode, planKey, config);
 }

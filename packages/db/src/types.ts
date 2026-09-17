@@ -437,6 +437,72 @@ export type Database = {
         }
         Relationships: []
       }
+      plan_configs: {
+        Row: {
+          id: string
+          name: string
+          max_campaigns: number | null
+          max_sends_per_month: number | null
+          price_inr: number
+          price_usd: number
+          discount_percent: number
+          features: Json | null
+          is_active: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id: string
+          name: string
+          max_campaigns?: number | null
+          max_sends_per_month?: number | null
+          price_inr: number
+          price_usd: number
+          discount_percent?: number
+          features?: Json | null
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          name?: string
+          max_campaigns?: number | null
+          max_sends_per_month?: number | null
+          price_inr?: number
+          price_usd?: number
+          discount_percent?: number
+          features?: Json | null
+          is_active?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      system_settings: {
+        Row: {
+          key: string
+          value: Json
+          description: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          key: string
+          value: Json
+          description?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          key?: string
+          value?: Json
+          description?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
@@ -466,6 +532,10 @@ export type Database = {
           p_reply_link?: string | null
         }
         Returns: string
+      }
+      sum_monthly_dms: {
+        Args: Record<PropertyKey, never>
+        Returns: number
       }
     }
     Enums: {

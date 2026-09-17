@@ -3,7 +3,7 @@
 // Calculates pricing and gateway selection strictly on the backend.
 
 import { createNextServerClient } from "@AutoDM/db";
-import { createLogger, type BillingInterval } from "@AutoDM/shared";
+import { createLogger, type BillingInterval, type PlanKey } from "@AutoDM/shared";
 import { cookies, headers } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 import { createCashfreeOrder } from "../../../../lib/payments/cashfree-client";
@@ -26,8 +26,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized. Please sign in to upgrade." }, { status: 401 });
     }
 
-    // 2. Parse client input (billingCycle) — NEVER trust client-provided prices
-    let body: { billingCycle?: string } = {};
+    // 2. Parse client input (billingCycle, planId) — NEVER trust client-provided prices
+    let body: { billingCycle?: string; planId?: string } = {};
     try {
       body = await request.json();
     } catch {
@@ -35,17 +35,24 @@ export async function POST(request: NextRequest) {
     }
 
     const billingCycle: BillingInterval = body.billingCycle === "yearly" ? "yearly" : "monthly";
+    const planId: PlanKey = body.planId === "max" ? "max" : "pro";
 
-    // 3. Resolve regional pricing and provider strictly on the server from process.env and geo headers
-    const regionalPlan = resolveRegionalPricing(reqHeaders, cookieStore, billingCycle);
+    // 3. Resolve dynamic plan config from DB/Redis with fallback
+    const { getDynamicPlanConfigs } = await import("@/lib/admin");
+    const planConfigs = await getDynamicPlanConfigs();
+    const targetConfig = planConfigs.find((p) => p.id === planId) || null;
+
+    // 4. Resolve regional pricing strictly on the server
+    const regionalPlan = resolveRegionalPricing(reqHeaders, cookieStore, billingCycle, planId, targetConfig);
 
     if (!regionalPlan.amount || regionalPlan.amount <= 0) {
-      log.error("Plan pricing is not configured in environment", {
+      log.error("Plan pricing is not configured", {
         country: regionalPlan.isIndia ? "IN" : "GLOBAL",
         currency: regionalPlan.currency,
+        planId,
       });
       return NextResponse.json(
-        { error: "Plan pricing is not configured. Please set PRO_PRICE_INR / PRO_PRICE_USD in environment configuration." },
+        { error: `Plan pricing is not configured for ${planId}. Please configure it in the Admin Dashboard.` },
         { status: 500 }
       );
     }
@@ -58,22 +65,24 @@ export async function POST(request: NextRequest) {
       email: user.email,
       country: regionalPlan.isIndia ? "IN" : "GLOBAL",
       provider: regionalPlan.provider,
+      planId,
       billingCycle,
       amount: regionalPlan.amount,
       currency: regionalPlan.currency,
     });
 
-    // 4. Handle India / Cashfree Standard PG Order
+    // 5. Handle India / Cashfree Standard PG Order
     if (regionalPlan.isIndia || regionalPlan.provider === "cashfree") {
       if (!user.email) {
         return NextResponse.json({ error: "An email address is required to create a payment order." }, { status: 400 });
       }
       const cycleSuffix = billingCycle === "yearly" ? "yr" : "mo";
-      const orderId = `cf_${cycleSuffix}_${user.id.slice(0, 8)}_${Date.now()}`;
+      const orderId = `cf_${planId}_${cycleSuffix}_${user.id.slice(0, 8)}_${Date.now()}`;
       // Cashfree appends ?order_id=... automatically upon redirect
       const returnUrl = `${appUrl}/dashboard?payment=success`;
       const notifyUrl = webhookWorkerUrl ? `${webhookWorkerUrl}/api/webhooks/cashfree` : undefined;
 
+      const planName = targetConfig?.name || (planId === "max" ? "Max" : "Pro");
       const orderResult = await createCashfreeOrder({
         orderId,
         orderAmount: regionalPlan.amount,
@@ -83,13 +92,14 @@ export async function POST(request: NextRequest) {
         customerName: user.user_metadata?.full_name || user.email?.split("@")[0] || "Drop Autopilot Creator",
         returnUrl,
         notifyUrl,
-        orderNote: `Drop Autopilot Pro ${billingCycle === "yearly" ? `Yearly (${regionalPlan.discountPercent}% OFF)` : "Monthly"} (${regionalPlan.displayPrice})`,
+        orderNote: `Drop Autopilot ${planName} ${billingCycle === "yearly" ? `Yearly (${regionalPlan.discountPercent}% OFF)` : "Monthly"} (${regionalPlan.displayPrice})`,
         orderExpiryMinutes: 40,
       });
 
       return NextResponse.json({
         success: true,
         provider: "cashfree" as const,
+        planId,
         billingCycle,
         orderId: orderResult.orderId,
         paymentSessionId: orderResult.paymentSessionId,

@@ -26,11 +26,44 @@ return {1, "0"}
 
 export function createThrottles(config: ThrottleConfig) {
   const redis = config.redisClient;
-  const commenterWindow = config.commenterWindowSeconds || 86400;
-  const accountPerHour = config.accountPerHour || 600; // Soft cap at 600/hr (Meta hard cap is 750/hr)
+  const defaultCommenterWindow = config.commenterWindowSeconds || 86400;
+  const defaultAccountPerHour = config.accountPerHour || 600; // Soft cap at 600/hr (Meta hard cap is 750/hr)
+
+  let cachedDynamicSettings: { accountPerHour?: number; commenterWindow?: number } | null = null;
+  let lastDynamicCheck = 0;
+
+  async function resolveThrottles(): Promise<{ commenterWindow: number; accountPerHour: number }> {
+    const now = Date.now();
+    if (cachedDynamicSettings && now - lastDynamicCheck < 15000) {
+      return {
+        commenterWindow: cachedDynamicSettings.commenterWindow ?? defaultCommenterWindow,
+        accountPerHour: cachedDynamicSettings.accountPerHour ?? defaultAccountPerHour,
+      };
+    }
+
+    try {
+      const raw = await redis.get("cache:system_settings");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        cachedDynamicSettings = {
+          accountPerHour: typeof parsed.throttle_account_per_hour === "number" ? parsed.throttle_account_per_hour : undefined,
+          commenterWindow: typeof parsed.commenter_window_seconds === "number" ? parsed.commenter_window_seconds : undefined,
+        };
+      }
+    } catch {
+      // Fall back cleanly to defaults on parse/redis error
+    }
+    lastDynamicCheck = now;
+
+    return {
+      commenterWindow: cachedDynamicSettings?.commenterWindow ?? defaultCommenterWindow,
+      accountPerHour: cachedDynamicSettings?.accountPerHour ?? defaultAccountPerHour,
+    };
+  }
 
   return {
     async checkCommenterLimit(campaignId: string, commenterId: string): Promise<{ success: boolean }> {
+      const { commenterWindow } = await resolveThrottles();
       const key = `rl:commenter:${campaignId}:${commenterId}`;
       const res = await redis.set(key, "1", "EX", commenterWindow, "NX");
       return { success: res !== null };
@@ -42,6 +75,7 @@ export function createThrottles(config: ThrottleConfig) {
     },
 
     async checkAccountLimit(igAccountId: string): Promise<{ success: boolean; retryDelayMs?: number }> {
+      const { accountPerHour } = await resolveThrottles();
       const key = `rl:account:${igAccountId}:hour`;
       const now = Date.now();
       const windowStart = now - 3600 * 1000;

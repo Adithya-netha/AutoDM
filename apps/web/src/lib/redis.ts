@@ -17,7 +17,9 @@ export function getWebRedis(): IORedis | null {
 }
 
 export async function ensureConnected(redis: IORedis): Promise<void> {
-  if (redis.status === 'wait') {
+  // Opt-4: also recover from 'end' (dropped connection) — previously only
+  // 'wait' (never connected) was handled, stranding the client till restart.
+  if (redis.status === 'wait' || redis.status === 'end') {
     await redis.connect().catch(() => {});
   }
 }

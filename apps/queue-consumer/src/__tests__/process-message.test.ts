@@ -146,6 +146,8 @@ describe("processMessage - Meta Rate Limiting & Error Handling", () => {
       incr: vi.fn().mockResolvedValue(1),
       decr: vi.fn().mockResolvedValue(0),
       expire: vi.fn().mockResolvedValue(1),
+      // Opt-2b: monthly quota counters now increment via atomic Lua
+      eval: vi.fn().mockResolvedValue(1),
     };
 
 
@@ -237,8 +239,8 @@ describe("processMessage - Meta Rate Limiting & Error Handling", () => {
       };
     });
 
-    // redis.incr returns 1001 (exceeding Free cap of 1,000)
-    mockRedis.incr.mockResolvedValue(1001);
+    // redis quota counter returns 1001 (exceeding Free cap of 1,000)
+    mockRedis.eval.mockResolvedValue(1001);
 
     await runProcess();
 

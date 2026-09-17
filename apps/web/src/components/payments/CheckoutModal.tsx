@@ -1,13 +1,13 @@
 // apps/web/src/components/payments/CheckoutModal.tsx
-// Production 1-click Pro checkout modal with interactive Yearly (15% OFF) / Monthly toggle
-// and native Cashfree Drop-in Checkout integration.
+// Production 1-click checkout modal supporting both Pro & Max tiers
+// with interactive Yearly (15% OFF) / Monthly toggle and native Cashfree Drop-in Checkout integration.
 
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import type { LocalizedPricingBundle } from "@AutoDM/shared";
+import type { LocalizedPricingBundle, PlanKey } from "@AutoDM/shared";
 import {
   SparklesIcon,
   ZapIcon,
@@ -22,6 +22,8 @@ interface CheckoutModalProps {
   isOpen: boolean;
   onClose?: () => void;
   pricingBundle?: LocalizedPricingBundle;
+  maxPricingBundle?: LocalizedPricingBundle;
+  initialPlan?: "pro" | "max";
   // Fallbacks if bundle is not passed directly
   displayPrice?: string;
   shortPrice?: string;
@@ -35,10 +37,13 @@ export default function CheckoutModal({
   isOpen,
   onClose,
   pricingBundle,
+  maxPricingBundle,
+  initialPlan = "pro",
   symbol: fallbackSymbol = "₹",
 }: CheckoutModalProps) {
   const router = useRouter();
   const [mounted, setMounted] = useState(false);
+  const [selectedPlan, setSelectedPlan] = useState<"pro" | "max">(initialPlan);
   const [billingCycle, setBillingCycle] = useState<"monthly" | "yearly">("yearly");
   const [loading, setLoading] = useState(false);
   const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
@@ -47,6 +52,12 @@ export default function CheckoutModal({
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  useEffect(() => {
+    if (initialPlan) {
+      setSelectedPlan(initialPlan);
+    }
+  }, [initialPlan]);
 
   const handleModalClose = useCallback(() => {
     if (loading) return;
@@ -84,13 +95,25 @@ export default function CheckoutModal({
 
   if (!isOpen || !mounted) return null;
 
-  const symbol = pricingBundle?.symbol || fallbackSymbol;
-  const discountPercent = pricingBundle?.discountPercent || 15;
+  const activeBundle = selectedPlan === "max" ? (maxPricingBundle || pricingBundle) : pricingBundle;
+  const symbol = activeBundle?.symbol || fallbackSymbol;
+  const discountPercent = activeBundle?.discountPercent || 15;
 
-  // Active pricing values
-  const monthlyPrice = pricingBundle?.monthly.amount || 99;
-  const yearlyPrice = pricingBundle?.yearly.amount || 1010;
-  const yearlyMonthlyEquivalent = pricingBundle?.yearly.monthlyEquivalent || 84.15;
+  const isMax = selectedPlan === "max";
+  const defaultMonthly = isMax ? 325 : 125;
+  const defaultYearly = Math.round(defaultMonthly * 12 * (1 - discountPercent / 100));
+
+  const monthlyPrice = isMax
+    ? (maxPricingBundle?.monthly.amount ?? defaultMonthly)
+    : (pricingBundle?.monthly.amount ?? defaultMonthly);
+
+  const yearlyPrice = isMax
+    ? (maxPricingBundle?.yearly.amount ?? defaultYearly)
+    : (pricingBundle?.yearly.amount ?? defaultYearly);
+
+  const yearlyMonthlyEquivalent = isMax
+    ? (maxPricingBundle?.yearly.monthlyEquivalent ?? Number((yearlyPrice / 12).toFixed(2)))
+    : (pricingBundle?.yearly.monthlyEquivalent ?? Number((yearlyPrice / 12).toFixed(2)));
 
   const currentAmount = billingCycle === "yearly" ? yearlyPrice : monthlyPrice;
 
@@ -100,12 +123,13 @@ export default function CheckoutModal({
       setErrorMessage(null);
       setNoticeMessage(null);
 
-      // 1. Create order on server
+      // 1. Create order on server strictly passing planId and billingCycle
       const res = await fetch("/api/payments/create-order", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           billingCycle,
+          planId: selectedPlan,
         }),
       });
 
@@ -146,6 +170,20 @@ export default function CheckoutModal({
     }
   };
 
+  const features = isMax
+    ? [
+        { title: "Unlimited Campaigns", desc: "run automations on every post & reel" },
+        { title: "Unlimited Automated DMs", desc: "never worry about hitting monthly caps" },
+        { title: "Ultra-Fast Meta Delivery", desc: "instant <1.0s private replies" },
+        { title: "VIP Support & Deep Analytics", desc: "priority queue & conversion logs" },
+      ]
+    : [
+        { title: "12 Active Campaigns", desc: "run simultaneous product drops & promos" },
+        { title: "100,005 Automated DMs / mo", desc: "scale your comment sales" },
+        { title: "Priority Meta Delivery", desc: "fast <1.5s private replies" },
+        { title: "Real-Time Conversion Logs", desc: "track delivery and engagement" },
+      ];
+
   const modalContent = (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-surface-950/60 backdrop-blur-md animate-backdrop-fade overflow-y-auto"
@@ -167,10 +205,10 @@ export default function CheckoutModal({
               <div>
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wide uppercase bg-emerald-50 text-emerald-700 border border-emerald-200">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />
-                  Instant Pro Activation
+                  Instant {isMax ? "Max" : "Pro"} Activation
                 </span>
                 <h3 className="text-base sm:text-lg font-bold text-surface-900 mt-0.5">
-                  Upgrade to Drop Autopilot Pro
+                  Upgrade to AutoDM {isMax ? "Max" : "Pro"}
                 </h3>
               </div>
             </div>
@@ -182,6 +220,44 @@ export default function CheckoutModal({
               aria-label="Close"
             >
               <XIcon className="w-5 h-5" />
+            </button>
+          </div>
+
+          {/* Tier Selector (Pro vs Max) */}
+          <div className="p-1 bg-surface-100 rounded-xl flex items-center gap-1 border border-surface-200">
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => {
+                setSelectedPlan("pro");
+                setErrorMessage(null);
+                setNoticeMessage(null);
+              }}
+              className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                selectedPlan === "pro"
+                  ? "bg-white text-surface-900 shadow-card ring-1 ring-surface-900/5"
+                  : "text-surface-500 hover:text-surface-800"
+              }`}
+            >
+              <ZapIcon className="w-3.5 h-3.5 text-brand-600" />
+              <span>Pro (12 automations)</span>
+            </button>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => {
+                setSelectedPlan("max");
+                setErrorMessage(null);
+                setNoticeMessage(null);
+              }}
+              className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                selectedPlan === "max"
+                  ? "bg-white text-surface-900 shadow-card ring-1 ring-surface-900/5"
+                  : "text-surface-500 hover:text-surface-800"
+              }`}
+            >
+              <SparklesIcon className="w-3.5 h-3.5 text-violet-600" />
+              <span>Max (Unlimited)</span>
             </button>
           </div>
 
@@ -228,7 +304,7 @@ export default function CheckoutModal({
           <div className="p-4 rounded-2xl bg-gradient-to-br from-brand-50/60 to-surface-50 border border-brand-200/70 flex items-center justify-between">
             <div>
               <p className="text-[11px] font-bold uppercase tracking-wider text-surface-500">
-                {billingCycle === "yearly" ? "Annual Creator Plan" : "Monthly Plan"}
+                {selectedPlan === "max" ? "Max Unlimited Plan" : "Pro Creator Plan"} · {billingCycle === "yearly" ? "Annual" : "Monthly"}
               </p>
               <div className="flex items-baseline gap-1.5 mt-0.5">
                 <span className="font-display text-2xl sm:text-3xl font-extrabold text-surface-900">
@@ -246,22 +322,17 @@ export default function CheckoutModal({
             </div>
             <div className="text-right">
               <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold bg-brand-100 text-brand-800 border border-brand-200">
-                Unlimited Posts
+                {isMax ? "Unlimited All" : "12 Campaigns"}
               </span>
             </div>
           </div>
 
-          {/* Core Pro Features */}
+          {/* Core Plan Features */}
           <div className="space-y-2.5">
             <p className="text-[11px] font-bold uppercase tracking-wider text-surface-400">
-              Everything unlocked instantly on Pro:
+              Everything unlocked instantly on {isMax ? "Max" : "Pro"}:
             </p>
-            {[
-              { title: "Unlimited Campaigns", desc: "run automations on all posts & reels" },
-              { title: "100,000 Automated DMs / mo", desc: "scale your product drops" },
-              { title: "Ultra-Fast Meta Delivery", desc: "instant <1.5s private replies" },
-              { title: "Real-Time Conversion Logs", desc: "track delivery and clicks" },
-            ].map((feat) => (
+            {features.map((feat) => (
               <div key={feat.title} className="flex items-start gap-2.5 text-xs sm:text-[13px]">
                 <CheckCircle2Icon className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                 <span className="text-surface-700">
@@ -271,7 +342,6 @@ export default function CheckoutModal({
               </div>
             ))}
           </div>
-
 
           {/* Feedback / Status Messages */}
           {errorMessage && (
@@ -304,7 +374,7 @@ export default function CheckoutModal({
               ) : (
                 <>
                   <ZapIcon className="w-4 h-4 text-white" />
-                  <span>Pay {symbol}{currentAmount} with Cashfree</span>
+                  <span>Pay {symbol}{currentAmount} for {isMax ? "Max" : "Pro"}</span>
                   <ArrowRightIcon className="w-4 h-4 ml-1" />
                 </>
               )}

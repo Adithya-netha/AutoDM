@@ -8,8 +8,8 @@ describe("Shared Package Tests", () => {
     it("returns free plan defaults when subscription is null or inactive", () => {
       const freePlan = getEffectivePlan(null);
       expect(freePlan.id).toBe("free");
-      expect(freePlan.maxCampaigns).toBe(1);
-      expect(freePlan.maxSendsPerMonth).toBe(1000);
+      expect(freePlan.maxCampaigns).toBe(2);
+      expect(freePlan.maxSendsPerMonth).toBe(1005);
 
       const pastDue = getEffectivePlan({ plan: "pro", status: "past_due" });
       expect(pastDue.id).toBe("free");
@@ -18,16 +18,24 @@ describe("Shared Package Tests", () => {
     it("returns pro plan when active", () => {
       const proPlan = getEffectivePlan({ plan: "pro", status: "active" });
       expect(proPlan.id).toBe("pro");
-      expect(proPlan.maxCampaigns).toBe(1000);
-      expect(proPlan.maxSendsPerMonth).toBe(100000);
+      expect(proPlan.maxCampaigns).toBe(12);
+      expect(proPlan.maxSendsPerMonth).toBe(100005);
+    });
+
+    it("returns max plan when active", () => {
+      const maxPlan = getEffectivePlan({ plan: "max", status: "active" });
+      expect(maxPlan.id).toBe("max");
+      expect(maxPlan.name).toBe("Max");
+      expect(maxPlan.maxCampaigns).toBeNull();
+      expect(maxPlan.maxSendsPerMonth).toBeNull();
     });
 
     it("returns enterprise plan when active", () => {
       const enterprisePlan = getEffectivePlan({ plan: "enterprise", status: "active" });
       expect(enterprisePlan.id).toBe("enterprise");
       expect(enterprisePlan.name).toBe("Enterprise");
-      expect(enterprisePlan.maxCampaigns).toBe(5000);
-      expect(enterprisePlan.maxSendsPerMonth).toBe(500000);
+      expect(enterprisePlan.maxCampaigns).toBeNull();
+      expect(enterprisePlan.maxSendsPerMonth).toBeNull();
     });
 
     it("respects custom database quota overrides and custom plan names", () => {

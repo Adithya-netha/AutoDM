@@ -8,39 +8,50 @@ import type { LocalizedPricingBundle } from '@AutoDM/shared';
 
 interface PricingSectionProps {
   pricingBundle?: LocalizedPricingBundle;
+  maxPricingBundle?: LocalizedPricingBundle;
   discountPercent?: number;
   baseMonthlyUsd?: number;
 }
 
 export default function PricingSection({
   pricingBundle,
-  discountPercent: fallbackDiscount = 0,
-  baseMonthlyUsd = 0,
+  maxPricingBundle,
+  discountPercent: fallbackDiscount = 20,
+  baseMonthlyUsd = 2,
 }: PricingSectionProps) {
   const [annualBilling, setAnnualBilling] = useState(true);
 
-  const symbol = pricingBundle?.symbol ?? '$';
+  const symbol = pricingBundle?.symbol ?? '₹';
   const discountPercent = pricingBundle?.discountPercent ?? fallbackDiscount;
-  const baseMonthlyPrice = pricingBundle?.monthly.amount ?? baseMonthlyUsd;
+
+  // Pro Pricing
+  const proMonthly = pricingBundle?.monthly.amount ?? 125;
+  const proYearly = pricingBundle?.yearly.amount ?? Number((proMonthly * 12 * (1 - discountPercent / 100)).toFixed(2));
+  const proMonthlyEq = pricingBundle?.yearly.monthlyEquivalent ?? Number((proMonthly * (1 - discountPercent / 100)).toFixed(2));
+
+  // Max Pricing
+  const maxMonthly = maxPricingBundle?.monthly.amount ?? 325;
+  const maxYearly = maxPricingBundle?.yearly.amount ?? Number((maxMonthly * 12 * (1 - discountPercent / 100)).toFixed(2));
+  const maxMonthlyEq = maxPricingBundle?.yearly.monthlyEquivalent ?? Number((maxMonthly * (1 - discountPercent / 100)).toFixed(2));
 
   const formatPrice = (num: number) => {
     if (Number.isInteger(num)) return num.toString();
     return num.toFixed(2);
   };
 
-  const yearlyPrice = pricingBundle?.yearly.amount ?? Number((baseMonthlyPrice * 12 * (1 - discountPercent / 100)).toFixed(2));
-  const monthlyEquivalent = pricingBundle?.yearly.monthlyEquivalent ?? Number((baseMonthlyPrice * (1 - discountPercent / 100)).toFixed(2));
-
   return (
     <section id="pricing" className="scroll-mt-20 py-16 lg:py-24 bg-white border-y border-surface-200">
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
         <div className="text-center space-y-4 max-w-2xl mx-auto">
-          <p className="eyebrow justify-center"><span className="w-6 h-px bg-brand-500" /> Pricing <span className="w-6 h-px bg-brand-500" /></p>
+          <p className="eyebrow justify-center">
+            <span className="w-6 h-px bg-brand-500" /> Transparent Pricing{' '}
+            <span className="w-6 h-px bg-brand-500" />
+          </p>
           <h2 className="font-display text-3xl sm:text-[2.75rem] leading-tight text-surface-900">
-            Start free. Pay when it pays.
+            Start free. Scale when you grow.
           </h2>
           <p className="text-surface-600">
-            One campaign free, forever. Upgrade when comment volume turns into real revenue.
+            Prove it on your posts first. Upgrade to Pro or Max when comment volume turns into real customer sales.
           </p>
 
           <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-surface-100 border border-surface-200 shadow-card">
@@ -48,7 +59,9 @@ export default function PricingSection({
               type="button"
               onClick={() => setAnnualBilling(false)}
               className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                !annualBilling ? 'bg-white text-surface-900 shadow-card ring-1 ring-surface-900/10' : 'text-surface-500 hover:text-surface-900'
+                !annualBilling
+                  ? 'bg-white text-surface-900 shadow-card ring-1 ring-surface-900/10'
+                  : 'text-surface-500 hover:text-surface-900'
               }`}
             >
               Monthly
@@ -57,7 +70,9 @@ export default function PricingSection({
               type="button"
               onClick={() => setAnnualBilling(true)}
               className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                annualBilling ? 'bg-white text-surface-900 shadow-card ring-1 ring-surface-900/10' : 'text-surface-500 hover:text-surface-900'
+                annualBilling
+                  ? 'bg-white text-surface-900 shadow-card ring-1 ring-surface-900/10'
+                  : 'text-surface-500 hover:text-surface-900'
               }`}
             >
               <span>Yearly</span>
@@ -68,24 +83,25 @@ export default function PricingSection({
           </div>
         </div>
 
-        <div className="grid md:grid-cols-2 gap-5">
-          {/* Starter */}
-          <div className="bg-white rounded-2xl border border-surface-200 p-8 flex flex-col justify-between">
+        {/* 3-Tier Grid */}
+        <div className="grid md:grid-cols-3 gap-5">
+          {/* Tier 1: Starter (Free) */}
+          <div className="bg-white rounded-2xl border border-surface-200 p-7 flex flex-col justify-between hover:shadow-md transition-all">
             <div className="space-y-6">
               <div>
                 <h3 className="text-sm font-bold uppercase tracking-[0.1em] text-surface-500">Starter</h3>
                 <div className="mt-2 flex items-baseline gap-2">
-                  <span className="font-display text-5xl text-surface-900">{symbol}0</span>
+                  <span className="font-display text-4xl text-surface-900">{symbol}0</span>
                   <span className="text-xs text-surface-500 font-semibold">forever</span>
                 </div>
-                <p className="text-sm text-surface-600 mt-2">Prove it on your best post first.</p>
+                <p className="text-xs text-surface-600 mt-2">Test automations on your best post first.</p>
               </div>
-              <ul className="space-y-3 text-sm text-surface-700">
+              <ul className="space-y-3 text-xs sm:text-sm text-surface-700">
                 {[
-                  '1 active campaign',
-                  '1,000 DMs / month',
-                  'Official Meta API delivery',
-                  'DM preview + delivery log',
+                  '2 active campaigns',
+                  '1,005 combined DMs / month',
+                  'Official Meta Graph API delivery',
+                  'DM preview & live logs',
                 ].map((f) => (
                   <li key={f} className="flex items-center gap-2.5">
                     <CheckCircle2Icon className="w-4 h-4 text-surface-400 shrink-0" />
@@ -94,13 +110,13 @@ export default function PricingSection({
                 ))}
               </ul>
             </div>
-            <Link href="/login" className="btn-secondary w-full justify-center mt-8 py-3">
+            <Link href="/login" className="btn-secondary w-full justify-center mt-8 py-3 text-xs font-bold">
               Start free
             </Link>
           </div>
 
-          {/* Pro */}
-          <div className="rounded-2xl p-8 flex flex-col justify-between relative overflow-hidden text-white bg-brand-gradient shadow-brand-lg">
+          {/* Tier 2: Pro */}
+          <div className="rounded-2xl p-7 flex flex-col justify-between relative overflow-hidden text-white bg-brand-gradient shadow-brand-lg">
             <div className="absolute -top-24 right-0 w-64 h-48 rounded-full bg-white/15 blur-[80px] pointer-events-none" />
             <span className="absolute top-5 right-5 text-[10px] font-extrabold tracking-widest bg-emerald-400 text-surface-950 px-2.5 py-1 rounded-full shadow-sm">
               MOST POPULAR
@@ -108,24 +124,27 @@ export default function PricingSection({
             <div className="space-y-6 relative">
               <div>
                 <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-bold uppercase tracking-[0.1em] text-white/80">Pro</h3>
-                  <span className="text-[10px] font-bold bg-white/20 text-white px-2 py-0.5 rounded-full">Full Automation</span>
+                  <h3 className="text-sm font-bold uppercase tracking-[0.1em] text-white/90">Pro</h3>
+                  <span className="text-[10px] font-bold bg-white/20 text-white px-2 py-0.5 rounded-full">
+                    High Scale
+                  </span>
                 </div>
                 <div className="mt-2 flex items-baseline gap-2">
-                  <span className="font-display text-5xl">
-                    {annualBilling ? `${symbol}${formatPrice(monthlyEquivalent)}` : `${symbol}${formatPrice(baseMonthlyPrice)}`}
+                  <span className="font-display text-4xl">
+                    {symbol}
+                    {annualBilling ? formatPrice(proMonthlyEq) : formatPrice(proMonthly)}
                   </span>
                   <span className="text-xs text-white/80 font-semibold">
-                    {annualBilling ? `/ mo · ${symbol}${formatPrice(yearlyPrice)}/yr` : '/ mo'}
+                    {annualBilling ? `/ mo · ${symbol}${formatPrice(proYearly)}/yr` : '/ mo'}
                   </span>
                 </div>
-                <p className="text-sm text-white/85 mt-2">Every post, every launch, no caps.</p>
+                <p className="text-xs text-white/85 mt-2">Scale automations across multiple product drops.</p>
               </div>
-              <ul className="space-y-3 text-sm text-white/85">
+              <ul className="space-y-3 text-xs sm:text-sm text-white/85">
                 {[
-                  'Unlimited campaigns',
-                  '100,000 DMs / month',
-                  'Priority < 1.5s delivery',
+                  '12 active campaigns',
+                  '100,005 combined DMs / month',
+                  'Priority < 1.5s Meta delivery',
                   'Full logs + priority support',
                 ].map((f) => (
                   <li key={f} className="flex items-center gap-2.5">
@@ -135,20 +154,74 @@ export default function PricingSection({
                 ))}
               </ul>
             </div>
-            <div className="space-y-2 mt-8">
+            <div className="space-y-2 mt-8 relative">
               <Link
                 href="/login"
-                className="relative inline-flex items-center justify-center gap-2 w-full py-3 rounded-xl font-bold text-sm text-brand-700 bg-white hover:bg-brand-50 transition-all shadow-md"
+                className="relative inline-flex items-center justify-center gap-2 w-full py-3 rounded-xl font-bold text-xs text-brand-700 bg-white hover:bg-brand-50 transition-all shadow-md"
               >
                 <span>Get Started with Pro</span>
                 <ArrowRightIcon className="w-3.5 h-3.5" />
               </Link>
-              <p className="text-center text-[11px] text-white/80 font-medium">
-                Instant activation · Secured by Cashfree Payments
+              <p className="text-center text-[10px] text-white/80 font-medium">
+                Instant activation · Secured by Cashfree
+              </p>
+            </div>
+          </div>
+
+          {/* Tier 3: Max (Unlimited) */}
+          <div className="bg-surface-900 rounded-2xl border border-surface-800 p-7 flex flex-col justify-between relative overflow-hidden text-white shadow-xl">
+            <div className="absolute -top-24 right-0 w-64 h-48 rounded-full bg-violet-600/20 blur-[80px] pointer-events-none" />
+            <span className="absolute top-5 right-5 text-[10px] font-extrabold tracking-widest bg-violet-400 text-surface-950 px-2.5 py-1 rounded-full shadow-sm">
+              UNLIMITED
+            </span>
+            <div className="space-y-6 relative">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-bold uppercase tracking-[0.1em] text-violet-300">Max</h3>
+                  <span className="text-[10px] font-bold bg-violet-500/20 text-violet-200 border border-violet-500/30 px-2 py-0.5 rounded-full">
+                    Power Creator
+                  </span>
+                </div>
+                <div className="mt-2 flex items-baseline gap-2">
+                  <span className="font-display text-4xl">
+                    {symbol}
+                    {annualBilling ? formatPrice(maxMonthlyEq) : formatPrice(maxMonthly)}
+                  </span>
+                  <span className="text-xs text-surface-400 font-semibold">
+                    {annualBilling ? `/ mo · ${symbol}${formatPrice(maxYearly)}/yr` : '/ mo'}
+                  </span>
+                </div>
+                <p className="text-xs text-surface-400 mt-2">Zero limits. Automate every single post & reel.</p>
+              </div>
+              <ul className="space-y-3 text-xs sm:text-sm text-surface-300">
+                {[
+                  'Unlimited active campaigns',
+                  'Unlimited combined DMs',
+                  'Ultra-fast < 1.0s Meta delivery',
+                  '24/7 VIP support + conversion analytics',
+                ].map((f) => (
+                  <li key={f} className="flex items-center gap-2.5">
+                    <CheckCircle2Icon className="w-4 h-4 text-violet-400 shrink-0" />
+                    <span>{f}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="space-y-2 mt-8 relative">
+              <Link
+                href="/login"
+                className="relative inline-flex items-center justify-center gap-2 w-full py-3 rounded-xl font-bold text-xs text-surface-900 bg-violet-400 hover:bg-violet-300 transition-all shadow-md"
+              >
+                <span>Get Started with Max</span>
+                <ArrowRightIcon className="w-3.5 h-3.5" />
+              </Link>
+              <p className="text-center text-[10px] text-surface-400 font-medium">
+                Uncapped automations · Zero monthly limits
               </p>
             </div>
           </div>
         </div>
+
         <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 pt-2 text-[13px] font-semibold text-surface-700">
           {['Cancel anytime, 1 click', 'No lock-in contracts', 'Meta-compliant by design'].map((g) => (
             <span key={g} className="inline-flex items-center gap-1.5">

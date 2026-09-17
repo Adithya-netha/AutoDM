@@ -13,6 +13,21 @@ import type Redis from "ioredis";
 
 const log = createLogger("Queue.Send");
 
+// Opt-2b: atomic INCR + guaranteed TTL (same orphan-key flaw as the web
+// limiters had — a TTL-less month key would silently eat quota forever).
+const QUOTA_INCR_LUA = `
+local c = redis.call('INCR', KEYS[1])
+if c == 1 or redis.call('TTL', KEYS[1]) == -1 then
+  redis.call('EXPIRE', KEYS[1], ARGV[1])
+end
+return c
+`;
+
+async function incrQuotaMonth(redis: Redis, monthKey: string): Promise<number> {
+  const count = (await redis.eval(QUOTA_INCR_LUA, 1, monthKey, String(86400 * 35))) as number;
+  return count || 1;
+}
+
 type Supabase = SupabaseClient<Database>;
 type CampaignRow = Tables<"campaigns">;
 /** Shape of instagram_accounts metadata stored in Redis (never the token). */
@@ -217,10 +232,8 @@ export async function processMessage(
 
   // 4. Enforce monthly plan cap with ATOMIC PRE-INCREMENT before Meta send (Free: 1,000 / Pro: 100,000)
   if (typeof plan.maxSendsPerMonth === "number" && plan.maxSendsPerMonth > 0) {
-    const currentCount = await redis.incr(monthKey);
+    const currentCount = await incrQuotaMonth(redis, monthKey);
     preIncremented = true;
-    // Set 35-day expiry on first touch
-    await redis.expire(monthKey, 86400 * 35, "NX");
 
     if (currentCount > plan.maxSendsPerMonth) {
       log.info(`${plan.name} monthly quota cap exceeded — dropping job`, {
@@ -311,8 +324,7 @@ export async function processMessage(
 
     // If Pro, increment user month counter (Free was already pre-incremented)
     if (!preIncremented) {
-      await redis.incr(monthKey);
-      await redis.expire(monthKey, 86400 * 35, "NX");
+      await incrQuotaMonth(redis, monthKey);
     }
     const monthId = `${campaign.user_id}:${startOfMonth.getUTCFullYear()}_${startOfMonth.getUTCMonth() + 1}`;
     await redis.sadd("dirty:users", monthId);

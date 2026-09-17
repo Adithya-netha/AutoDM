@@ -122,10 +122,14 @@ for f in "${FILES_TO_FETCH[@]}"; do
 done
 
 echo ""
-echo "Downloading archives..."
+echo "Downloading and extracting archives..."
 for f in "${FILES_TO_FETCH[@]}"; do
-  scp "${SCP_OPTS[@]}" "${SSH_TARGET}:${f}" "${DEST_DIR}/"
+  LOCAL_FILE="${DEST_DIR}/$(basename "$f")"
+  scp "${SCP_OPTS[@]}" "${SSH_TARGET}:${f}" "${LOCAL_FILE}"
   echo " [OK] Downloaded: $(basename "$f")"
+  if gzip -d -f "${LOCAL_FILE}" 2>/dev/null; then
+    echo "   -> Extracted to $(basename "${LOCAL_FILE}" .gz) (cleaned up .gz)"
+  fi
 done
 
 echo ""

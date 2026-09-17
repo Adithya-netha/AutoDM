@@ -26,6 +26,27 @@ const LEVEL_WEIGHT: Record<LogLevel, number> = {
   error: 40,
 };
 
+/** Keys whose values must never reach log output (M6: fail-safe redaction). */
+const SENSITIVE_KEY_PATTERN = /token|secret|password|api[_-]?key|authorization|cookie|session|otp/i;
+
+/**
+ * Recursively redacts secret-like fields so one accidental
+ * `log.info("x", { accessToken })` cannot leak credentials to Docker logs.
+ * Never throws; depth-capped to stay cheap on hot paths.
+ */
+function scrub(value: unknown, depth = 0): unknown {
+  if (value instanceof Error) return serializeError(value);
+  if (depth > 5 || value === null || value === undefined) return value;
+  if (Array.isArray(value)) return value.map((v) => scrub(v, depth + 1));
+  if (typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = SENSITIVE_KEY_PATTERN.test(k) ? "[REDACTED]" : scrub(v, depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
 /** Serializes thrown values into safe, log-friendly plain objects. */
 export function serializeError(err: unknown): Record<string, unknown> {
   if (err instanceof Error) {
@@ -67,7 +88,7 @@ function write(level: LogLevel, scope: string, msg: string, fields?: Record<stri
 
     if (fields) {
       for (const [key, value] of Object.entries(fields)) {
-        entry[key] = value instanceof Error ? serializeError(value) : value;
+        entry[key] = SENSITIVE_KEY_PATTERN.test(key) ? "[REDACTED]" : scrub(value);
       }
     }
 

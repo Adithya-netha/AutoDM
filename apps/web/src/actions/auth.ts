@@ -15,6 +15,21 @@ interface MemoryRateLimitEntry {
 }
 const memoryRateLimiter = new Map<string, MemoryRateLimitEntry>();
 
+// Opt-2: atomic INCR + guaranteed TTL in one Lua step. The old
+// INCR/EXPIRE pipeline could orphan keys without a TTL (locking users
+// out permanently); this also heals pre-existing TTL-less keys.
+const AUTH_LIMIT_LUA = `
+local counts = {}
+for i, key in ipairs(KEYS) do
+  local c = redis.call('INCR', key)
+  if c == 1 or redis.call('TTL', key) == -1 then
+    redis.call('EXPIRE', key, ARGV[1])
+  end
+  counts[i] = c
+end
+return counts
+`;
+
 function checkMemoryRateLimit(key: string, max: number, windowSec: number): boolean {
   const now = Date.now();
   const entry = memoryRateLimiter.get(key);
@@ -47,7 +62,7 @@ async function getClientIp(): Promise<string> {
   return 'unknown_client_ip';
 }
 
-async function checkAuthRateLimit(email: string): Promise<{ allowed: boolean; error?: string }> {
+async function checkAuthRateLimit(email: string): Promise<{ allowed: boolean; error?: string; degraded?: boolean }> {
   const windowSec = parseInt(process.env.AUTH_RATE_LIMIT_WINDOW_SECONDS || '900', 10);
   const windowMinutes = Math.max(1, Math.ceil(windowSec / 60));
   const maxIp = parseInt(process.env.AUTH_RATE_LIMIT_IP_MAX || '10', 10);
@@ -58,16 +73,19 @@ async function checkAuthRateLimit(email: string): Promise<{ allowed: boolean; er
 
   const redis = getWebRedis();
   if (!redis) {
-    // In-memory fallback if Redis is not configured or offline
+    // In-memory fallback if Redis is not configured or offline.
+    // M3: flagged as degraded — OTP verification refuses degraded mode
+    // (fail-closed) since per-instance counters reset on restart.
     const allowedIp = checkMemoryRateLimit(`ip:${clientIp}`, maxIp, windowSec);
     const allowedEmail = checkMemoryRateLimit(`email:${cleanEmail}`, maxEmail, windowSec);
     if (!allowedIp || !allowedEmail) {
       return {
         allowed: false,
         error: `Too many attempts. Please try again in ${windowMinutes} minutes.`,
+        degraded: true,
       };
     }
-    return { allowed: true };
+    return { allowed: true, degraded: true };
   }
 
   try {
@@ -76,15 +94,9 @@ async function checkAuthRateLimit(email: string): Promise<{ allowed: boolean; er
     const ipKey = `rl:auth:ip:${clientIp}`;
     const emailKey = `rl:auth:email:${cleanEmail}`;
 
-    const pipeline = redis.pipeline();
-    pipeline.incr(ipKey);
-    pipeline.expire(ipKey, windowSec, 'NX');
-    pipeline.incr(emailKey);
-    pipeline.expire(emailKey, windowSec, 'NX');
-
-    const results = await pipeline.exec();
-    const ipAttempts = (results?.[0]?.[1] as number) || 1;
-    const emailAttempts = (results?.[2]?.[1] as number) || 1;
+    const counts = (await redis.eval(AUTH_LIMIT_LUA, 2, ipKey, emailKey, String(windowSec))) as number[];
+    const ipAttempts = counts?.[0] || 1;
+    const emailAttempts = counts?.[1] || 1;
 
     if (ipAttempts > maxIp) {
       return {
@@ -109,9 +121,10 @@ async function checkAuthRateLimit(email: string): Promise<{ allowed: boolean; er
       return {
         allowed: false,
         error: `Too many attempts. Please try again in ${windowMinutes} minutes.`,
+        degraded: true,
       };
     }
-    return { allowed: true };
+    return { allowed: true, degraded: true };
   }
 }
 
@@ -269,12 +282,14 @@ export async function signUpWithPassword(email: string, password: string): Promi
     password,
   });
 
-  // Handle case where user is already registered in auth.users
+  // Handle case where user is already registered in auth.users.
+  // M4: generic message — must not reveal whether the email is registered.
   if (error) {
     const errorMsg = error.message.toLowerCase();
     if (errorMsg.includes('already registered') || errorMsg.includes('exists')) {
+      log.warn('Signup attempt for existing email', { email: cleanEmail });
       return {
-        error: 'An account with this email already exists. Please sign in with your password instead.',
+        error: 'Unable to create an account with this email. Please try signing in, or use a different email address.',
       };
     }
     log.warn('Supabase signup OTP generation failed', { error: error.message, email: cleanEmail });
@@ -374,10 +389,15 @@ export async function verifySignupOtp(
     return { error: 'Please enter a complete 6-digit verification code.' };
   }
 
-  // Rate-limit OTP attempts to prevent brute-forcing (5 attempts per window)
+  // Rate-limit OTP attempts to prevent brute-forcing (5 attempts per window).
+  // M3: fail closed when the limiter is degraded (Redis down) — per-instance
+  // memory counters reset on restart and can't stop distributed guessing.
   const rateLimit = await checkAuthRateLimit(`otp:${cleanEmail}`);
   if (!rateLimit.allowed) {
     return { error: rateLimit.error };
+  }
+  if (rateLimit.degraded) {
+    return { error: 'Verification is temporarily unavailable. Please try again in a minute.' };
   }
 
   const cookieStore = await cookies();

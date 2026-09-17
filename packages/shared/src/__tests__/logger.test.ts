@@ -72,6 +72,20 @@ describe("createLogger", () => {
     expect(entry.scope).toBe("Queue.Send");
     expect(entry.msg).toBe("processing send");
   });
+
+  it("redacts secret-like fields (M6)", () => {
+    const { logSpy } = captureConsole();
+    const log = createLogger("Test");
+    log.info("connected", {
+      accessToken: "secret-value",
+      nested: { api_key: "k", userId: "u1" },
+      commentId: "c1",
+    });
+    const entry = lastEntry(logSpy);
+    expect(entry.accessToken).toBe("[REDACTED]");
+    expect(entry.nested).toMatchObject({ api_key: "[REDACTED]", userId: "u1" });
+    expect(entry.commentId).toBe("c1");
+  });
 });
 
 describe("serializeError", () => {

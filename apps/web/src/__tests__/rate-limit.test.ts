@@ -17,14 +17,10 @@ describe("Rate Limiter (apps/web)", () => {
   });
 
   it("allows action when count is within the limit", async () => {
-    const multiMock = {
-      incr: vi.fn().mockReturnThis(),
-      expire: vi.fn().mockReturnThis(),
-      exec: vi.fn().mockResolvedValue([[null, 3], [null, 1]]),
-    };
+    const evalMock = vi.fn().mockResolvedValue(3);
 
     const redisMock = {
-      multi: vi.fn().mockReturnValue(multiMock),
+      eval: evalMock,
     } as unknown as ReturnType<typeof redisModule.getWebRedis>;
 
     vi.spyOn(redisModule, "getWebRedis").mockReturnValue(redisMock);
@@ -34,19 +30,19 @@ describe("Rate Limiter (apps/web)", () => {
 
     expect(result.allowed).toBe(true);
     expect(result.error).toBeUndefined();
-    expect(multiMock.incr).toHaveBeenCalledWith("rl:action:sync_media:user-1");
-    expect(multiMock.expire).toHaveBeenCalledWith("rl:action:sync_media:user-1", 60, "NX");
+    expect(evalMock).toHaveBeenCalledWith(
+      expect.stringContaining("INCR"),
+      1,
+      "rl:action:sync_media:user-1",
+      "60"
+    );
   });
 
   it("blocks action and returns friendly error when count exceeds limit", async () => {
-    const multiMock = {
-      incr: vi.fn().mockReturnThis(),
-      expire: vi.fn().mockReturnThis(),
-      exec: vi.fn().mockResolvedValue([[null, 6], [null, 1]]),
-    };
+    const evalMock = vi.fn().mockResolvedValue(6);
 
     const redisMock = {
-      multi: vi.fn().mockReturnValue(multiMock),
+      eval: evalMock,
     } as unknown as ReturnType<typeof redisModule.getWebRedis>;
 
     vi.spyOn(redisModule, "getWebRedis").mockReturnValue(redisMock);
@@ -61,7 +57,7 @@ describe("Rate Limiter (apps/web)", () => {
 
   it("fails open when Redis operation throws an error", async () => {
     const redisMock = {
-      multi: vi.fn().mockImplementation(() => {
+      eval: vi.fn().mockImplementation(() => {
         throw new Error("Redis cluster down");
       }),
     } as unknown as ReturnType<typeof redisModule.getWebRedis>;

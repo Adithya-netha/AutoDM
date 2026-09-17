@@ -118,9 +118,10 @@ export async function resolveInstagramPost(urlOrInput: string): Promise<{ media?
     return { error: rateLimit.error };
   }
 
-  // Cache lookup for previously resolved posts (positive 300s / negative 30s)
+  // Cache lookup for previously resolved posts (positive 300s / negative 30s).
+  // M1: key is scoped per user — media belongs to one creator's account.
   const redis = getWebRedis();
-  const cacheKey = `cache:ig_post:${targetShortcode}`;
+  const cacheKey = `cache:ig_post:${user.id}:${targetShortcode}`;
   if (redis) {
     try {
       await ensureConnected(redis);
@@ -229,8 +230,10 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
   if (replyLink) {
     try {
       const parsed = new URL(replyLink);
-      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-        return { error: 'Reply link must use http or https protocol.' };
+      // M5: https-only — DMs go out under the creator's identity, so plain
+      // http links (MITM/phishing risk, Meta ban risk) are rejected server-side.
+      if (parsed.protocol !== 'https:') {
+        return { error: 'Reply link must use https (e.g., https://example.com).' };
       }
     } catch {
       return { error: 'Reply link must be a valid URL (e.g., https://example.com).' };
@@ -263,9 +266,9 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
   const effectivePlan = getEffectivePlan(subRes.data);
   const currentCount = campaignsCountRes.count || 0;
 
-  if (currentCount >= effectivePlan.maxCampaigns) {
+  if (effectivePlan.maxCampaigns !== null && currentCount >= effectivePlan.maxCampaigns) {
     return {
-      error: `You have reached the ${effectivePlan.name} plan limit of ${effectivePlan.maxCampaigns} campaign${effectivePlan.maxCampaigns === 1 ? '' : 's'}. Upgrade to Pro for unlimited campaigns!`,
+      error: `You have reached the ${effectivePlan.name} plan limit of ${effectivePlan.maxCampaigns} campaign${effectivePlan.maxCampaigns === 1 ? '' : 's'}. Upgrade for higher or unlimited automations!`,
     };
   }
 
@@ -344,9 +347,9 @@ export async function toggleCampaignStatus(campaignId: string): Promise<{ succes
     const effectivePlan = getEffectivePlan(subRes.data);
     const activeCount = activeCountRes.count || 0;
 
-    if (activeCount >= effectivePlan.maxCampaigns) {
+    if (effectivePlan.maxCampaigns !== null && activeCount >= effectivePlan.maxCampaigns) {
       return {
-        error: `You have reached the ${effectivePlan.name} plan limit of ${effectivePlan.maxCampaigns} active campaign${effectivePlan.maxCampaigns === 1 ? '' : 's'}. Pause an existing active campaign or upgrade to Pro!`,
+        error: `You have reached the ${effectivePlan.name} plan limit of ${effectivePlan.maxCampaigns} active campaign${effectivePlan.maxCampaigns === 1 ? '' : 's'}. Pause an existing active campaign or upgrade your plan!`,
       };
     }
   }
@@ -360,6 +363,13 @@ export async function toggleCampaignStatus(campaignId: string): Promise<{ succes
     .maybeSingle();
 
   if (error) {
+    // M2: the DB trigger enforces the active cap even on direct updates —
+    // surface its limit message instead of a generic failure.
+    if (error.message?.includes('PLAN_LIMIT_REACHED')) {
+      return {
+        error: `You have reached your plan's active campaign limit. Pause another campaign or upgrade your plan!`,
+      };
+    }
     console.error('Failed to toggle campaign status:', error);
     return { error: 'Failed to update campaign status.' };
   }

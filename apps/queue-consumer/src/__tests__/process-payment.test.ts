@@ -292,4 +292,58 @@ describe("processPayment - Subscription Fulfillment & Idempotency", () => {
     expect(result.status).toBe("fulfilled");
     expect(result.durationDays).toBe(30);
   });
+
+  it("should reject underpaid webhook claims without activating (H2)", async () => {
+    process.env.CASHFREE_APP_ID = "test_app_id";
+    process.env.CASHFREE_SECRET_KEY = "test_secret";
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        order_amount: 799,
+        order_status: "PAID",
+        customer_details: { customer_id: "user_uuid_1" },
+      }),
+    }));
+
+    try {
+      const job = {
+        id: "job_underpaid",
+        data: {
+          provider: "cashfree" as const,
+          eventType: "PAYMENT_SUCCESS_WEBHOOK",
+          orderId: "cf_pro_mo_ab12cd34_123",
+          paymentId: "pay_under_1",
+          amount: 1, // spoofed shortfall vs the 799 order
+          currency: "INR",
+          status: "SUCCESS" as const,
+          userId: "user_uuid_1",
+          paymentMethod: "upi",
+          paymentTime: "2026-09-01T12:00:00.000Z",
+          enqueuedAt: "2026-09-01T12:00:01.000Z",
+        } as PaymentQueueMessage,
+      } as Job<PaymentQueueMessage>;
+
+      const txInsertMock = vi.fn().mockResolvedValue({ error: null });
+      const subUpsertMock = vi.fn();
+      mockSupabase.from.mockImplementation((table: string) => {
+        if (table === "payment_transactions") {
+          return { insert: txInsertMock };
+        }
+        if (table === "subscriptions") {
+          return { upsert: subUpsertMock };
+        }
+        return {};
+      });
+
+      const result = await processPayment(job, mockSupabase, mockRedis);
+
+      expect(result.status).toBe("rejected_unverified");
+      expect(subUpsertMock).not.toHaveBeenCalled();
+      expect(txInsertMock).toHaveBeenCalledWith(expect.objectContaining({ status: "failed" }));
+    } finally {
+      delete process.env.CASHFREE_APP_ID;
+      delete process.env.CASHFREE_SECRET_KEY;
+      vi.unstubAllGlobals();
+    }
+  });
 });

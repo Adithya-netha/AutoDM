@@ -56,7 +56,15 @@ function Load-EnvFile {
             if ($line -and -not $line.StartsWith("#") -and $line.Contains("=")) {
                 $parts = $line.Split("=", 2)
                 $key = $parts[0].Trim()
-                $val = $parts[1].Trim().Trim('"').Trim("'")
+                $val = $parts[1].Trim()
+                # Strip inline comments if not quoted
+                if ($val.StartsWith('"') -and $val.EndsWith('"')) {
+                    $val = $val.Trim('"')
+                } elseif ($val.StartsWith("'") -and $val.EndsWith("'")) {
+                    $val = $val.Trim("'")
+                } elseif ($val.Contains("#")) {
+                    $val = $val.Split("#")[0].Trim()
+                }
                 if (-not [string]::IsNullOrEmpty($key) -and -not (Test-Path "Env:$key")) {
                     [Environment]::SetEnvironmentVariable($key, $val, "Process")
                 }
@@ -72,11 +80,32 @@ Load-EnvFile -FilePath "..\.env"
 if (-not $HostName) { $HostName = $env:VPS_HOST }
 if (-not $User) { $User = $env:VPS_USERNAME }
 if (-not $KeyPath -and $env:VPS_SSH_KEY_PATH) { $KeyPath = $env:VPS_SSH_KEY_PATH }
-if ($Port -eq 22 -and $env:VPS_SSH_PORT) { [int]::TryParse($env:VPS_SSH_PORT, [ref]$Port) | Out-Null }
+if ($KeyPath -and $KeyPath.StartsWith("~")) { $KeyPath = $KeyPath.Replace("~", $HOME) }
+
+$parsedPort = 22
+if ($env:VPS_SSH_PORT -and [int]::TryParse($env:VPS_SSH_PORT.Trim(), [ref]$parsedPort)) {
+    if ($parsedPort -gt 0) { $Port = $parsedPort }
+}
 
 if (-not $HostName) {
-    Write-Error "VPS Host is required! Provide -HostName <ip/domain> or define VPS_HOST in .env"
-    exit 1
+    Write-Host "`n[NOTICE] VPS connection details not found in .env" -ForegroundColor Yellow
+    $PromptedHost = Read-Host "Enter VPS IP or hostname (or press Enter to cancel)"
+    if ($PromptedHost.Trim()) {
+        $HostName = $PromptedHost.Trim()
+        if (-not $User) {
+            $PromptedUser = Read-Host "Enter VPS username (default: root)"
+            $User = if ($PromptedUser.Trim()) { $PromptedUser.Trim() } else { "root" }
+        }
+    } else {
+        Write-Host "`nError: VPS Host is required to download logs!" -ForegroundColor Red
+        Write-Host "You can provide it in two ways:" -ForegroundColor Yellow
+        Write-Host "  Option 1 (Recommended): Add to your local .env file:" -ForegroundColor White
+        Write-Host "     VPS_HOST=your.vps.ip.or.domain" -ForegroundColor Cyan
+        Write-Host "     VPS_USERNAME=root (or ubuntu)" -ForegroundColor Cyan
+        Write-Host "  Option 2: Pass as flags directly:" -ForegroundColor White
+        Write-Host "     .\scripts\fetch-logs.ps1 -HostName <ip> -User <user> -All" -ForegroundColor Cyan
+        return
+    }
 }
 
 # ------------------------------------------------------------------------------
@@ -159,7 +188,7 @@ else {
 
 if ($FilesToFetch.Count -eq 0) {
     Write-Host "No log archives matched your criteria on $SshTarget." -ForegroundColor Yellow
-    exit 0
+    return
 }
 
 Write-Host "Found $($FilesToFetch.Count) archive(s) to download:" -ForegroundColor Green
@@ -176,11 +205,30 @@ foreach ($RemoteFile in $FilesToFetch) {
     if (Test-Path $LocalPath) {
         $Size = (Get-Item $LocalPath).Length / 1KB
         Write-Host " [OK] Downloaded: $FileName ($([math]::Round($Size, 1)) KB)" -ForegroundColor Green
+
+        # Automatically decompress to .log for instant inspection in VS Code
+        $DecompressedPath = $LocalPath -replace '\.gz$', ''
+        try {
+            $inStream = [System.IO.File]::OpenRead($LocalPath)
+            $outStream = [System.IO.File]::Create($DecompressedPath)
+            $gzStream = [System.IO.Compression.GZipStream]::new($inStream, [System.IO.Compression.CompressionMode]::Decompress)
+            $gzStream.CopyTo($outStream)
+            $gzStream.Dispose()
+            $outStream.Dispose()
+            $inStream.Dispose()
+
+            # Delete the .gz archive after successful extraction
+            if (Test-Path $DecompressedPath) {
+                Remove-Item -Path $LocalPath -Force
+                $ExtractedFileName = Split-Path -Leaf $DecompressedPath
+                Write-Host "   -> Extracted to $ExtractedFileName (cleaned up .gz)" -ForegroundColor DarkGray
+            }
+        } catch { }
     }
 }
 
 Write-Host "`n======================================================================" -ForegroundColor Green
-Write-Host " Successfully downloaded log archives to:" -ForegroundColor Green
+Write-Host " Successfully downloaded and extracted log archives to:" -ForegroundColor Green
 Write-Host " $ResolvedDestDir" -ForegroundColor Green
-Write-Host " Tip: You can inspect a .log.gz file with 7-Zip, VS Code, or: tar -xzf <file>" -ForegroundColor DarkGray
+Write-Host " You can directly click and open any .log file in VS Code!" -ForegroundColor Cyan
 Write-Host "======================================================================" -ForegroundColor Green

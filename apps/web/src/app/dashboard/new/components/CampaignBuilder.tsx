@@ -28,7 +28,8 @@ interface CampaignBuilderProps {
 function isSafeWebUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    // M5: mirror of the server rule — reply links must be https-only.
+    return parsed.protocol === 'https:';
   } catch {
     return false;
   }

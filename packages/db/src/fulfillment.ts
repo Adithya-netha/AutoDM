@@ -12,6 +12,7 @@ export interface FulfillSubscriptionParams {
   userId: string;
   orderId: string;
   paymentId: string;
+  plan?: "pro" | "max";
   provider?: string;
   amount?: number;
   currency?: string;
@@ -119,14 +120,15 @@ export async function fulfillProSubscription(
   claimedTime = Math.min(Math.max(claimedTime, now - 24 * 60 * 60 * 1000), now + 5 * 60 * 1000);
   const baseTime = isCurrentlyActive ? existingRenewsAt : claimedTime;
   const renewsAt = new Date(baseTime + durationDays * 24 * 60 * 60 * 1000).toISOString();
+  const resolvedPlan = params.plan || (orderId.includes("_max_") ? "max" : "pro");
 
-  // 4. Update / Upsert user's subscription record to 'pro' & 'active'
+  // 4. Update / Upsert user's subscription record to active paid plan ('pro' or 'max')
   const { error: subUpdateError } = await supabase
     .from("subscriptions")
     .upsert(
       {
         user_id: userId,
-        plan: "pro",
+        plan: resolvedPlan,
         status: "active",
         payment_provider: provider,
         provider_order_id: orderId,

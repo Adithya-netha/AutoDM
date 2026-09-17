@@ -11,6 +11,7 @@ import { getWebRedis, ensureConnected } from '@/lib/redis';
 import { resolveFullRegionalPricingBundle } from '@/lib/payments/geo';
 import { fetchCashfreeOrder, fetchCashfreeOrderPayments } from '@/lib/payments/cashfree-client';
 import { getInstagramProfile } from '@/lib/ig-media';
+import { getDynamicPlanConfigs, isUserAdmin } from '@/lib/admin';
 import {
   getDashboardUser,
   getDashboardSubscription,
@@ -23,10 +24,11 @@ import {
   LayersIcon,
   ZapIcon,
   PlusIcon,
+  ShieldIcon,
 } from '@/components/icons';
 
 const MAX_CAMPAIGNS_PER_LOAD = 100;
-const FREE_PLAN_SUMMARY = `${PLANS.free.maxCampaigns} active campaign • ${PLANS.free.maxSendsPerMonth} DMs/month`;
+const FREE_PLAN_SUMMARY = '2 automations · 1,005 DMs/month';
 
 const log = createLogger("Dashboard.PaymentReturn");
 
@@ -62,19 +64,20 @@ export default async function DashboardPage({
       let shouldRedirect = false;
       try {
         const expectedPrefix = user.id.slice(0, 8);
-        const ownedPattern = new RegExp(`^cf_(mo|yr)_${expectedPrefix}_\\d+$`);
+        const ownedPattern = new RegExp(`^cf_(?:(pro|max)_)?(mo|yr)_${expectedPrefix}_\\d+$`);
 
         if (ownedPattern.test(orderId)) {
           const orderData = await fetchCashfreeOrder(orderId);
           const isPaid = orderData?.order_status === 'PAID';
           const customerMatches = orderData?.customer_details?.customer_id === user.id;
 
-          if (isPaid && customerMatches) {
+          if (isPaid && customerMatches && (Number(orderData?.order_amount) || 0) > 0) {
             let paymentId = String(orderData.cf_order_id || orderId);
             let paymentMethod = 'cashfree';
             const amount = Number(orderData.order_amount) || 0;
             const currency = orderData.order_currency || 'INR';
-            const isYearly = /^cf_yr_/.test(orderId);
+            const isYearly = /_yr_/.test(orderId);
+            const plan = orderId.includes('_max_') ? 'max' : 'pro';
 
             try {
               const payments = await fetchCashfreeOrderPayments(orderId);
@@ -98,6 +101,7 @@ export default async function DashboardPage({
               currency,
               isYearly,
               paymentMethod,
+              plan,
             });
 
             // Invalidate Redis subscription cache so the upgraded status is reflected immediately
@@ -111,7 +115,7 @@ export default async function DashboardPage({
               // Redis cache will naturally expire via TTL
             }
 
-            // Trigger clean redirect to remove ?order_id from URL and reload fresh Pro layout
+            // Trigger clean redirect to remove ?order_id from URL and reload fresh layout
             shouldRedirect = true;
           }
         }
@@ -127,26 +131,42 @@ export default async function DashboardPage({
 
   const reqHeaders = await headers();
   const cookieStore = await cookies();
-  const pricingBundle = resolveFullRegionalPricingBundle(reqHeaders, cookieStore);
+
+  const [account, subscription, campaigns, igProfile, planConfigs] = await Promise.all([
+    getDashboardIgAccount(user.id),
+    getDashboardSubscription(user.id),
+    getDashboardCampaigns(user.id, MAX_CAMPAIGNS_PER_LOAD),
+    getInstagramProfile(user.id),
+    getDynamicPlanConfigs(),
+  ]);
+
+  const proConfig = planConfigs.find((c) => c.id === 'pro') || null;
+  const maxConfig = planConfigs.find((c) => c.id === 'max') || null;
+
+  const pricingBundle = resolveFullRegionalPricingBundle(reqHeaders, cookieStore, 'pro', proConfig);
+  const maxPricingBundle = resolveFullRegionalPricingBundle(reqHeaders, cookieStore, 'max', maxConfig);
   const regionalPlan = pricingBundle.monthly;
 
   const PRO_PRICE_MONTHLY = pricingBundle.monthly.displayPrice;
   const PRO_PRICE_YEARLY_MONTHLY = pricingBundle.yearly.displayPrice;
   const PRO_PRICE_YEARLY_SHORT = pricingBundle.yearly.shortPrice;
 
-  const [account, subscription, campaigns, igProfile] = await Promise.all([
-    getDashboardIgAccount(user.id),
-    getDashboardSubscription(user.id),
-    getDashboardCampaigns(user.id, MAX_CAMPAIGNS_PER_LOAD),
-    getInstagramProfile(user.id),
-  ]);
-
   const initialStatus = toConnectionStatus(account?.connection_status);
   const expiresAt = account?.token_expires_at || null;
   const isIgConnected = initialStatus === 'connected';
 
-  const effectivePlan = getEffectivePlan(subscription);
   const isPro = isProActive(subscription);
+  const userPlanKey = subscription?.plan === 'max'
+    ? 'max'
+    : subscription?.plan === 'enterprise'
+    ? 'enterprise'
+    : isPro
+    ? 'pro'
+    : 'free';
+
+  const matchingConfig = planConfigs.find((c) => c.id === userPlanKey) || null;
+  const effectivePlan = getEffectivePlan(subscription, matchingConfig);
+  const isMax = subscription?.plan === 'max' && isPro;
 
   const campaignsWithStats: CampaignWithStats[] = campaigns.map((c) => ({
     id: c.id,
@@ -165,7 +185,7 @@ export default async function DashboardPage({
   }));
 
   const monthlySendsCount = subscription?.dms_sent_this_month || 0;
-  const canCreateMore = isPro || campaigns.length < effectivePlan.maxCampaigns;
+  const canCreateMore = isMax || effectivePlan.maxCampaigns === null || campaigns.length < effectivePlan.maxCampaigns;
 
   return (
     <div className="space-y-7 animate-fade-in">
@@ -178,12 +198,12 @@ export default async function DashboardPage({
               Creator Studio
             </h1>
             {isPro ? (
-              <span className="badge bg-brand-600 text-white text-[10px] font-bold tracking-wider uppercase">
-                {effectivePlan.id === 'enterprise' ? 'ENTERPRISE' : 'PRO'}
+              <span className={`badge ${isMax ? 'bg-violet-600' : 'bg-brand-600'} text-white text-[10px] font-bold tracking-wider uppercase`}>
+                {effectivePlan.id === 'max' ? 'MAX' : effectivePlan.id === 'enterprise' ? 'ENTERPRISE' : 'PRO'}
               </span>
             ) : (
               <span className="badge bg-surface-100 text-surface-600 border border-surface-200 text-[10px] font-semibold">
-                Free Plan
+                Starter
               </span>
             )}
           </div>
@@ -192,31 +212,44 @@ export default async function DashboardPage({
           </p>
         </div>
 
-        {isIgConnected && (
-          <div>
-            {canCreateMore ? (
-              <Link
-                href="/dashboard/new"
-                className="btn-brand px-5 py-2.5 text-xs sm:text-sm font-bold shadow-brand-md"
-              >
-                <PlusIcon className="w-4 h-4" />
-                <span>New Campaign</span>
-              </Link>
-            ) : (
-              <UpgradeButton
-                variant="outline"
-                pricingBundle={pricingBundle}
-                displayPrice={PRO_PRICE_YEARLY_MONTHLY}
-                shortPrice={PRO_PRICE_YEARLY_SHORT}
-                isIndia={regionalPlan.isIndia}
-                currency={regionalPlan.currency}
-                symbol={regionalPlan.symbol}
-                amount={pricingBundle.yearly.amount}
-                label="Upgrade for Unlimited Campaigns"
-              />
-            )}
-          </div>
-        )}
+        <div className="flex items-center gap-2.5">
+          {isUserAdmin(user.email) && (
+            <Link
+              href="/admin"
+              className="btn-secondary px-3.5 py-2 text-xs font-bold border-brand-200 text-brand-700 bg-brand-50/70 hover:bg-brand-100/70 flex items-center gap-1.5 transition-all shadow-xs"
+            >
+              <ShieldIcon className="w-3.5 h-3.5 text-brand-600" />
+              <span>Admin Mission Control</span>
+            </Link>
+          )}
+
+          {isIgConnected && (
+            <div>
+              {canCreateMore ? (
+                <Link
+                  href="/dashboard/new"
+                  className="btn-brand px-5 py-2.5 text-xs sm:text-sm font-bold shadow-brand-md"
+                >
+                  <PlusIcon className="w-4 h-4" />
+                  <span>New Campaign</span>
+                </Link>
+              ) : (
+                <UpgradeButton
+                  variant="outline"
+                  pricingBundle={pricingBundle}
+                  maxPricingBundle={maxPricingBundle}
+                  displayPrice={PRO_PRICE_YEARLY_MONTHLY}
+                  shortPrice={PRO_PRICE_YEARLY_SHORT}
+                  isIndia={regionalPlan.isIndia}
+                  currency={regionalPlan.currency}
+                  symbol={regionalPlan.symbol}
+                  amount={pricingBundle.yearly.amount}
+                  label="Upgrade for More Campaigns"
+                />
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* ── Stat Cards ──────────────────────────────────────────── */}
@@ -226,17 +259,19 @@ export default async function DashboardPage({
         <div className="glass-card p-6 space-y-4 hover:-translate-y-0.5 transition-all duration-200">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold text-surface-400 uppercase tracking-wider">Current Tier</span>
-            <div className="w-9 h-9 rounded-xl bg-brand-50 flex items-center justify-center text-brand-600 shadow-xs">
+            <div className={`w-9 h-9 rounded-xl ${isMax ? 'bg-violet-50 text-violet-600' : 'bg-brand-50 text-brand-600'} flex items-center justify-center shadow-xs`}>
               <ZapIcon className="w-4 h-4" />
             </div>
           </div>
           <div>
             <div className="text-2xl font-extrabold text-surface-900">{effectivePlan.name}</div>
             <p className="text-xs text-surface-500 mt-1">
-              {isPro
-                ? effectivePlan.id === 'enterprise'
-                  ? 'Custom Enterprise Quotas · Active'
-                  : `${PRO_PRICE_MONTHLY} · High-scale automations`
+              {isMax
+                ? 'Unlimited Automations & DMs · Active'
+                : effectivePlan.id === 'enterprise'
+                ? 'Custom Enterprise Quotas · Active'
+                : isPro
+                ? `${PRO_PRICE_MONTHLY} · 12 Campaigns & 100,005 DMs`
                 : FREE_PLAN_SUMMARY}
             </p>
           </div>
@@ -254,21 +289,28 @@ export default async function DashboardPage({
             <div className="text-2xl font-extrabold text-surface-900 font-mono">
               {campaigns.length}
               <span className="text-sm font-normal text-surface-400 font-sans ml-1">
-                / {effectivePlan.maxCampaigns.toLocaleString()}
+                / {effectivePlan.maxCampaigns === null ? 'Unlimited' : effectivePlan.maxCampaigns.toLocaleString()}
               </span>
             </div>
             <div className="w-full bg-surface-100 rounded-full h-1.5 mt-3 overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all duration-300 ${
-                  campaigns.length >= effectivePlan.maxCampaigns
+                  effectivePlan.maxCampaigns !== null && campaigns.length >= effectivePlan.maxCampaigns
                     ? 'bg-rose-500'
                     : 'bg-brand-500'
                 }`}
-                style={{ width: `${Math.min((campaigns.length / effectivePlan.maxCampaigns) * 100, 100)}%` }}
+                style={{
+                  width:
+                    effectivePlan.maxCampaigns === null
+                      ? '15%'
+                      : `${Math.min((campaigns.length / effectivePlan.maxCampaigns) * 100, 100)}%`,
+                }}
               />
             </div>
             <p className="text-xs text-surface-500 mt-2">
-              {canCreateMore
+              {effectivePlan.maxCampaigns === null
+                ? 'Unlimited active campaigns'
+                : canCreateMore
                 ? `${(effectivePlan.maxCampaigns - campaigns.length).toLocaleString()} slot${effectivePlan.maxCampaigns - campaigns.length === 1 ? '' : 's'} remaining`
                 : `${effectivePlan.name} limit reached`}
             </p>
@@ -287,30 +329,37 @@ export default async function DashboardPage({
             <div className="text-2xl font-extrabold text-surface-900 font-mono">
               {monthlySendsCount.toLocaleString()}
               <span className="text-sm font-normal text-surface-400 font-sans ml-1">
-                / {effectivePlan.maxSendsPerMonth.toLocaleString()}
+                / {effectivePlan.maxSendsPerMonth === null ? 'Unlimited' : effectivePlan.maxSendsPerMonth.toLocaleString()}
               </span>
             </div>
             <div className="w-full bg-surface-100 rounded-full h-1.5 mt-3 overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all duration-300 ${
-                  monthlySendsCount >= effectivePlan.maxSendsPerMonth
+                  effectivePlan.maxSendsPerMonth !== null && monthlySendsCount >= effectivePlan.maxSendsPerMonth
                     ? 'bg-rose-500'
                     : isPro
                     ? 'bg-brand-500'
                     : 'bg-accent-pink'
                 }`}
-                style={{ width: `${Math.min((monthlySendsCount / effectivePlan.maxSendsPerMonth) * 100, 100)}%` }}
+                style={{
+                  width:
+                    effectivePlan.maxSendsPerMonth === null
+                      ? '10%'
+                      : `${Math.min((monthlySendsCount / effectivePlan.maxSendsPerMonth) * 100, 100)}%`,
+                }}
               />
             </div>
             <p className="text-xs text-surface-500 mt-2">
-              {`${Math.max(0, effectivePlan.maxSendsPerMonth - monthlySendsCount).toLocaleString()} sends remaining this month`}
+              {effectivePlan.maxSendsPerMonth === null
+                ? 'Unlimited direct message sends'
+                : `${Math.max(0, effectivePlan.maxSendsPerMonth - monthlySendsCount).toLocaleString()} sends remaining this month`}
             </p>
           </div>
         </div>
       </div>
 
       {/* ── Upgrade Banner ──────────────────────────────────────── */}
-      {!isPro && (
+      {!isMax && (
         <div className="glass-card p-6 sm:p-7 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 border-l-2 border-l-brand-500">
           <div className="space-y-2 max-w-xl">
             <div className="flex items-center gap-2.5">
@@ -318,28 +367,31 @@ export default async function DashboardPage({
                 <SparklesIcon className="w-4 h-4" />
               </div>
               <h3 className="text-sm font-bold text-surface-900 flex items-center gap-2">
-                <span>Unlock Drop Autopilot Pro — Unlimited Automations</span>
+                <span>{isPro ? 'Upgrade to AutoDM Max — Unlimited Everything' : 'Unlock AutoDM Pro or Max — Scale Automations'}</span>
                 <span className="badge bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-extrabold">
                   SAVE {pricingBundle.discountPercent}% YEARLY
                 </span>
               </h3>
             </div>
             <p className="text-xs text-surface-600 leading-relaxed">
-              Never worry about monthly limits or campaign caps. Scale your sales 24/7 on autopilot for just{' '}
-              <strong className="text-emerald-700">{pricingBundle.yearly.displayPrice}</strong> with annual billing (or{' '}
-              <strong className="text-surface-900">{pricingBundle.monthly.displayPrice}</strong> billed monthly).
+              {isPro
+                ? 'Remove all campaign caps and monthly DM quotas. Automate every single post and reel with Max.'
+                : `Scale your comment sales 24/7 on autopilot starting at just ${pricingBundle.yearly.displayPrice} with annual billing (or ${pricingBundle.monthly.displayPrice} billed monthly).`}
             </p>
           </div>
           <div className="shrink-0">
             <UpgradeButton
               variant="gradient"
               pricingBundle={pricingBundle}
-              displayPrice={PRO_PRICE_YEARLY_MONTHLY}
-              shortPrice={PRO_PRICE_YEARLY_SHORT}
+              maxPricingBundle={maxPricingBundle}
+              initialPlan={isPro ? 'max' : 'pro'}
+              displayPrice={isPro ? maxPricingBundle.yearly.displayPrice : PRO_PRICE_YEARLY_MONTHLY}
+              shortPrice={isPro ? maxPricingBundle.yearly.shortPrice : PRO_PRICE_YEARLY_SHORT}
               isIndia={regionalPlan.isIndia}
               currency={regionalPlan.currency}
               symbol={regionalPlan.symbol}
-              amount={pricingBundle.yearly.amount}
+              amount={isPro ? maxPricingBundle.yearly.amount : pricingBundle.yearly.amount}
+              label={isPro ? 'Upgrade to Max' : 'Upgrade Plan'}
             />
           </div>
         </div>
@@ -360,10 +412,12 @@ export default async function DashboardPage({
       />
 
       {/* ── Query-param Checkout Modal ──────────────────────────── */}
-      {resolvedSearchParams?.upgrade === 'pro' && !isPro && (
+      {resolvedSearchParams?.upgrade && !isMax && (
         <CheckoutModal
           isOpen={true}
           pricingBundle={pricingBundle}
+          maxPricingBundle={maxPricingBundle}
+          initialPlan={resolvedSearchParams.upgrade === 'max' ? 'max' : 'pro'}
           displayPrice={PRO_PRICE_YEARLY_MONTHLY}
           shortPrice={PRO_PRICE_YEARLY_SHORT}
           isIndia={regionalPlan.isIndia}

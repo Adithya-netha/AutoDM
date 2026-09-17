@@ -10,6 +10,16 @@ export interface RateLimitResult {
   error?: string;
 }
 
+// Opt-2: atomic INCR + guaranteed TTL in one Lua step (see actions/auth.ts).
+// Also heals pre-existing TTL-less keys instead of locking users out forever.
+const ACTION_LIMIT_LUA = `
+local c = redis.call('INCR', KEYS[1])
+if c == 1 or redis.call('TTL', KEYS[1]) == -1 then
+  redis.call('EXPIRE', KEYS[1], ARGV[1])
+end
+return c
+`;
+
 /**
  * Counts one action for `userId` in the given bucket and enforces a cap.
  * Returns an error message when the user is over the limit.
@@ -28,18 +38,13 @@ export async function checkUserActionRateLimit(
   try {
     await ensureConnected(redis);
 
-    // Pipeline INCR + EXPIRE(NX) atomically-ish: the NX flag guarantees a key
-    // always gets its window TTL. Incrementing without a guaranteed expiry
-    // would permanently lock users out if the TTL write ever failed.
+    // Atomic Lua INCR + EXPIRE: the key always gets its window TTL, and
+    // orphaned TTL-less keys from the old pipeline are healed on touch.
     const key = `rl:action:${bucket}:${userId}`;
-    const results = await redis
-      .multi()
-      .incr(key)
-      .expire(key, windowSeconds, 'NX')
-      .exec();
-    const count = (results?.[0]?.[1] as number) || 1;
+    const count = (await redis.eval(ACTION_LIMIT_LUA, 1, key, String(windowSeconds))) as number;
+    const attempts = count || 1;
 
-    if (count > maxPerWindow) {
+    if (attempts > maxPerWindow) {
       const windowMinutes = Math.max(1, Math.ceil(windowSeconds / 60));
       return {
         allowed: false,

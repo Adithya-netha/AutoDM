@@ -12,6 +12,8 @@ interface UpgradeButtonProps {
   variant?: "gradient" | "outline" | "compact";
   className?: string;
   pricingBundle?: LocalizedPricingBundle;
+  maxPricingBundle?: LocalizedPricingBundle;
+  initialPlan?: "pro" | "max";
   displayPrice?: string;
   shortPrice?: string;
   isIndia?: boolean;
@@ -25,6 +27,8 @@ export default function UpgradeButton({
   variant = "gradient",
   className = "",
   pricingBundle,
+  maxPricingBundle,
+  initialPlan = "pro",
   displayPrice,
   shortPrice,
   isIndia = true,
@@ -84,6 +88,8 @@ export default function UpgradeButton({
         isOpen={isOpen}
         onClose={() => setIsOpen(false)}
         pricingBundle={pricingBundle}
+        maxPricingBundle={maxPricingBundle}
+        initialPlan={initialPlan}
         displayPrice={displayPrice}
         shortPrice={shortPrice}
         isIndia={isIndia}

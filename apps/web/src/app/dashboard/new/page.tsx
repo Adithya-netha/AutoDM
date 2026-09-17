@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import CampaignBuilder from './components/CampaignBuilder';
 import { fetchRecentMedia } from '@/lib/ig-media';
+import { getDynamicPlanConfigs } from '@/lib/admin';
 import {
   getDashboardUser,
   getDashboardSubscription,
@@ -32,14 +33,24 @@ export default async function NewCampaignPage() {
   const cookieStore = await cookies();
   const regionalPlan = resolveRegionalPricing(reqHeaders, cookieStore);
 
-  const [subscription, igAccount, currentCount] = await Promise.all([
+  const [subscription, igAccount, currentCount, planConfigs] = await Promise.all([
     getDashboardSubscription(user.id),
     getDashboardIgAccount(user.id),
     getDashboardCampaignCount(user.id),
+    getDynamicPlanConfigs(),
   ]);
 
-  const effectivePlan = getEffectivePlan(subscription);
   const isPro = isProActive(subscription);
+  const userPlanKey = subscription?.plan === 'max'
+    ? 'max'
+    : subscription?.plan === 'enterprise'
+    ? 'enterprise'
+    : isPro
+    ? 'pro'
+    : 'free';
+
+  const matchingConfig = planConfigs.find((c) => c.id === userPlanKey) || null;
+  const effectivePlan = getEffectivePlan(subscription, matchingConfig);
 
   if (!igAccount || igAccount.connection_status !== 'connected') {
     return (
@@ -64,7 +75,14 @@ export default async function NewCampaignPage() {
     );
   }
 
-  if (!isPro && currentCount >= effectivePlan.maxCampaigns) {
+  const isUnlimited = effectivePlan.maxCampaigns === null;
+  const isLimitReached = !isUnlimited && currentCount >= (effectivePlan.maxCampaigns ?? 0);
+
+  if (isLimitReached) {
+    const isFree = !isPro;
+    const upgradeTarget = isFree ? "pro" : "max";
+    const upgradeLabel = isFree ? `Upgrade to Pro · ${regionalPlan.shortPrice}` : "Upgrade to Max (Unlimited)";
+
     return (
       <div className="max-w-md mx-auto py-16 text-center space-y-6 animate-fade-in">
         <div className="w-16 h-16 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center mx-auto text-amber-600 shadow-xs">
@@ -76,7 +94,9 @@ export default async function NewCampaignPage() {
             The <strong>{effectivePlan.name} plan</strong> includes <strong>{effectivePlan.maxCampaigns} campaign{effectivePlan.maxCampaigns === 1 ? '' : 's'}</strong>. You currently have {currentCount} campaign{currentCount === 1 ? '' : 's'}.
           </p>
           <p className="text-xs text-surface-500">
-            Upgrade to Pro for unlimited campaigns across all your posts, reels, and product launches.
+            {isFree
+              ? "Upgrade to Pro for 12 campaigns and 100,005 monthly DMs, or Max for unlimited automations."
+              : "Upgrade to Max for unlimited campaigns across all your posts, reels, and product drops."}
           </p>
         </div>
         <div className="flex items-center justify-center gap-3">
@@ -87,11 +107,11 @@ export default async function NewCampaignPage() {
             Back to Dashboard
           </Link>
           <Link
-            href="/dashboard?upgrade=pro"
+            href={`/dashboard?upgrade=${upgradeTarget}`}
             className="btn-brand px-5 py-2.5 text-xs font-bold shadow-brand-md"
           >
             <SparklesIcon className="w-4 h-4" />
-            <span>Upgrade to Pro · {regionalPlan.shortPrice}</span>
+            <span>{upgradeLabel}</span>
           </Link>
         </div>
       </div>

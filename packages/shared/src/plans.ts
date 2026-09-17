@@ -1,15 +1,27 @@
 // packages/shared/src/plans.ts
 // Single source of truth for plan limits, quotas, and server-side pricing resolution.
-// Hybrid Architecture: Dynamically resolves from database subscription overrides and process.env.
+// Hybrid Architecture: Resolves dynamically from database/Redis configurations with robust static fallbacks.
 
-export type PlanKey = "free" | "pro" | "enterprise";
+export type PlanKey = "free" | "pro" | "max" | "enterprise";
 export type BillingInterval = "monthly" | "yearly";
 
 export interface PlanLimits {
   id: PlanKey;
   name: string;
-  maxCampaigns: number;
-  maxSendsPerMonth: number;
+  maxCampaigns: number | null; // null indicates unlimited
+  maxSendsPerMonth: number | null; // null indicates unlimited
+}
+
+export interface PlanConfigRecord {
+  id: PlanKey;
+  name: string;
+  max_campaigns: number | null;
+  max_sends_per_month: number | null;
+  price_inr: number;
+  price_usd: number;
+  discount_percent: number;
+  features?: string[] | null;
+  is_active?: boolean;
 }
 
 function parseEnvInt(val: string | undefined, fallback: number): number {
@@ -21,38 +33,38 @@ function parseEnvInt(val: string | undefined, fallback: number): number {
 }
 
 /**
- * Dynamically resolves baseline plan limits directly from environment variables.
+ * Resolves baseline plan limits.
+ * Uses dynamic database/Redis config if provided, otherwise falls back to system defaults.
  */
-export function getPlanLimits(planKey: PlanKey): PlanLimits {
-  if (planKey === "enterprise") {
-    const maxCampaigns =
-      typeof process !== "undefined"
-        ? parseEnvInt(process.env?.ENTERPRISE_PLAN_MAX_CAMPAIGNS, 5000)
-        : 5000;
-
-    const maxSendsPerMonth =
-      typeof process !== "undefined"
-        ? parseEnvInt(process.env?.ENTERPRISE_PLAN_MAX_SENDS, 500000)
-        : 500000;
-
+export function getPlanLimits(planKey: PlanKey, config?: PlanConfigRecord | null): PlanLimits {
+  if (config && config.id === planKey) {
     return {
-      id: "enterprise",
-      name: "Enterprise",
-      maxCampaigns,
-      maxSendsPerMonth,
+      id: planKey,
+      name: config.name,
+      maxCampaigns: config.max_campaigns,
+      maxSendsPerMonth: config.max_sends_per_month,
+    };
+  }
+
+  if (planKey === "max" || planKey === "enterprise") {
+    return {
+      id: planKey,
+      name: planKey === "max" ? "Max" : "Enterprise",
+      maxCampaigns: null, // Unlimited
+      maxSendsPerMonth: null, // Unlimited
     };
   }
 
   if (planKey === "pro") {
     const maxCampaigns =
-      typeof process !== "undefined"
-        ? parseEnvInt(process.env?.PRO_PLAN_MAX_CAMPAIGNS, 1000)
-        : 1000;
+      typeof process !== "undefined" && process.env?.PRO_PLAN_MAX_CAMPAIGNS
+        ? parseEnvInt(process.env.PRO_PLAN_MAX_CAMPAIGNS, 12)
+        : 12;
 
     const maxSendsPerMonth =
-      typeof process !== "undefined"
-        ? parseEnvInt(process.env?.PRO_PLAN_MAX_SENDS, 100000)
-        : 100000;
+      typeof process !== "undefined" && process.env?.PRO_PLAN_MAX_SENDS
+        ? parseEnvInt(process.env.PRO_PLAN_MAX_SENDS, 100005)
+        : 100005;
 
     return {
       id: "pro",
@@ -63,14 +75,14 @@ export function getPlanLimits(planKey: PlanKey): PlanLimits {
   }
 
   const maxCampaigns =
-    typeof process !== "undefined"
-      ? parseEnvInt(process.env?.FREE_PLAN_MAX_CAMPAIGNS, 1)
-      : 1;
+    typeof process !== "undefined" && process.env?.FREE_PLAN_MAX_CAMPAIGNS
+      ? parseEnvInt(process.env.FREE_PLAN_MAX_CAMPAIGNS, 2)
+      : 2;
 
   const maxSendsPerMonth =
-    typeof process !== "undefined"
-      ? parseEnvInt(process.env?.FREE_PLAN_MAX_SENDS, 1000)
-      : 1000;
+    typeof process !== "undefined" && process.env?.FREE_PLAN_MAX_SENDS
+      ? parseEnvInt(process.env.FREE_PLAN_MAX_SENDS, 1005)
+      : 1005;
 
   return {
     id: "free",
@@ -81,7 +93,7 @@ export function getPlanLimits(planKey: PlanKey): PlanLimits {
 }
 
 /**
- * Dynamic PLANS mapping with getters that evaluate process.env on every access.
+ * Static baseline PLANS map with getters.
  */
 export const PLANS = {
   get free(): PlanLimits {
@@ -90,36 +102,55 @@ export const PLANS = {
   get pro(): PlanLimits {
     return getPlanLimits("pro");
   },
+  get max(): PlanLimits {
+    return getPlanLimits("max");
+  },
   get enterprise(): PlanLimits {
     return getPlanLimits("enterprise");
   },
 };
 
 /**
- * Returns true only when the subscription is on pro or enterprise plan
- * AND its status is 'active'. on_hold / cancelled / expired = NOT active paid.
+ * Returns true only when the subscription is on a paid plan (pro, max, enterprise)
+ * AND its status is 'active'.
  */
-export function isProActive(sub: {
+export function isPaidActive(sub: {
   plan?: string | null;
   status?: string | null;
 } | null | undefined): boolean {
-  return (sub?.plan === "pro" || sub?.plan === "enterprise") && sub?.status === "active";
+  return (
+    (sub?.plan === "pro" || sub?.plan === "max" || sub?.plan === "enterprise") &&
+    sub?.status === "active"
+  );
 }
+
+/** Alias for isPaidActive for backward compatibility */
+export const isProActive = isPaidActive;
 
 /**
  * Returns the effective plan limits for a subscription.
- * Checks for custom per-user database overrides first, then plan baseline, then environment defaults.
+ * Resolves per-user database overrides first, then dynamic plan configs, then system defaults.
  */
-export function getEffectivePlan(sub: {
-  plan?: string | null;
-  status?: string | null;
-  max_campaigns?: number | null;
-  max_sends_per_month?: number | null;
-  custom_plan_name?: string | null;
-} | null | undefined): PlanLimits {
-  const isPaidActive = isProActive(sub);
-  const planKey: PlanKey = isPaidActive ? (sub?.plan === "enterprise" ? "enterprise" : "pro") : "free";
-  const baseLimits = getPlanLimits(planKey);
+export function getEffectivePlan(
+  sub: {
+    plan?: string | null;
+    status?: string | null;
+    max_campaigns?: number | null;
+    max_sends_per_month?: number | null;
+    custom_plan_name?: string | null;
+  } | null | undefined,
+  config?: PlanConfigRecord | null
+): PlanLimits {
+  const isPaid = isPaidActive(sub);
+  const planKey: PlanKey = isPaid
+    ? sub?.plan === "max"
+      ? "max"
+      : sub?.plan === "enterprise"
+      ? "enterprise"
+      : "pro"
+    : "free";
+
+  const baseLimits = getPlanLimits(planKey, config);
 
   const customCampaigns =
     typeof sub?.max_campaigns === "number" && sub.max_campaigns > 0
@@ -136,12 +167,13 @@ export function getEffectivePlan(sub: {
   return {
     id: baseLimits.id,
     name: customName,
-    maxCampaigns: customCampaigns ?? baseLimits.maxCampaigns,
-    maxSendsPerMonth: customSends ?? baseLimits.maxSendsPerMonth,
+    maxCampaigns: customCampaigns !== undefined ? customCampaigns : baseLimits.maxCampaigns,
+    maxSendsPerMonth: customSends !== undefined ? customSends : baseLimits.maxSendsPerMonth,
   };
 }
 
 export interface LocalizedPlanPrice {
+  planId: PlanKey;
   isIndia: boolean;
   currency: "INR" | "USD";
   symbol: string;
@@ -160,6 +192,7 @@ export interface LocalizedPlanPrice {
 }
 
 export interface LocalizedPricingBundle {
+  planId: PlanKey;
   isIndia: boolean;
   currency: "INR" | "USD";
   symbol: string;
@@ -169,12 +202,6 @@ export interface LocalizedPricingBundle {
   yearly: LocalizedPlanPrice;
 }
 
-/**
- * Resolves localized pricing for a specific billing interval strictly from environment variables.
- * India ('IN') -> INR with Cashfree.
- * All other countries -> USD with Dodo Payments.
- * Pure dynamic resolution: ZERO hardcoded pricing or discount constants.
- */
 export function formatCurrencyAmount(amount: number): string {
   if (Number.isInteger(amount)) {
     return amount.toString();
@@ -182,44 +209,56 @@ export function formatCurrencyAmount(amount: number): string {
   return amount.toFixed(2);
 }
 
+/**
+ * Resolves localized pricing for a specific plan and billing interval.
+ * Uses dynamic configuration when supplied, otherwise falls back to environment or system constants.
+ */
 export function getLocalizedPlanPrice(
   countryCode?: string | null,
-  billingInterval: BillingInterval = "monthly"
+  billingInterval: BillingInterval = "monthly",
+  planKey: PlanKey = "pro",
+  config?: PlanConfigRecord | null
 ): LocalizedPlanPrice {
   const isIndia = (countryCode || "").trim().toUpperCase() === "IN";
 
-  // 1. Dynamic discount percentage from environment configuration (0 if unconfigured)
-  const rawDiscount =
-    typeof process !== "undefined"
-      ? (process.env?.PRO_YEARLY_DISCOUNT_PERCENT ?? process.env?.NEXT_PUBLIC_PRO_YEARLY_DISCOUNT_PERCENT)
-      : undefined;
-  const parsedDiscount = rawDiscount !== undefined && rawDiscount !== "" ? Number(rawDiscount) : NaN;
-  const discountPercent = Number.isFinite(parsedDiscount)
-    ? Math.max(0, Math.min(100, parsedDiscount))
-    : 0;
+  // 1. Discount percentage resolution
+  let discountPercent = config?.discount_percent ?? 0;
+  if (!config && typeof process !== "undefined") {
+    const rawDiscount = process.env?.PRO_YEARLY_DISCOUNT_PERCENT ?? process.env?.NEXT_PUBLIC_PRO_YEARLY_DISCOUNT_PERCENT;
+    const parsed = rawDiscount ? Number(rawDiscount) : NaN;
+    if (Number.isFinite(parsed)) discountPercent = Math.max(0, Math.min(100, parsed));
+  }
 
-  // 2. Base monthly plan price strictly from environment configuration (0 if unconfigured)
-  const rawInr =
-    typeof process !== "undefined"
-      ? (process.env?.PRO_PRICE_INR ?? process.env?.NEXT_PUBLIC_PRO_PRICE_INR)
-      : undefined;
-  const parsedInr = rawInr !== undefined && rawInr !== "" ? Number(rawInr) : NaN;
-  const inrMonthly = Number.isFinite(parsedInr) && parsedInr > 0 ? parsedInr : 0;
+  // 2. Monthly Base Price resolution
+  let inrMonthly = 0;
+  let usdMonthly = 0;
 
-  const rawUsd =
-    typeof process !== "undefined"
-      ? (process.env?.PRO_PRICE_USD ?? process.env?.NEXT_PUBLIC_PRO_PRICE_USD)
-      : undefined;
-  const parsedUsd = rawUsd !== undefined && rawUsd !== "" ? Number(rawUsd) : NaN;
-  const usdMonthly = Number.isFinite(parsedUsd) && parsedUsd > 0 ? parsedUsd : 0;
+  if (config) {
+    inrMonthly = config.price_inr;
+    usdMonthly = config.price_usd;
+    discountPercent = config.discount_percent;
+  } else if (typeof process !== "undefined") {
+    const rawInr =
+      planKey === "max"
+        ? (process.env?.MAX_PRICE_INR ?? process.env?.NEXT_PUBLIC_MAX_PRICE_INR)
+        : (process.env?.PRO_PRICE_INR ?? process.env?.NEXT_PUBLIC_PRO_PRICE_INR);
+    const parsedInr = rawInr ? Number(rawInr) : NaN;
+    if (Number.isFinite(parsedInr) && parsedInr > 0) inrMonthly = parsedInr;
+
+    const rawUsd =
+      planKey === "max"
+        ? (process.env?.MAX_PRICE_USD ?? process.env?.NEXT_PUBLIC_MAX_PRICE_USD)
+        : (process.env?.PRO_PRICE_USD ?? process.env?.NEXT_PUBLIC_PRO_PRICE_USD);
+    const parsedUsd = rawUsd ? Number(rawUsd) : NaN;
+    if (Number.isFinite(parsedUsd) && parsedUsd > 0) usdMonthly = parsedUsd;
+  }
 
   const currency = isIndia ? ("INR" as const) : ("USD" as const);
   const symbol = isIndia ? "₹" : "$";
   const provider = isIndia ? ("cashfree" as const) : ("dodo" as const);
-
   const monthlyPrice = isIndia ? inrMonthly : usdMonthly;
 
-  // 3. Exact Dynamic Annual Discount calculation without rounding
+  // 3. Exact Dynamic Annual Discount calculation
   const fullAnnualPrice = Number((monthlyPrice * 12).toFixed(2));
   const yearlyPrice = Number((fullAnnualPrice * (1 - discountPercent / 100)).toFixed(2));
   const monthlyEquivalent = Number((monthlyPrice * (1 - discountPercent / 100)).toFixed(2));
@@ -233,6 +272,7 @@ export function getLocalizedPlanPrice(
   const formattedYearly = formatCurrencyAmount(yearlyPrice);
 
   return {
+    planId: planKey,
     isIndia,
     currency,
     symbol,
@@ -252,14 +292,18 @@ export function getLocalizedPlanPrice(
 }
 
 /**
- * Returns both monthly and yearly server-calculated pricing bundles for a user location.
- * Used by Server Components to pass full pricing state to client modals.
+ * Returns both monthly and yearly pricing bundles for a plan.
  */
-export function getLocalizedPricingBundle(countryCode?: string | null): LocalizedPricingBundle {
-  const monthly = getLocalizedPlanPrice(countryCode, "monthly");
-  const yearly = getLocalizedPlanPrice(countryCode, "yearly");
+export function getLocalizedPricingBundle(
+  countryCode?: string | null,
+  planKey: PlanKey = "pro",
+  config?: PlanConfigRecord | null
+): LocalizedPricingBundle {
+  const monthly = getLocalizedPlanPrice(countryCode, "monthly", planKey, config);
+  const yearly = getLocalizedPlanPrice(countryCode, "yearly", planKey, config);
 
   return {
+    planId: planKey,
     isIndia: monthly.isIndia,
     currency: monthly.currency,
     symbol: monthly.symbol,
