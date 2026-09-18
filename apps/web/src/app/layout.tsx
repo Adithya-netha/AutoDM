@@ -6,15 +6,12 @@ import JsonLd from "@/components/JsonLd";
 const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ["latin"],
   variable: "--font-plus-jakarta",
-  weight: ["300", "400", "500", "600", "700", "800"],
   display: "swap",
 });
 
 const displaySerif = Fraunces({
   subsets: ["latin"],
   variable: "--font-display",
-  weight: ["400", "500", "600"],
-  style: ["normal", "italic"],
   display: "swap",
 });
 

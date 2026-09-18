@@ -31,6 +31,8 @@ const nextConfig = {
   },
   output: process.env.OUTPUT_STANDALONE === 'true' || process.platform !== 'win32' ? 'standalone' : undefined,
   transpilePackages: ['@AutoDM/db', '@AutoDM/shared'],
+  compress: true,
+  poweredByHeader: false,
   experimental: {
     // Tree-shake per-module imports from large barrel packages at build time.
     optimizePackageImports: ['@supabase/supabase-js', '@supabase/ssr'],
@@ -58,6 +60,8 @@ const nextConfig = {
       "wss://*.supabase.co",
       "https://*.cashfree.com",
       "https://*.cashfree.in",
+      "https://cloudflareinsights.com",
+      "https://*.cloudflareinsights.com",
       ...(customSupabaseOrigin ? [customSupabaseOrigin] : []),
     ].join(' ');
 
@@ -66,6 +70,7 @@ const nextConfig = {
       "'unsafe-inline'",
       "https://sdk.cashfree.com",
       "https://*.cashfree.com",
+      "https://static.cloudflareinsights.com",
       ...(isDev ? ["'unsafe-eval'"] : []),
     ].join(' ');
 
@@ -125,6 +130,7 @@ const nextConfig = {
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+          { key: 'Cross-Origin-Opener-Policy', value: 'same-origin-allow-popups' },
           // Enforced at the app layer so TLS is never optional, even if the
           // reverse proxy (Caddy/Nginx/Cloudflare) is misconfigured.
           { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },

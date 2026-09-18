@@ -30,7 +30,7 @@ export default function LandingNav() {
   }, []);
 
   return (
-    <header className={`sticky top-0 z-50 border-b bg-[#FAF7F2]/90 backdrop-blur-md transition-shadow duration-200 ${scrolled ? 'border-surface-200 shadow-card' : 'border-surface-200/70'}`}>
+    <header className={`sticky top-0 z-50 border-b bg-[#FAF7F2]/90 backdrop-blur-md transition-colors duration-200 ${scrolled ? 'border-surface-200 shadow-card' : 'border-surface-200/70'}`}>
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
         <BrandLogo size="sm" />
 

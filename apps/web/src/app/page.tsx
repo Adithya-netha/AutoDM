@@ -128,7 +128,7 @@ function HeroProductCard() {
       <div className="grid sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-surface-200">
         {/* comment side */}
         <div className="p-5 space-y-3">
-          <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-surface-400">1 · Comment</p>
+          <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-surface-600">1 · Comment</p>
           <div className="flex items-start gap-2.5">
             <div className="ig-ring w-8 h-8 rounded-full p-[2px] shrink-0">
               <div className="w-full h-full rounded-full bg-white flex items-center justify-center text-[11px] font-bold text-surface-900">S</div>
@@ -141,7 +141,7 @@ function HeroProductCard() {
         </div>
         {/* dm side */}
         <div className="p-5 space-y-3 bg-surface-50/60">
-          <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-surface-400">2 · DM sent</p>
+          <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-surface-600">2 · DM sent</p>
           <div className="bg-brand-600 text-white rounded-2xl rounded-tr-md px-3.5 py-2.5 text-[13px] leading-relaxed">
             Hey Sarah — here is your Growth Blueprint 👇
           </div>
@@ -174,12 +174,11 @@ export default async function Home() {
   // domestic majority). Non-IN visitors converge client-side via /api/pricing
   // (same server resolver + live configs). Billing always re-resolves
   // server-side at checkout, so display patching can never change a charge.
-  const pricingBundle = resolveFullRegionalPricingBundle(new Headers(), undefined);
-  // Live plan configs (same source the admin panel edits) so the
-  // SoftwareApplication schema below always matches real prices/limits.
-  // savePlanConfigAction busts the Redis cache + revalidates '/', so admin
-  // edits propagate here without a code change.
   const planConfigs = await getDynamicPlanConfigs();
+  const proConfig = planConfigs.find((c) => c.id === 'pro') || null;
+  const maxConfig = planConfigs.find((c) => c.id === 'max') || null;
+  const pricingBundle = resolveFullRegionalPricingBundle(new Headers(), undefined, 'pro', proConfig);
+  const maxPricingBundle = resolveFullRegionalPricingBundle(new Headers(), undefined, 'max', maxConfig);
 
   const fmtQuota = (v: number | null) => (v === null ? 'Unlimited' : v.toLocaleString());
   const paidPlans = planConfigs.filter((c) => c.is_active && (c.price_usd > 0 || c.price_inr > 0));
@@ -351,7 +350,7 @@ export default async function Home() {
                   <span className="min-w-0">
                     <span className="block font-display text-2xl sm:text-[1.7rem] leading-none text-surface-900 tabular-nums">{c.value}</span>
                     <span className="block text-[13px] font-bold text-surface-800 mt-1.5">{c.label}</span>
-                    <span className="block text-xs text-surface-500">{c.sub}</span>
+                    <span className="block text-xs text-surface-600 font-medium">{c.sub}</span>
                   </span>
                 </div>
               );
@@ -417,7 +416,7 @@ export default async function Home() {
               </div>
               <div className="lg:col-span-5">
                 <div className="bg-white border border-surface-200 rounded-2xl p-5 shadow-card space-y-3">
-                  <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-surface-500">What to watch for</p>
+                  <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-surface-600">What to watch for</p>
                   <ul className="space-y-2.5 text-sm text-surface-700">
                     <li className="flex items-start gap-2.5">
                       <span className="font-mono text-[11px] font-bold text-brand-700 bg-brand-50 border border-brand-100 rounded-md px-1.5 py-0.5 mt-0.5 shrink-0">#LINK</span>
@@ -571,7 +570,7 @@ export default async function Home() {
         </section>
 
         <Reveal>
-          <PricingSection pricingBundle={pricingBundle} />
+          <PricingSection pricingBundle={pricingBundle} maxPricingBundle={maxPricingBundle} />
         </Reveal>
 
         {/* ═══ COMPARISON — Drop Autopilot vs Alternatives (GEO magnet) ═══ */}
@@ -674,7 +673,7 @@ export default async function Home() {
               <p className="text-[13px] text-surface-600 leading-relaxed max-w-[28ch]">The #1 Instagram auto DM and comment-to-DM automation tool for creators and brands.</p>
               <div className="text-xs text-surface-500 space-y-0.5">
                 <p>A product of <span className="font-semibold text-surface-800">Khagaya Automations</span></p>
-                <p className="text-surface-400">Medipally, Jagitial, Telangana 505453, India</p>
+                <p className="text-surface-500">Medipally, Jagitial, Telangana 505453, India</p>
               </div>
               <p className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-full px-3 py-1.5 w-fit">
                 <span className="relative flex h-1.5 w-1.5">
@@ -714,7 +713,7 @@ export default async function Home() {
           </div>
 
           <div className="mt-10 pt-6 border-t border-surface-200 space-y-4">
-            <p className="text-[11px] text-surface-400 leading-relaxed max-w-4xl">
+            <p className="text-[11px] text-surface-600 leading-relaxed max-w-4xl">
               <strong>Disclaimer:</strong> Drop Autopilot is an independent software product developed and operated by Khagaya Automations. Drop Autopilot is not affiliated with, sponsored, endorsed, or certified by Instagram, Meta Platforms, Inc., or any of their affiliates. Instagram and Meta are registered trademarks of Meta Platforms, Inc.
             </p>
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-surface-500">

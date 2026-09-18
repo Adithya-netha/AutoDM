@@ -82,7 +82,7 @@ export default function PhoneDemoAnimation() {
   // visible on screen. Pauses off-screen, in background tabs, and for
   // prefers-reduced-motion users (static first frame instead).
   const wrapRef = useRef<HTMLDivElement>(null);
-  const [isInView, setIsInView] = useState<boolean>(true);
+  const [isInView, setIsInView] = useState<boolean>(false);
   const [isTabVisible, setIsTabVisible] = useState<boolean>(
     () => typeof document === 'undefined' || document.visibilityState !== 'hidden'
   );
@@ -94,9 +94,23 @@ export default function PhoneDemoAnimation() {
     if (el && typeof IntersectionObserver !== 'undefined') {
       const observer = new IntersectionObserver(
         (entries) => {
-          if (entries[0]) setIsInView(entries[0].isIntersecting);
+          const entry = entries[0];
+          if (entry) {
+            if (entry.isIntersecting) {
+              // Ensure animation starts from the beginning (step 1) when scrolled into view
+              setCurrentStep(1);
+              setIsDrawerOpen(false);
+              setIsCommentTapped(false);
+              setTypedComment('');
+              setIsTyping(false);
+              setCommentPosted(false);
+              setIsInView(true);
+            } else {
+              setIsInView(false);
+            }
+          }
         },
-        { threshold: 0.1 }
+        { threshold: 0.2 }
       );
       observer.observe(el);
       disconnectObserver = () => observer.disconnect();
@@ -200,18 +214,18 @@ export default function PhoneDemoAnimation() {
     <div ref={wrapRef} className="w-full max-w-5xl mx-auto flex flex-col items-center gap-10">
 
       {/* ── Centered auto-playing iPhone demo ── */}
-      <div className="flex justify-center w-full">
+      <div className="flex justify-center w-full px-2 sm:px-4">
 
         {/* iPhone 16 Pro mockup — plays the follower story on loop */}
-        <div className="flex justify-center">
+        <div className="w-full max-w-[320px] sm:w-[336px] flex justify-center mx-auto">
           
           {/* ══════════════════════════════════════════════════════════════════════════════ */}
           {/* iPHONE 16 PRO HARDWARE CHASSIS (PhoneFrame Reusable Primitive)                 */}
           {/* ══════════════════════════════════════════════════════════════════════════════ */}
           <PhoneFrame
             theme={currentStep === 3 ? 'light' : 'dark'}
-            className="py-2"
-            frameClassName="w-full max-w-[320px] sm:w-[336px] sm:max-w-none h-[600px] sm:h-[668px]"
+            className="w-full max-w-[320px] sm:w-[336px] py-2 mx-auto flex justify-center"
+            frameClassName="w-full h-[600px] sm:h-[668px]"
           >
                   
                   {/* ────────────────────────────────────────────────────────────── */}
@@ -237,9 +251,9 @@ export default function PhoneDemoAnimation() {
                         <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
                         <span>CREATOR REEL · 1080p</span>
                       </div>
-                      <h4 className="text-xl font-extrabold tracking-tight drop-shadow-md leading-snug">
+                      <p className="text-xl font-extrabold tracking-tight drop-shadow-md leading-snug">
                         {preset.reelHook}
-                      </h4>
+                      </p>
                       <p className="text-xs text-white/80 max-w-[240px] mx-auto leading-relaxed">
                         {preset.reelCaption}
                       </p>

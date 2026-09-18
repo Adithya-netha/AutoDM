@@ -200,7 +200,7 @@ export function AdminSkeleton() {
 export function PhoneDemoSkeleton() {
   return (
     <div
-      className="w-full max-w-sm mx-auto aspect-[9/18.5] rounded-[32px] bg-surface-950 border border-surface-200 overflow-hidden flex flex-col animate-pulse"
+      className="w-full max-w-[320px] sm:w-[336px] h-[600px] sm:h-[668px] mx-auto rounded-[52px] bg-surface-950 border-4 border-[#3a393d] overflow-hidden flex flex-col justify-between animate-pulse shadow-2xl"
       aria-label="Loading demo"
     >
       <div className="flex items-center justify-between px-6 pt-4" aria-hidden>

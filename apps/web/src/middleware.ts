@@ -85,8 +85,8 @@ export async function middleware(request: NextRequest) {
   // Only perform page route redirects on standard GET page navigations.
   // Server Actions (POST requests) manage their own redirects and responses.
   if (request.method === 'GET') {
-    // Protect the dashboard route: redirect unauthenticated users to login
-    if (request.nextUrl.pathname.startsWith('/dashboard') && !user) {
+    // Protect dashboard and admin routes: redirect unauthenticated users to login
+    if ((request.nextUrl.pathname.startsWith('/dashboard') || request.nextUrl.pathname.startsWith('/admin')) && !user) {
       const loginUrl = new URL('/login', request.nextUrl.origin);
       // Cleanly pack destination path and query into ?next= to prevent leaking error params
       loginUrl.searchParams.set('next', request.nextUrl.pathname + request.nextUrl.search);

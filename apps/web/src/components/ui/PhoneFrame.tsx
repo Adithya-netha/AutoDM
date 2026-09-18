@@ -54,9 +54,10 @@ export default function PhoneFrame({
   screenClassName = '',
 }: PhoneFrameProps) {
   const isLight = theme === 'light';
+  const hasWidthClass = /\b(w-|max-w-)/.test(className);
 
   return (
-    <div className={`relative select-none ${className}`}>
+    <div className={`relative select-none ${hasWidthClass ? '' : 'w-full max-w-[320px] sm:max-w-[336px] mx-auto'} ${className}`}>
       {/* Ambient Glow */}
       {showGlow && (
         <div className="absolute -inset-2 bg-gradient-to-tr from-fuchsia-600/30 via-rose-500/20 to-amber-500/25 rounded-[3rem] blur-2xl opacity-70 pointer-events-none" />
