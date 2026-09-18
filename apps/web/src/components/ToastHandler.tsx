@@ -77,7 +77,7 @@ export default function ToastHandler() {
   if (!toast) return null;
 
   return (
-    <div className="fixed bottom-6 right-6 z-50 max-w-md w-full animate-fade-in-up">
+    <div className="fixed inset-x-4 bottom-4 sm:inset-x-auto sm:bottom-6 sm:right-6 z-50 sm:w-full sm:max-w-md animate-fade-in-up">
       <div
         className={`p-4 rounded-xl border shadow-card-hover flex items-start gap-3 text-sm font-medium bg-white ${
           toast.type === 'success'
@@ -108,7 +108,7 @@ export default function ToastHandler() {
             setToast(null);
             window.history.replaceState({}, '', pathname);
           }}
-          className="text-surface-400 hover:text-surface-700 transition-colors p-1 cursor-pointer"
+          className="text-surface-400 hover:text-surface-700 transition-colors p-2 -m-1 cursor-pointer shrink-0"
           aria-label="Close notification"
         >
           <XIcon className="w-4 h-4" />

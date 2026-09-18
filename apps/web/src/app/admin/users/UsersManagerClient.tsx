@@ -4,7 +4,8 @@
 import { useState } from 'react';
 import { overrideUserPlanAction } from '@/actions/admin';
 import type { PlanKey } from '@AutoDM/shared';
-import { UsersIcon, CheckIcon } from '@/components/icons';
+import { AdminMessage, AdminEmptyState, PlanBadge } from '../components/AdminChrome';
+import { SearchIcon, SpinnerIcon } from '@/components/icons';
 
 export interface AdminUserRow {
   id: string;
@@ -32,6 +33,16 @@ export default function UsersManagerClient({ initialUsers }: UsersManagerClientP
   );
 
   const handlePlanChange = async (userId: string, newPlan: PlanKey) => {
+    const target = users.find((u) => u.id === userId);
+    if (!target || target.plan === newPlan) return;
+    // Manual grants bill/override real quotas — require explicit confirmation
+    // so a single misclick can't hand out Max.
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm(`Grant ${newPlan.toUpperCase()} to ${target.email || 'this user'}?`)
+    ) {
+      return;
+    }
     setUpdatingId(userId);
     setMessage(null);
 
@@ -59,48 +70,50 @@ export default function UsersManagerClient({ initialUsers }: UsersManagerClientP
   return (
     <div className="space-y-5">
       {message && (
-        <div
-          className={`p-4 rounded-xl text-xs font-semibold flex items-center justify-between animate-fade-in ${
-            message.type === 'success'
-              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-              : 'bg-rose-50 text-rose-800 border border-rose-200'
-          }`}
-        >
-          <span>{message.text}</span>
-          <button
-            onClick={() => setMessage(null)}
-            className="text-surface-400 hover:text-surface-600 font-bold ml-3"
-          >
-            ✕
-          </button>
-        </div>
+        <AdminMessage
+          type={message.type}
+          text={message.text}
+          onDismiss={() => setMessage(null)}
+        />
       )}
 
       {/* Controls Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="relative max-w-sm w-full">
+          <label htmlFor="admin-user-search" className="sr-only">
+            Search creator by email
+          </label>
+          <SearchIcon className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-surface-400 pointer-events-none" />
           <input
+            id="admin-user-search"
             type="text"
             placeholder="Search creator by email..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="input-field text-xs py-2 pl-3"
+            className="form-input text-xs py-2 pl-9"
           />
         </div>
         <div className="text-xs text-surface-500 font-medium">
           Showing <strong>{filteredUsers.length}</strong> of <strong>{users.length}</strong> creators
+          {users.length >= 100 && <span className="text-surface-400"> (latest 100)</span>}
         </div>
       </div>
 
       {/* Table */}
       <div className="glass-card overflow-hidden">
         {filteredUsers.length === 0 ? (
-          <div className="py-12 text-center text-xs text-surface-400">
-            No creators found matching &quot;{search}&quot;.
+          <div className="py-12 px-4">
+            <AdminEmptyState>
+              {search ? (
+                <>No creators found matching &quot;{search}&quot;.</>
+              ) : (
+                <>No creators registered yet.</>
+              )}
+            </AdminEmptyState>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+          <div className="overflow-x-auto rounded-xl border border-surface-100 -mx-4 sm:mx-0">
+            <table className="w-full min-w-[720px] text-left text-xs">
               <thead>
                 <tr className="border-b border-surface-100 bg-surface-50/50 text-surface-400 uppercase text-[10px] tracking-wider font-semibold">
                   <th className="py-3 px-4">Creator</th>
@@ -118,7 +131,7 @@ export default function UsersManagerClient({ initialUsers }: UsersManagerClientP
                   return (
                     <tr key={u.id} className="hover:bg-surface-50/60 transition-colors">
                       <td className="py-3.5 px-4">
-                        <div className="font-bold text-surface-900">{u.email || 'No email provided'}</div>
+                        <div className="font-bold text-surface-900 break-all">{u.email || 'No email provided'}</div>
                         <div className="text-[10px] text-surface-400 font-mono">
                           Joined {new Date(u.created_at).toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' })}
                         </div>
@@ -126,17 +139,7 @@ export default function UsersManagerClient({ initialUsers }: UsersManagerClientP
 
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-1.5">
-                          <span
-                            className={`badge text-[10px] font-extrabold uppercase ${
-                              u.plan === 'max'
-                                ? 'bg-violet-50 text-violet-700 border border-violet-200'
-                                : u.plan === 'pro'
-                                ? 'bg-brand-50 text-brand-700 border border-brand-200'
-                                : 'bg-surface-100 text-surface-600 border border-surface-200'
-                            }`}
-                          >
-                            {u.plan}
-                          </span>
+                          <PlanBadge plan={u.plan} />
                           <span className="text-[10px] text-surface-400 capitalize">({u.status})</span>
                         </div>
                       </td>
@@ -162,17 +165,21 @@ export default function UsersManagerClient({ initialUsers }: UsersManagerClientP
 
                       <td className="py-3.5 px-4 text-right">
                         <div className="inline-flex items-center gap-1">
+                          <label htmlFor={`plan-override-${u.id}`} className="sr-only">
+                            Override plan for {u.email || u.id}
+                          </label>
                           <select
+                            id={`plan-override-${u.id}`}
                             disabled={isUpdating}
                             value={u.plan}
                             onChange={(e) => handlePlanChange(u.id, e.target.value as PlanKey)}
-                            className="text-[11px] font-semibold bg-white border border-surface-200 rounded-lg px-2 py-1 cursor-pointer hover:border-surface-300 disabled:opacity-50"
+                            className="text-[11px] font-semibold bg-white border border-surface-200 rounded-xl px-2 py-1.5 cursor-pointer hover:border-surface-300 focus:outline-none focus:ring-4 focus:ring-brand-500/10 focus:border-brand-600 disabled:opacity-50 transition-all"
                           >
                             <option value="free">Free (2 aut.)</option>
                             <option value="pro">Pro (12 aut.)</option>
                             <option value="max">Max (Unlimited)</option>
                           </select>
-                          {isUpdating && <span className="animate-spin text-xs text-brand-600 ml-1">↻</span>}
+                          {isUpdating && <SpinnerIcon className="w-3.5 h-3.5 text-brand-600 ml-1" />}
                         </div>
                       </td>
                     </tr>

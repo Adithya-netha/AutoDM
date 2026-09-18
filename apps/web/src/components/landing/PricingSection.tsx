@@ -116,20 +116,20 @@ export default function PricingSection({
           </div>
 
           {/* Tier 2: Pro */}
-          <div className="rounded-2xl p-7 flex flex-col justify-between relative overflow-hidden text-white bg-brand-gradient shadow-brand-lg">
+          <div className="rounded-2xl p-6 sm:p-7 flex flex-col justify-between relative overflow-hidden text-white bg-brand-gradient shadow-brand-lg">
             <div className="absolute -top-24 right-0 w-64 h-48 rounded-full bg-white/15 blur-[80px] pointer-events-none" />
-            <span className="absolute top-5 right-5 text-[10px] font-extrabold tracking-widest bg-emerald-400 text-surface-950 px-2.5 py-1 rounded-full shadow-sm">
+            <span className="absolute top-4 right-4 sm:top-5 sm:right-5 text-[10px] font-extrabold tracking-widest bg-emerald-400 text-surface-950 px-2.5 py-1 rounded-full shadow-sm">
               MOST POPULAR
             </span>
             <div className="space-y-6 relative">
-              <div>
-                <div className="flex items-center gap-2">
+              <div className="pr-28 sm:pr-32">
+                <div className="flex items-center gap-2 flex-wrap">
                   <h3 className="text-sm font-bold uppercase tracking-[0.1em] text-white/90">Pro</h3>
                   <span className="text-[10px] font-bold bg-white/20 text-white px-2 py-0.5 rounded-full">
                     High Scale
                   </span>
                 </div>
-                <div className="mt-2 flex items-baseline gap-2">
+                <div className="mt-2 flex items-baseline gap-2 flex-wrap">
                   <span className="font-display text-4xl">
                     {symbol}
                     {annualBilling ? formatPrice(proMonthlyEq) : formatPrice(proMonthly)}
@@ -169,20 +169,20 @@ export default function PricingSection({
           </div>
 
           {/* Tier 3: Max (Unlimited) */}
-          <div className="bg-surface-900 rounded-2xl border border-surface-800 p-7 flex flex-col justify-between relative overflow-hidden text-white shadow-xl">
+          <div className="bg-surface-900 rounded-2xl border border-surface-800 p-6 sm:p-7 flex flex-col justify-between relative overflow-hidden text-white shadow-xl">
             <div className="absolute -top-24 right-0 w-64 h-48 rounded-full bg-violet-600/20 blur-[80px] pointer-events-none" />
-            <span className="absolute top-5 right-5 text-[10px] font-extrabold tracking-widest bg-violet-400 text-surface-950 px-2.5 py-1 rounded-full shadow-sm">
+            <span className="absolute top-4 right-4 sm:top-5 sm:right-5 text-[10px] font-extrabold tracking-widest bg-violet-400 text-surface-950 px-2.5 py-1 rounded-full shadow-sm">
               UNLIMITED
             </span>
             <div className="space-y-6 relative">
-              <div>
-                <div className="flex items-center gap-2">
+              <div className="pr-24 sm:pr-28">
+                <div className="flex items-center gap-2 flex-wrap">
                   <h3 className="text-sm font-bold uppercase tracking-[0.1em] text-violet-300">Max</h3>
                   <span className="text-[10px] font-bold bg-violet-500/20 text-violet-200 border border-violet-500/30 px-2 py-0.5 rounded-full">
                     Power Creator
                   </span>
                 </div>
-                <div className="mt-2 flex items-baseline gap-2">
+                <div className="mt-2 flex items-baseline gap-2 flex-wrap">
                   <span className="font-display text-4xl">
                     {symbol}
                     {annualBilling ? formatPrice(maxMonthlyEq) : formatPrice(maxMonthly)}

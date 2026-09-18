@@ -7,6 +7,8 @@ import {
   ZapIcon,
 } from '@/components/icons';
 import BrandLogo from '@/components/BrandLogo';
+import ComparisonTable from '@/components/landing/ComparisonTable';
+import { COMPARISON_ROWS } from '@/lib/comparison';
 import JsonLd from '@/components/JsonLd';
 
 const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://dropautopilot.com';
@@ -19,21 +21,6 @@ export const metadata: Metadata = {
     canonical: `${appUrl}/alternatives`,
   },
 };
-
-const COMPARISON_DATA = [
-  { feature: 'Official Meta Graph API', drop: '✅ Yes', many: '✅ Yes', others: '⚠️ Some use scrapers' },
-  { feature: 'No password required', drop: '✅ OAuth only', many: '✅ OAuth', others: '❌ Many require password' },
-  { feature: 'Free plan', drop: '✅ 1,000 DMs/mo forever', many: '✅ 1,000 contacts', others: '⚠️ Varies' },
-  { feature: 'Setup time', drop: '✅ ~2 minutes', many: '⚠️ 10–30 min (flow builder)', others: '⚠️ 15+ min' },
-  { feature: 'Pricing model', drop: '✅ Flat rate — no per-contact fees', many: '⚠️ Scales with contacts ($15–$835/mo)', others: '⚠️ Varies' },
-  { feature: 'DM delivery speed', drop: '✅ < 1.5 seconds', many: '✅ ~2–5 seconds', others: '⚠️ 5–30 seconds' },
-  { feature: 'Auto-renewal / lock-in', drop: '✅ No auto-renewal, cancel anytime', many: '⚠️ Auto-renews monthly', others: '⚠️ Most auto-renew' },
-  { feature: 'Purpose', drop: '✅ Instagram auto DM (focused)', many: '⚠️ Multi-channel (complex)', others: '⚠️ Varies' },
-  { feature: 'Cloud-based 24/7', drop: '✅ Always on', many: '✅ Always on', others: '❌ Some need browser open' },
-  { feature: 'Lead generation & tracking', drop: '✅ Built-in per campaign', many: '✅ With complex flows', others: '⚠️ Limited' },
-  { feature: 'Learning curve', drop: '✅ Zero — pick post, set keyword, done', many: '⚠️ Moderate — flow builder required', others: '⚠️ Varies' },
-  { feature: 'Account safety', drop: '✅ Official Meta API, rate-limited', many: '✅ Official Meta API', others: '❌ Scraping = ban risk' },
-];
 
 export default function AlternativesPage() {
   return (
@@ -127,28 +114,7 @@ export default function AlternativesPage() {
           <h2 className="text-xl font-bold text-surface-900">
             Drop Autopilot vs ManyChat vs other Instagram auto DM tools — Full comparison
           </h2>
-          <div className="overflow-x-auto rounded-2xl border border-surface-200 bg-white shadow-card">
-            <table className="w-full text-sm text-left">
-              <thead>
-                <tr className="border-b border-surface-200 bg-surface-50">
-                  <th className="px-5 py-4 font-bold text-surface-900 text-xs uppercase tracking-wider">Feature</th>
-                  <th className="px-5 py-4 font-bold text-brand-700 text-xs uppercase tracking-wider bg-brand-50/50">Drop Autopilot ✓</th>
-                  <th className="px-5 py-4 font-bold text-surface-600 text-xs uppercase tracking-wider">ManyChat</th>
-                  <th className="px-5 py-4 font-bold text-surface-600 text-xs uppercase tracking-wider">Other tools</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-surface-100">
-                {COMPARISON_DATA.map((row) => (
-                  <tr key={row.feature} className="hover:bg-surface-50/50 transition-colors">
-                    <td className="px-5 py-3.5 font-semibold text-surface-900">{row.feature}</td>
-                    <td className="px-5 py-3.5 text-surface-800 bg-brand-50/30 font-medium">{row.drop}</td>
-                    <td className="px-5 py-3.5 text-surface-600">{row.many}</td>
-                    <td className="px-5 py-3.5 text-surface-600">{row.others}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ComparisonTable rows={COMPARISON_ROWS} />
         </div>
 
         {/* Who should use what */}

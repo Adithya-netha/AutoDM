@@ -1,11 +1,13 @@
 'use client';
 
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { SearchIcon, AlertTriangleIcon, SpinnerIcon } from '@/components/icons';
 
 export function DeletionTrackerInput({ initialCode = '' }: { initialCode?: string }) {
   const [code, setCode] = useState(initialCode);
   const [error, setError] = useState<string | null>(null);
+  const [isChecking, setIsChecking] = useState(false);
   const router = useRouter();
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -23,6 +25,7 @@ export function DeletionTrackerInput({ initialCode = '' }: { initialCode?: strin
     }
 
     setError(null);
+    setIsChecking(true);
     router.push(`/data-deletion?code=${encodeURIComponent(cleanCode)}`);
   };
 
@@ -43,19 +46,25 @@ export function DeletionTrackerInput({ initialCode = '' }: { initialCode?: strin
         </div>
         <button
           type="submit"
-          className="btn-brand px-6 py-3 text-white text-sm font-semibold rounded-xl shadow-xs transition-all flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+          disabled={isChecking}
+          className="btn-brand px-6 py-3 text-white text-sm font-semibold rounded-xl shadow-xs transition-all flex items-center justify-center gap-2 shrink-0 cursor-pointer disabled:cursor-wait"
         >
-          <svg className="w-4 h-4 text-white/80" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-          </svg>
-          Check Status
+          {isChecking ? (
+            <>
+              <SpinnerIcon className="w-4 h-4" />
+              <span>Checking…</span>
+            </>
+          ) : (
+            <>
+              <SearchIcon className="w-4 h-4 text-white/80" />
+              <span>Check Status</span>
+            </>
+          )}
         </button>
       </form>
       {error && (
         <p className="text-xs text-rose-600 mt-2 font-medium flex items-center gap-1.5">
-          <svg className="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-          </svg>
+          <AlertTriangleIcon className="w-3.5 h-3.5 shrink-0" />
           {error}
         </p>
       )}

@@ -4,7 +4,8 @@
 import { useState } from 'react';
 import { savePlanConfigAction } from '@/actions/admin';
 import type { PlanConfigRecord, PlanKey } from '@AutoDM/shared';
-import { SparklesIcon, CheckIcon } from '@/components/icons';
+import { AdminMessage } from '../components/AdminChrome';
+import { CheckIcon, SpinnerIcon } from '@/components/icons';
 
 interface PlanEditorClientProps {
   initialConfigs: PlanConfigRecord[];
@@ -56,21 +57,11 @@ export default function PlanEditorClient({ initialConfigs }: PlanEditorClientPro
   return (
     <div className="space-y-6">
       {message && (
-        <div
-          className={`p-4 rounded-xl text-xs font-semibold flex items-center justify-between animate-fade-in ${
-            message.type === 'success'
-              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-              : 'bg-rose-50 text-rose-800 border border-rose-200'
-          }`}
-        >
-          <span>{message.text}</span>
-          <button
-            onClick={() => setMessage(null)}
-            className="text-surface-400 hover:text-surface-600 font-bold ml-3"
-          >
-            ✕
-          </button>
-        </div>
+        <AdminMessage
+          type={message.type}
+          text={message.text}
+          onDismiss={() => setMessage(null)}
+        />
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -82,12 +73,12 @@ export default function PlanEditorClient({ initialConfigs }: PlanEditorClientPro
           return (
             <div
               key={plan.id}
-              className={`glass-card p-6 flex flex-col justify-between border-t-4 transition-all ${
+              className={`glass-card p-6 flex flex-col justify-between transition-all ${
                 isMax
-                  ? 'border-t-violet-500 shadow-md'
+                  ? 'border-violet-200'
                   : plan.id === 'pro'
-                  ? 'border-t-brand-500 shadow-md'
-                  : 'border-t-surface-300'
+                    ? 'border-brand-200'
+                    : ''
               }`}
             >
               <div className="space-y-5">
@@ -97,22 +88,22 @@ export default function PlanEditorClient({ initialConfigs }: PlanEditorClientPro
                     <div
                       className={`w-8 h-8 rounded-lg flex items-center justify-center font-extrabold text-xs text-white ${
                         isMax
-                          ? 'bg-violet-600'
+                          ? 'bg-violet-700'
                           : plan.id === 'pro'
-                          ? 'bg-brand-600'
-                          : 'bg-surface-600'
+                            ? 'bg-brand-600'
+                            : 'bg-surface-500'
                       }`}
                     >
                       {plan.name.charAt(0)}
                     </div>
                     <div>
-                      <h3 className="font-extrabold text-surface-900 text-sm">{plan.name} Tier</h3>
+                      <h3 className="font-bold text-surface-900 text-sm">{plan.name} Tier</h3>
                       <p className="text-[10px] text-surface-400 uppercase tracking-wider font-semibold">
                         {isFree ? 'Starter' : 'Paid Tier'}
                       </p>
                     </div>
                   </div>
-                  <span className="badge bg-surface-100 text-surface-600 border border-surface-200 text-[10px] font-mono">
+                  <span className="badge bg-surface-100 text-surface-600 border border-surface-200 text-[10px] font-semibold">
                     ID: {plan.id}
                   </span>
                 </div>
@@ -127,7 +118,7 @@ export default function PlanEditorClient({ initialConfigs }: PlanEditorClientPro
                         <button
                           type="button"
                           onClick={() => handleUpdate(plan.id, 'max_campaigns', plan.max_campaigns === null ? 50 : null)}
-                          className="text-[10px] font-bold text-violet-600 hover:underline"
+                          className="text-[10px] font-bold text-violet-700 hover:underline"
                         >
                           {plan.max_campaigns === null ? 'Switch to Number' : 'Set Unlimited'}
                         </button>
@@ -156,7 +147,7 @@ export default function PlanEditorClient({ initialConfigs }: PlanEditorClientPro
                         <button
                           type="button"
                           onClick={() => handleUpdate(plan.id, 'max_sends_per_month', plan.max_sends_per_month === null ? 500000 : null)}
-                          className="text-[10px] font-bold text-violet-600 hover:underline"
+                          className="text-[10px] font-bold text-violet-700 hover:underline"
                         >
                           {plan.max_sends_per_month === null ? 'Switch to Number' : 'Set Unlimited'}
                         </button>
@@ -245,14 +236,14 @@ export default function PlanEditorClient({ initialConfigs }: PlanEditorClientPro
                   disabled={isSaving}
                   className={`w-full py-2.5 rounded-xl font-bold text-xs transition-all shadow-sm flex items-center justify-center gap-2 ${
                     isMax
-                      ? 'bg-violet-600 hover:bg-violet-700 text-white'
+                      ? 'bg-violet-700 hover:bg-violet-800 text-white'
                       : plan.id === 'pro'
-                      ? 'btn-brand'
-                      : 'btn-secondary'
+                        ? 'btn-brand'
+                        : 'btn-secondary'
                   } disabled:opacity-50`}
                 >
                   {isSaving ? (
-                    <span className="animate-spin text-sm">↻</span>
+                    <SpinnerIcon className="w-4 h-4" />
                   ) : (
                     <CheckIcon className="w-4 h-4" />
                   )}

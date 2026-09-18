@@ -17,6 +17,7 @@ const nextConfig = {
     PRO_YEARLY_DISCOUNT_PERCENT: process.env.PRO_YEARLY_DISCOUNT_PERCENT,
   },
   images: {
+    formats: ['image/avif', 'image/webp'],
     remotePatterns: [
       {
         protocol: 'https',

@@ -45,8 +45,8 @@ export default function InstagramConnection({
     try {
       await startInstagramConnect();
     } catch (err) {
-      console.error(err);
       setIsConnecting(false);
+      setActionError(err instanceof Error ? err.message : 'Failed to start Instagram connect. Please try again.');
     }
   };
 
@@ -63,8 +63,7 @@ export default function InstagramConnection({
         setIsDisconnecting(false);
       }
     } catch (err) {
-      console.error(err);
-      setActionError('Failed to disconnect Instagram account. Please try again.');
+      setActionError(err instanceof Error ? err.message : 'Failed to disconnect Instagram account. Please try again.');
       setIsDisconnecting(false);
     }
   };
@@ -79,7 +78,7 @@ export default function InstagramConnection({
 
   return (
     <>
-      <div className="glass-card px-5 py-4 sm:py-4.5 transition-all duration-200">
+      <div className="glass-card px-5 py-4 sm:py-5 transition-all duration-200">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
 
           {/* Left: Avatar / Icon + Profile Info */}
@@ -183,7 +182,7 @@ export default function InstagramConnection({
                     : 'Professional Account linked via Meta Graph API'
                   : needsReconnect
                   ? 'Your Instagram session has expired. Reconnect now to resume comment automations.'
-                  : 'Connect your Instagram Professional account in 1 click. Zero password sharing.'}
+                  : 'Connect your Instagram Professional account in 1 click. Note: personal accounts can’t be connected.'}
               </p>
 
               {isExpiringSoon && isConnected && (
@@ -287,8 +286,8 @@ export default function InstagramConnection({
 
       {/* ── Disconnect & Wipe Confirmation Modal ───────────────────── */}
       {showConfirmDisconnect && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-surface-950/50 backdrop-blur-sm animate-backdrop-fade">
-          <div className="bg-white rounded-2xl border border-surface-200 shadow-2xl max-w-md w-full p-6 space-y-5 animate-modal-pop">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-surface-950/50 backdrop-blur-sm animate-backdrop-fade overflow-y-auto">
+          <div className="bg-white rounded-2xl border border-surface-200 shadow-2xl max-w-md w-full p-6 space-y-5 animate-modal-pop my-auto max-h-[90dvh] overflow-y-auto">
             <div className="flex items-start gap-4">
               <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0 shadow-xs">
                 <Trash2Icon className="w-5 h-5" />
@@ -308,12 +307,12 @@ export default function InstagramConnection({
               <li>Evict all cached credentials and rate limit buffers.</li>
             </ul>
 
-            <div className="flex items-center justify-end gap-3 pt-2">
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => setShowConfirmDisconnect(false)}
                 disabled={isDisconnecting}
-                className="btn-secondary px-4 py-2 text-xs font-semibold"
+                className="btn-secondary px-4 py-2 text-xs font-semibold w-full sm:w-auto"
               >
                 Cancel
               </button>
@@ -321,7 +320,7 @@ export default function InstagramConnection({
                 type="button"
                 onClick={handleDisconnect}
                 disabled={isDisconnecting}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 shadow-xs transition-all cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 shadow-xs transition-all cursor-pointer disabled:opacity-50 w-full sm:w-auto"
               >
                 {isDisconnecting ? (
                   <>

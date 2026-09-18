@@ -306,19 +306,19 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
                 <label className="block text-xs font-bold text-surface-800 mb-1.5">
                   Paste Instagram Post or Reel URL:
                 </label>
-                <div className="flex gap-2">
+                <div className="flex flex-col sm:flex-row gap-2">
                   <input
                     type="url"
                     value={pastedUrl}
                     onChange={(e) => setPastedUrl(e.target.value)}
                     placeholder="https://www.instagram.com/reel/C8qL..."
-                    className="flex-1 px-4 py-2.5 rounded-xl bg-white border border-surface-200 text-surface-900 placeholder-surface-400 text-xs focus:outline-none focus:ring-4 focus:ring-brand-500/10 focus:border-brand-500 transition-all"
+                    className="flex-1 min-w-0 px-4 py-2.5 rounded-xl bg-white border border-surface-200 text-surface-900 placeholder-surface-400 text-xs focus:outline-none focus:ring-4 focus:ring-brand-500/10 focus:border-brand-500 transition-all"
                   />
                   <button
                     type="button"
                     onClick={handleResolveUrl}
                     disabled={isResolvingUrl || !pastedUrl.trim()}
-                    className="btn-brand px-4 py-2.5 text-xs font-bold shadow-xs shrink-0"
+                    className="btn-brand px-4 py-2.5 text-xs font-bold shadow-xs shrink-0 w-full sm:w-auto"
                   >
                     {isResolvingUrl ? <RefreshCwIcon className="w-3.5 h-3.5 animate-spin" /> : 'Find Post'}
                   </button>
@@ -550,8 +550,8 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
                   )}
 
                   {selectedMedia && (
-                    <div className="p-3 rounded-xl bg-surface-50 border border-surface-200 flex items-center justify-between text-xs text-surface-700">
-                      <span className="truncate max-w-[280px]">
+                    <div className="p-3 rounded-xl bg-surface-50 border border-surface-200 flex flex-col sm:flex-row sm:items-center gap-2 sm:justify-between text-xs text-surface-700">
+                      <span className="truncate min-w-0 flex-1">
                         Selected: <strong className="text-surface-900">{selectedMedia.caption || `Post ID ${selectedMedia.id}`}</strong>
                       </span>
                       {selectedMedia.permalink && (
@@ -710,7 +710,7 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
       </div>
 
       {/* Right Column: Hyper-Realistic Live Instagram DM Preview */}
-      <div className="lg:col-span-5 sticky top-24 space-y-4">
+      <div className="lg:col-span-5 lg:sticky lg:top-24 space-y-4 self-start w-full min-w-0">
         <div className="glass-card p-6 shadow-brand-sm text-left space-y-4">
           <div className="flex items-center justify-between pb-2 border-b border-surface-100">
             <span className="text-xs font-bold uppercase tracking-wider text-brand-700 flex items-center gap-1.5">

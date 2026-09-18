@@ -212,7 +212,7 @@ export default function PhoneDemoAnimation() {
           <PhoneFrame
             theme={currentStep === 3 ? 'light' : 'dark'}
             className="py-2"
-            frameClassName="w-[320px] sm:w-[336px] max-w-full h-[668px]"
+            frameClassName="w-full max-w-[320px] sm:w-[336px] sm:max-w-none h-[600px] sm:h-[668px]"
           >
                   
                   {/* ────────────────────────────────────────────────────────────── */}

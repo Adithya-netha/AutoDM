@@ -167,8 +167,8 @@ export default function PrivacyPolicy() {
             <p className="text-surface-600 leading-relaxed">
               We work with trusted third-party service providers to deliver database hosting, authentication, payment processing, and messaging infrastructure. Each subprocessor is evaluated for stringent data privacy and security standards:
             </p>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border border-surface-200 rounded-xl overflow-hidden">
+            <div className="overflow-x-auto -mx-4 sm:mx-0 px-4 sm:px-0">
+              <table className="w-full min-w-[640px] text-left text-xs border border-surface-200 rounded-xl overflow-hidden">
                 <thead className="bg-surface-100/75 text-surface-900 font-bold border-b border-surface-200">
                   <tr>
                     <th className="p-3">Service Provider</th>

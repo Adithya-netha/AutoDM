@@ -1,4 +1,4 @@
-import { getEffectivePlan, isProActive, type MediaItem } from '@AutoDM/shared';
+import { getEffectivePlan, isProActive, type MediaItem, createLogger } from '@AutoDM/shared';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import CampaignBuilder from './components/CampaignBuilder';
@@ -21,6 +21,8 @@ import { resolveRegionalPricing } from '@/lib/payments/geo';
 import { cookies, headers } from 'next/headers';
 
 const INITIAL_MEDIA_LIMIT = 24;
+
+const log = createLogger('Dashboard.NewCampaign');
 
 export default async function NewCampaignPage() {
   const user = await getDashboardUser();
@@ -99,16 +101,16 @@ export default async function NewCampaignPage() {
               : "Upgrade to Max for unlimited campaigns across all your posts, reels, and product drops."}
           </p>
         </div>
-        <div className="flex items-center justify-center gap-3">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 px-4 sm:px-0">
           <Link
             href="/dashboard"
-            className="btn-secondary px-5 py-2.5 text-xs font-bold"
+            className="btn-secondary px-5 py-2.5 text-xs font-bold text-center"
           >
             Back to Dashboard
           </Link>
           <Link
             href={`/dashboard?upgrade=${upgradeTarget}`}
-            className="btn-brand px-5 py-2.5 text-xs font-bold shadow-brand-md"
+            className="btn-brand px-5 py-2.5 text-xs font-bold shadow-brand-md text-center"
           >
             <SparklesIcon className="w-4 h-4" />
             <span>{upgradeLabel}</span>
@@ -125,7 +127,7 @@ export default async function NewCampaignPage() {
       initialMedia = mediaResult.media;
     }
   } catch (err) {
-    console.error('Server-side media pre-fetch note:', err);
+    log.warn('Server-side media pre-fetch skipped, client will load', { err });
   }
 
   return (

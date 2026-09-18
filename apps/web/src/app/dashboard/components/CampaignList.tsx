@@ -57,6 +57,7 @@ export default function CampaignList({
 }: CampaignListProps) {
   const [campaigns, setCampaigns] = useState<CampaignWithStats[]>(initialCampaigns);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
   const [confirmDeleteModal, setConfirmDeleteModal] = useState<CampaignWithStats | null>(null);
   const [previewModalCampaign, setPreviewModalCampaign] = useState<CampaignWithStats | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -94,17 +95,22 @@ export default function CampaignList({
   const handleToggle = (campaign: CampaignWithStats) => {
     setActionError(null);
     const nextStatus = campaign.status === 'active' ? 'paused' : 'active';
+    setTogglingId(campaign.id);
     setCampaigns((prev) =>
       prev.map((c) => (c.id === campaign.id ? { ...c, status: nextStatus } : c))
     );
 
     startTransition(async () => {
-      const res = await toggleCampaignStatus(campaign.id);
-      if (res.error) {
-        setCampaigns((prev) =>
-          prev.map((c) => (c.id === campaign.id ? { ...c, status: campaign.status } : c))
-        );
-        setActionError(res.error);
+      try {
+        const res = await toggleCampaignStatus(campaign.id);
+        if (res.error) {
+          setCampaigns((prev) =>
+            prev.map((c) => (c.id === campaign.id ? { ...c, status: campaign.status } : c))
+          );
+          setActionError(res.error);
+        }
+      } finally {
+        setTogglingId(null);
       }
     });
   };
@@ -207,7 +213,7 @@ export default function CampaignList({
 
       {/* ── Campaign Grid ─────────────────────────────────────────── */}
       {filteredCampaigns.length === 0 ? (
-        <div className="glass-card p-12 text-center space-y-4">
+        <div className="glass-card p-6 sm:p-12 text-center space-y-4">
           <div className="w-14 h-14 mx-auto rounded-2xl bg-brand-50 border border-brand-100 flex items-center justify-center shadow-xs">
             <SparklesIcon className="w-7 h-7 text-brand-600" />
           </div>
@@ -240,6 +246,7 @@ export default function CampaignList({
           {filteredCampaigns.map((campaign) => {
             const isActive = campaign.status === 'active';
             const isDeleting = deletingId === campaign.id;
+            const isToggling = togglingId === campaign.id;
 
             return (
               <div
@@ -248,7 +255,7 @@ export default function CampaignList({
                   isActive
                     ? 'border-surface-200/90'
                     : 'border-surface-200/70 bg-surface-50/50'
-                }`}
+                } ${isToggling || isDeleting ? 'opacity-70' : ''}`}
               >
                 {/* Active status top border accent */}
                 <div className={`h-1 w-full ${isActive ? 'bg-accent-emerald' : 'bg-surface-300'}`} />
@@ -339,19 +346,22 @@ export default function CampaignList({
                 </div>
 
                 {/* Footer Controls */}
-                <div className="px-5 py-3 bg-surface-50/90 border-t border-surface-100 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1">
+                <div className="px-5 py-3 bg-surface-50/90 border-t border-surface-100 flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-1 flex-wrap">
                     <button
                       type="button"
                       onClick={() => handleToggle(campaign)}
-                      disabled={isPending || isDeleting}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:opacity-50 ${
+                      disabled={isPending || isDeleting || isToggling}
+                      aria-busy={isToggling}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-wait ${
                         isActive
                           ? 'text-surface-600 hover:text-amber-700 hover:bg-amber-50'
                           : 'text-emerald-700 hover:bg-emerald-50'
                       }`}
                     >
-                      {isActive ? (
+                      {isToggling ? (
+                        <><RefreshCwIcon className="w-3.5 h-3.5 animate-spin" /><span>{isActive ? 'Pausing…' : 'Resuming…'}</span></>
+                      ) : isActive ? (
                         <><PauseIcon className="w-3.5 h-3.5" /><span>Pause</span></>
                       ) : (
                         <><PlayIcon className="w-3.5 h-3.5" /><span>Resume</span></>
@@ -389,8 +399,8 @@ export default function CampaignList({
 
       {/* ── DM Preview Modal ─────────────────────────────────────── */}
       {previewModalCampaign && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-backdrop-fade">
-          <div className="w-full max-w-sm card p-6 shadow-card-hover space-y-4 animate-modal-pop">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-backdrop-fade overflow-y-auto">
+          <div className="w-full max-w-sm card p-6 shadow-card-hover space-y-4 animate-modal-pop my-auto max-h-[90dvh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-brand-600 flex items-center gap-1.5">
                 <SparklesIcon className="w-3.5 h-3.5" />
@@ -425,8 +435,8 @@ export default function CampaignList({
 
       {/* ── Delete Confirm Modal ──────────────────────────────────── */}
       {confirmDeleteModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-backdrop-fade">
-          <div className="w-full max-w-md card p-6 shadow-card-hover space-y-4 animate-modal-pop">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-backdrop-fade overflow-y-auto">
+          <div className="w-full max-w-md card p-6 shadow-card-hover space-y-4 animate-modal-pop my-auto max-h-[90dvh] overflow-y-auto">
             <div className="w-11 h-11 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center">
               <AlertTriangleIcon className="w-5 h-5 text-rose-500" />
             </div>
@@ -442,18 +452,18 @@ export default function CampaignList({
               </p>
             </div>
 
-            <div className="flex items-center justify-end gap-3 pt-1">
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-3 pt-1">
               <button
                 type="button"
                 onClick={() => setConfirmDeleteModal(null)}
-                className="btn-secondary px-4 py-2.5 text-xs"
+                className="btn-secondary px-4 py-2.5 text-xs w-full sm:w-auto"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={() => handleDelete(confirmDeleteModal)}
-                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold text-white bg-rose-500 hover:bg-rose-600 shadow-sm transition-all cursor-pointer"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold text-white bg-rose-500 hover:bg-rose-600 shadow-sm transition-all cursor-pointer w-full sm:w-auto"
               >
                 Delete Campaign
               </button>

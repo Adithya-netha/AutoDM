@@ -39,20 +39,20 @@ export default function LandingNav() {
           ))}
         </nav>
 
-        <div className="hidden sm:flex items-center gap-2 shrink-0">
+        <div className="hidden md:flex items-center gap-2 shrink-0">
           <Link
             href="/login"
             className="text-[13px] font-bold text-surface-600 hover:text-surface-900 px-3.5 py-2 rounded-lg hover:bg-white transition-colors"
           >
             Log in
           </Link>
-          <Link href="/login" className="btn-brand text-[13px] px-4 py-2">
+          <Link href="/login" className="btn-brand text-[13px] px-4 py-2" style={{ minHeight: 40 }}>
             <span>Start free</span>
             <ArrowRightIcon className="w-3.5 h-3.5" />
           </Link>
         </div>
 
-        <div className="flex sm:hidden items-center gap-2">
+        <div className="flex md:hidden items-center gap-2">
           <Link href="/login" className="btn-brand text-xs px-3.5 py-2">
             Start free
           </Link>
@@ -73,7 +73,7 @@ export default function LandingNav() {
       </div>
 
       {mobileMenuOpen && (
-        <div className="sm:hidden border-t border-surface-200 bg-white px-4 pt-3 pb-5 space-y-1 animate-slide-down">
+        <div className="md:hidden border-t border-surface-200 bg-white px-4 pt-3 pb-5 space-y-1 animate-slide-down">
           {[
             { href: '#how-it-works', label: 'How it works' },
             { href: '#demo', label: 'Demo' },

@@ -24,6 +24,7 @@ import {
   GoogleIcon,
 } from '@/components/icons';
 import BrandLogo from '@/components/BrandLogo';
+import { AuthSkeleton } from '@/components/Skeletons';
 
 type AuthMode = 'password_login' | 'password_signup' | 'forgot_password';
 
@@ -41,17 +42,20 @@ const BRAND_FEATURES = [
   { icon: SendIcon, label: 'High-volume reliability', desc: 'Lossless delivery guarantees with Redis queues.' },
 ];
 
+function isStaleDeploymentError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  const msg = err.message || '';
+  return (
+    msg.includes('Failed to find Server Action') ||
+    msg.includes('older or newer deployment') ||
+    msg.includes('failed-to-find-server-action')
+  );
+}
+
 function formatAuthErrorMessage(err: unknown): string {
   if (err instanceof Error) {
     const msg = err.message || '';
-    if (
-      msg.includes('Failed to find Server Action') ||
-      msg.includes('older or newer deployment') ||
-      msg.includes('failed-to-find-server-action')
-    ) {
-      setTimeout(() => {
-        window.location.reload();
-      }, 1200);
+    if (isStaleDeploymentError(err)) {
       return 'A new update was deployed. Refreshing the page…';
     }
     if (msg.includes('https://nextjs.org') || msg.includes('digest:')) {
@@ -62,15 +66,18 @@ function formatAuthErrorMessage(err: unknown): string {
   return 'An unexpected error occurred. Please try again.';
 }
 
+/** Call-site side effect: reload once when the error means a new deploy shipped. */
+function reloadOnStaleDeployment(err: unknown) {
+  if (isStaleDeploymentError(err)) {
+    setTimeout(() => {
+      window.location.reload();
+    }, 1200);
+  }
+}
+
 export default function LoginPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="min-h-screen bg-surface-50 flex items-center justify-center">
-          <div className="w-5 h-5 rounded-full border-2 border-surface-200 border-t-brand-600 animate-spin" />
-        </div>
-      }
-    >
+    <Suspense fallback={<AuthSkeleton />}>
       <LoginForm />
     </Suspense>
   );
@@ -191,6 +198,7 @@ function LoginForm() {
     } catch (err: unknown) {
       setStatus('error');
       setErrorMessage(formatAuthErrorMessage(err));
+      reloadOnStaleDeployment(err);
     }
   };
 
@@ -214,6 +222,7 @@ function LoginForm() {
       }
     } catch (err: unknown) {
       setOtpError(formatAuthErrorMessage(err));
+      reloadOnStaleDeployment(err);
     } finally {
       setIsVerifyingOtp(false);
     }
@@ -240,6 +249,7 @@ function LoginForm() {
     } catch (err: unknown) {
       setStatus('error');
       setErrorMessage(formatAuthErrorMessage(err));
+      reloadOnStaleDeployment(err);
       setIsGoogleLoading(false);
     }
   };
@@ -347,7 +357,7 @@ function LoginForm() {
 
           {/* ── View 1: 6-Digit OTP Verification (Post Signup) ── */}
           {awaitingVerificationEmail ? (
-            <div className="bg-white rounded-2xl border border-surface-200 p-8 shadow-card text-center space-y-6 animate-fade-in">
+            <div className="bg-white rounded-2xl border border-surface-200 p-6 sm:p-8 shadow-card text-center space-y-6 animate-fade-in">
               <div className="w-16 h-16 mx-auto rounded-2xl bg-brand-50 border border-brand-100 flex items-center justify-center text-brand-600 shadow-sm">
                 <ShieldCheckIcon className="w-8 h-8" />
               </div>
@@ -397,7 +407,7 @@ function LoginForm() {
                       }
                     }}
                     placeholder="• • • • • •"
-                    className="w-full text-center font-mono text-2xl font-bold tracking-[0.5em] py-3 rounded-xl border border-surface-200 bg-surface-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 transition-all text-surface-900 placeholder:text-surface-300"
+                    className="w-full text-center font-mono text-xl sm:text-2xl font-bold tracking-[0.3em] sm:tracking-[0.5em] indent-[0.3em] sm:indent-[0.5em] py-3 rounded-xl border border-surface-200 bg-surface-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 transition-all text-surface-900 placeholder:text-surface-300"
                     disabled={isVerifyingOtp}
                     autoFocus
                   />
@@ -454,7 +464,7 @@ function LoginForm() {
             </div>
           ) : awaitingResetEmail ? (
             /* ── View 2: Awaiting Password Reset Link (Post Forgot Password) ── */
-            <div className="bg-white rounded-2xl border border-surface-200 p-8 shadow-card text-center space-y-6">
+            <div className="bg-white rounded-2xl border border-surface-200 p-6 sm:p-8 shadow-card text-center space-y-6">
               <div className="w-16 h-16 mx-auto rounded-2xl bg-amber-50 border border-amber-100 flex items-center justify-center text-amber-600 shadow-sm">
                 <KeyIcon className="w-8 h-8" />
               </div>

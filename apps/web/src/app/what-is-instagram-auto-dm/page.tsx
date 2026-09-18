@@ -4,6 +4,7 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   CheckCircle2Icon,
+  XIcon,
   ZapIcon,
   ShieldCheckIcon,
   SendIcon,
@@ -196,7 +197,10 @@ export default function WhatIsAutoMPage() {
             </p>
             <div className="grid sm:grid-cols-2 gap-4">
               <div className="bg-emerald-50 rounded-xl border border-emerald-200 p-4 space-y-3">
-                <h3 className="font-bold text-emerald-900">✅ Safe: Official Meta API tools</h3>
+                <h3 className="font-bold text-emerald-900 flex items-center gap-1.5">
+                  <CheckCircle2Icon className="w-4 h-4 shrink-0" aria-hidden />
+                  Safe: Official Meta API tools
+                </h3>
                 <ul className="space-y-1.5 text-xs text-emerald-800">
                   <li>• Use OAuth login (no password needed)</li>
                   <li>• Scoped permissions reviewed by Meta</li>
@@ -204,9 +208,12 @@ export default function WhatIsAutoMPage() {
                   <li>• Example: <strong>Drop Autopilot</strong></li>
                 </ul>
               </div>
-              <div className="bg-red-50 rounded-xl border border-red-200 p-4 space-y-3">
-                <h3 className="font-bold text-red-900">❌ Risky: Password scrapers</h3>
-                <ul className="space-y-1.5 text-xs text-red-800">
+              <div className="bg-rose-50 rounded-xl border border-rose-200 p-4 space-y-3">
+                <h3 className="font-bold text-rose-900 flex items-center gap-1.5">
+                  <XIcon className="w-4 h-4 shrink-0" aria-hidden />
+                  Risky: Password scrapers
+                </h3>
+                <ul className="space-y-1.5 text-xs text-rose-800">
                   <li>• Ask for your Instagram password</li>
                   <li>• Use browser automation / scraping</li>
                   <li>• Violate Instagram terms → bans</li>

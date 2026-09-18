@@ -1,6 +1,7 @@
 // apps/web/src/app/admin/audit/page.tsx
 import { createServiceClient } from '@AutoDM/db';
-import { CreditCardIcon } from '@/components/icons';
+import { AdminPageHeader, AdminEmptyState, TxnStatusBadge } from '../components/AdminChrome';
+import { CreditCardIcon, WebhookIcon } from '@/components/icons';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,14 +26,10 @@ export default async function AdminAuditPage() {
 
   return (
     <div className="space-y-8 animate-fade-in">
-      <div>
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-surface-900 tracking-tight">
-          Financial & Webhook Audit Ledger
-        </h1>
-        <p className="text-xs sm:text-sm text-surface-500 mt-1">
-          Complete chronological ledger of incoming payments, Cashfree/Dodo transaction IDs, and idempotency events.
-        </p>
-      </div>
+      <AdminPageHeader
+        title="Payment Audit"
+        description="Complete chronological ledger of incoming payments, Cashfree/Dodo transaction IDs, and idempotency events."
+      />
 
       {/* Payment Transactions Table */}
       <div className="glass-card p-6 space-y-4">
@@ -50,12 +47,10 @@ export default async function AdminAuditPage() {
         </div>
 
         {transactions.length === 0 ? (
-          <div className="py-8 text-center text-xs text-surface-400 bg-surface-50/50 rounded-xl border border-dashed border-surface-200">
-            No payment transactions recorded yet.
-          </div>
+          <AdminEmptyState>No payment transactions recorded yet.</AdminEmptyState>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+          <div className="overflow-x-auto rounded-xl border border-surface-100 -mx-4 sm:mx-0">
+            <table className="w-full min-w-[720px] text-left text-xs">
               <thead>
                 <tr className="border-b border-surface-100 bg-surface-50/50 text-surface-400 uppercase text-[10px] tracking-wider font-semibold">
                   <th className="py-2.5 px-3">Transaction / Order</th>
@@ -85,9 +80,7 @@ export default async function AdminAuditPage() {
                       ₹{Number(tx.amount || 0).toLocaleString()} {tx.currency || 'INR'}
                     </td>
                     <td className="py-3 px-3">
-                      <span className="badge bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-extrabold uppercase">
-                        {tx.status}
-                      </span>
+                      <TxnStatusBadge status={tx.status} />
                     </td>
                     <td className="py-3 px-3 font-mono text-[11px] text-surface-400">
                       {new Date(tx.created_at).toLocaleString('en-IN', {
@@ -108,18 +101,24 @@ export default async function AdminAuditPage() {
 
       {/* Webhook Events Ledger */}
       <div className="glass-card p-6 space-y-4">
-        <div>
-          <h2 className="text-sm font-bold text-surface-900">Webhook Idempotency Ledger</h2>
-          <p className="text-xs text-surface-400 mt-0.5">Incoming webhooks tracked to prevent duplicate billing or executions</p>
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-violet-50 text-violet-700 flex items-center justify-center">
+              <WebhookIcon className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-surface-900">Webhook Idempotency Ledger</h2>
+              <p className="text-xs text-surface-400">Incoming webhooks tracked to prevent duplicate billing or executions</p>
+            </div>
+          </div>
+          <span className="text-xs font-mono font-bold text-surface-500">{webhooks.length} records</span>
         </div>
 
         {webhooks.length === 0 ? (
-          <div className="py-8 text-center text-xs text-surface-400 bg-surface-50/50 rounded-xl border border-dashed border-surface-200">
-            No webhook events in ledger.
-          </div>
+          <AdminEmptyState>No webhook events in ledger.</AdminEmptyState>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+          <div className="overflow-x-auto rounded-xl border border-surface-100 -mx-4 sm:mx-0">
+            <table className="w-full min-w-[560px] text-left text-xs">
               <thead>
                 <tr className="border-b border-surface-100 bg-surface-50/50 text-surface-400 uppercase text-[10px] tracking-wider font-semibold">
                   <th className="py-2.5 px-3">External Event ID</th>
@@ -134,7 +133,7 @@ export default async function AdminAuditPage() {
                       {w.external_id}
                     </td>
                     <td className="py-2.5 px-3">
-                      <span className="badge bg-surface-100 text-surface-600 text-[10px] font-semibold uppercase">
+                      <span className="badge bg-surface-100 text-surface-600 border border-surface-200 text-[10px] font-semibold uppercase">
                         {w.source}
                       </span>
                     </td>

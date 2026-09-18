@@ -1,15 +1,36 @@
 'use client';
 
-import React, { useState } from 'react';
+import { useState } from 'react';
+import { useFormStatus } from 'react-dom';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { InstagramIcon, PlusIcon, ZapIcon } from '@/components/icons';
+import { InstagramIcon, PlusIcon, ZapIcon, SpinnerIcon } from '@/components/icons';
 import BrandLogo from '@/components/BrandLogo';
 
 interface DashboardNavbarProps {
   userEmail?: string | null;
   isPro?: boolean;
   isIgConnected?: boolean;
+}
+
+/** Sign-out button with instant pending feedback (form POST would otherwise go silent). */
+function SignOutButton({ variant = 'default' }: { variant?: 'default' | 'danger' }) {
+  const { pending } = useFormStatus();
+  return (
+    <button
+      type="submit"
+      disabled={pending}
+      aria-disabled={pending}
+      className={
+        variant === 'danger'
+          ? 'inline-flex items-center gap-1.5 text-xs font-semibold text-rose-600 hover:text-rose-700 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait'
+          : 'inline-flex items-center gap-1.5 text-xs font-semibold text-surface-500 hover:text-surface-900 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait'
+      }
+    >
+      {pending && <SpinnerIcon className="w-3.5 h-3.5" />}
+      <span>{pending ? 'Logging out…' : 'Log out'}</span>
+    </button>
+  );
 }
 
 export default function DashboardNavbar({
@@ -106,12 +127,7 @@ export default function DashboardNavbar({
             </div>
 
             <form action="/auth/signout" method="POST">
-              <button
-                type="submit"
-                className="text-xs font-semibold text-surface-500 hover:text-surface-900 transition-colors cursor-pointer"
-              >
-                Log out
-              </button>
+              <SignOutButton />
             </form>
           </div>
 
@@ -120,7 +136,7 @@ export default function DashboardNavbar({
             type="button"
             id="mobile-menu-btn"
             onClick={() => setMobileOpen((o) => !o)}
-            className="md:hidden flex flex-col justify-center items-center w-9 h-9 gap-1.5 rounded-xl border border-surface-200/80 bg-white hover:bg-surface-50 transition-colors cursor-pointer"
+            className="md:hidden flex flex-col justify-center items-center w-11 h-11 gap-1.5 rounded-xl border border-surface-200/80 bg-white hover:bg-surface-50 transition-colors cursor-pointer shrink-0"
             aria-label="Toggle menu"
           >
             <span className={`block w-4 h-0.5 bg-surface-700 rounded-full transition-all duration-200 ${mobileOpen ? 'translate-y-2 rotate-45' : ''}`} />
@@ -131,7 +147,7 @@ export default function DashboardNavbar({
       </div>
 
       {/* Mobile drawer */}
-      <div className={`md:hidden overflow-hidden transition-all duration-200 ${mobileOpen ? 'max-h-72 border-b border-surface-200/80 bg-white/95 backdrop-blur-xl' : 'max-h-0'}`}>
+      <div className={`md:hidden overflow-hidden transition-all duration-200 ${mobileOpen ? 'max-h-[80vh] overflow-y-auto border-b border-surface-200/80 bg-white/95 backdrop-blur-xl' : 'max-h-0'}`}>
         <nav className="px-4 py-3 space-y-1.5">
           <Link
             href="/dashboard"
@@ -160,9 +176,7 @@ export default function DashboardNavbar({
               <span className="text-xs text-surface-500 max-w-[160px] truncate">{userEmail}</span>
             </div>
             <form action="/auth/signout" method="POST">
-              <button type="submit" className="text-xs font-semibold text-rose-600 hover:text-rose-700 transition-colors cursor-pointer">
-                Log out
-              </button>
+              <SignOutButton variant="danger" />
             </form>
           </div>
         </nav>

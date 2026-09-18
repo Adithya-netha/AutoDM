@@ -16,13 +16,17 @@ import {
 import nextDynamic from 'next/dynamic';
 import FaqAccordion from '@/components/FaqAccordion';
 import { FAQ_ITEMS } from '@/lib/faq-data';
+import { PhoneDemoSkeleton } from '@/components/Skeletons';
 import LandingNav from '@/components/landing/LandingNav';
 import PricingSection from '@/components/landing/PricingSection';
+import ComparisonTable from '@/components/landing/ComparisonTable';
+import { LANDING_COMPARISON_ROWS } from '@/lib/comparison';
 import Reveal from '@/components/Reveal';
 import BrandLogo from '@/components/BrandLogo';
 import JsonLd from '@/components/JsonLd';
 import { resolveFullRegionalPricingBundle } from '@/lib/payments/geo';
 import { cookies, headers } from 'next/headers';
+import { getDynamicPlanConfigs } from '@/lib/admin';
 
 const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://dropautopilot.com';
 
@@ -40,11 +44,7 @@ export const metadata: Metadata = {
 const PhoneDemoAnimation = nextDynamic(
   () => import('../components/landing/PhoneDemoAnimation'),
   {
-    loading: () => (
-      <div className="w-full max-w-sm mx-auto aspect-[9/18.5] rounded-[32px] bg-white border border-surface-200 animate-pulse flex items-center justify-center text-surface-400 text-xs font-semibold">
-        Loading demo…
-      </div>
-    ),
+    loading: () => <PhoneDemoSkeleton />,
   }
 );
 
@@ -174,6 +174,39 @@ export default async function Home() {
   const reqHeaders = await headers();
   const cookieStore = await cookies();
   const pricingBundle = resolveFullRegionalPricingBundle(reqHeaders, cookieStore);
+  // Live plan configs (same source the admin panel edits) so the
+  // SoftwareApplication schema below always matches real prices/limits.
+  // savePlanConfigAction busts the Redis cache + revalidates '/', so admin
+  // edits propagate here without a code change.
+  const planConfigs = await getDynamicPlanConfigs();
+
+  const fmtQuota = (v: number | null) => (v === null ? 'Unlimited' : v.toLocaleString());
+  const paidPlans = planConfigs.filter((c) => c.is_active && (c.price_usd > 0 || c.price_inr > 0));
+  const freePlan = planConfigs.find((c) => c.id === 'free');
+  const maxUsd = Math.max(0, ...planConfigs.map((c) => Number(c.price_usd) || 0));
+  const schemaOffers = [
+    ...(freePlan
+      ? [
+          {
+            '@type': 'Offer',
+            name: `${freePlan.name} (Free)`,
+            price: '0',
+            priceCurrency: 'USD',
+            description: `${fmtQuota(freePlan.max_campaigns)} campaigns, ${fmtQuota(freePlan.max_sends_per_month)} DMs/month, official Meta API delivery`,
+          },
+        ]
+      : []),
+    ...paidPlans.map((c) => ({
+      '@type': 'Offer',
+      name: c.name,
+      price: String(c.price_usd),
+      priceCurrency: 'USD',
+      description: `${fmtQuota(c.max_campaigns)} campaigns, ${fmtQuota(c.max_sends_per_month)} DMs/month`,
+    })),
+  ];
+  const schemaFeatures = Array.from(
+    new Set(planConfigs.flatMap((c) => (Array.isArray(c.features) ? c.features : [])))
+  ).slice(0, 12);
 
   return (
     <div className="min-h-screen antialiased text-surface-900 relative" style={{ backgroundColor: '#FAF7F2' }}>
@@ -194,27 +227,12 @@ export default async function Home() {
           offers: {
             '@type': 'AggregateOffer',
             lowPrice: '0',
-            highPrice: '49',
+            highPrice: String(maxUsd),
             priceCurrency: 'USD',
-            offerCount: 2,
-            offers: [
-              {
-                '@type': 'Offer',
-                name: 'Starter (Free)',
-                price: '0',
-                priceCurrency: 'USD',
-                description: '1 campaign, 1,000 DMs/month, official Meta API delivery',
-              },
-              {
-                '@type': 'Offer',
-                name: 'Pro',
-                price: '49',
-                priceCurrency: 'USD',
-                description: 'Unlimited campaigns, unlimited DMs, priority delivery',
-              },
-            ],
+            offerCount: schemaOffers.length,
+            offers: schemaOffers,
           },
-          featureList: [
+          featureList: schemaFeatures.length > 0 ? schemaFeatures : [
             'Instagram comment-to-DM automation',
             'Official Meta Graph API integration',
             'Sub-1.5 second DM delivery',
@@ -253,7 +271,7 @@ export default async function Home() {
                 <span className="w-6 h-px bg-brand-500" />
                 #1 Instagram Auto DM Tool
               </p>
-              <h1 className="font-display text-[2.75rem] sm:text-6xl leading-[1.04] text-surface-900">
+              <h1 className="font-display text-4xl sm:text-6xl leading-[1.04] text-surface-900 text-balance">
                 Instagram Auto DM — every comment becomes a <em className="text-brand-600">delivered DM.</em>
               </h1>
               <p className="text-base sm:text-lg text-surface-600 leading-relaxed max-w-xl">
@@ -293,8 +311,8 @@ export default async function Home() {
               </div>
             </div>
 
-            <div className="lg:col-span-6 animate-fade-in-up delay-100">
-              <div className="relative">
+            <div className="lg:col-span-6 animate-fade-in-up delay-100 min-w-0">
+              <div className="relative overflow-x-clip">
                 {/* stage: concentric ring + rose wash behind the card */}
                 <div className="absolute -inset-6 -z-10" aria-hidden="true">
                   <div className="absolute inset-0 rounded-[32px] border border-brand-200/70" />
@@ -321,7 +339,7 @@ export default async function Home() {
         {/* ═══ CAPABILITY STRIP — hairline, honest ═══ */}
         <section className="border-y border-surface-200 bg-white">
           <Reveal>
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-2 md:grid-cols-4 md:divide-x divide-surface-200">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 md:divide-x divide-surface-200">
             {CAPABILITIES.map((c) => {
               const Icon = c.icon;
               return (
@@ -329,8 +347,8 @@ export default async function Home() {
                   <span className="w-9 h-9 rounded-xl bg-brand-50 border border-brand-100 flex items-center justify-center shrink-0 mt-0.5">
                     <Icon className="w-4 h-4 text-brand-600" />
                   </span>
-                  <span>
-                    <span className="block font-display text-[1.7rem] leading-none text-surface-900 tabular-nums">{c.value}</span>
+                  <span className="min-w-0">
+                    <span className="block font-display text-2xl sm:text-[1.7rem] leading-none text-surface-900 tabular-nums">{c.value}</span>
                     <span className="block text-[13px] font-bold text-surface-800 mt-1.5">{c.label}</span>
                     <span className="block text-xs text-surface-500">{c.sub}</span>
                   </span>
@@ -416,9 +434,9 @@ export default async function Home() {
                 </div>
               </div>
             </div>
-            <div className="relative max-w-5xl mx-auto">
+            <div className="relative max-w-5xl mx-auto overflow-x-clip">
               <div
-                className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[560px] h-[560px] rounded-full blur-[110px] pointer-events-none"
+                className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[320px] sm:w-[560px] h-[320px] sm:h-[560px] rounded-full blur-[110px] pointer-events-none"
                 aria-hidden="true"
                 style={{ background: 'radial-gradient(circle, rgba(214,41,118,0.12) 0%, transparent 62%)' }}
               />
@@ -567,39 +585,7 @@ export default async function Home() {
               <p className="text-surface-600">An honest comparison of the top Instagram comment-to-DM automation tools in 2026. See why creators and brands choose Drop Autopilot as the best ManyChat alternative.</p>
             </div>
 
-            <div className="overflow-x-auto rounded-2xl border border-surface-200 bg-white shadow-card">
-              <table className="w-full text-sm text-left">
-                <thead>
-                  <tr className="border-b border-surface-200 bg-surface-50">
-                    <th className="px-5 py-4 font-bold text-surface-900 text-xs uppercase tracking-wider">Feature</th>
-                    <th className="px-5 py-4 font-bold text-brand-700 text-xs uppercase tracking-wider bg-brand-50/50">Drop Autopilot ✓</th>
-                    <th className="px-5 py-4 font-bold text-surface-600 text-xs uppercase tracking-wider">ManyChat</th>
-                    <th className="px-5 py-4 font-bold text-surface-600 text-xs uppercase tracking-wider">Other tools</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-surface-100">
-                  {[
-                    { feature: 'Official Meta Graph API', drop: '✅ Yes', many: '✅ Yes', others: '⚠️ Some use scrapers' },
-                    { feature: 'No password required', drop: '✅ OAuth only', many: '✅ OAuth', others: '❌ Many ask for password' },
-                    { feature: 'Free plan', drop: '✅ 1,000 DMs/mo', many: '✅ Limited', others: '⚠️ Varies' },
-                    { feature: 'Setup time', drop: '✅ ~2 minutes', many: '⚠️ 10–30 min', others: '⚠️ 15+ min' },
-                    { feature: 'Pricing model', drop: '✅ Flat rate, no per-contact fees', many: '⚠️ Per-contact scaling', others: '⚠️ Varies' },
-                    { feature: 'DM delivery speed', drop: '✅ < 1.5 seconds', many: '✅ ~2–5 seconds', others: '⚠️ 5–30 seconds' },
-                    { feature: 'Auto-renewal / lock-in', drop: '✅ No auto-renewal', many: '⚠️ Auto-renews', others: '⚠️ Most auto-renew' },
-                    { feature: 'Comment-to-DM focus', drop: '✅ Purpose-built', many: '⚠️ Multi-channel (complex)', others: '⚠️ Varies' },
-                    { feature: 'Cloud-based 24/7', drop: '✅ Always on', many: '✅ Always on', others: '❌ Some need browser open' },
-                    { feature: 'Lead generation', drop: '✅ Built-in tracking', many: '✅ With flows', others: '⚠️ Limited' },
-                  ].map((row) => (
-                    <tr key={row.feature} className="hover:bg-surface-50/50 transition-colors">
-                      <td className="px-5 py-3.5 font-semibold text-surface-900">{row.feature}</td>
-                      <td className="px-5 py-3.5 text-surface-800 bg-brand-50/30 font-medium">{row.drop}</td>
-                      <td className="px-5 py-3.5 text-surface-600">{row.many}</td>
-                      <td className="px-5 py-3.5 text-surface-600">{row.others}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ComparisonTable rows={LANDING_COMPARISON_ROWS} />
 
             {/* GEO answer nugget — citable verdict */}
             <div className="bg-white rounded-2xl border border-surface-200 p-6 sm:p-8 shadow-card space-y-3">

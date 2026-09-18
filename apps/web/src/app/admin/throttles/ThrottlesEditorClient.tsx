@@ -4,7 +4,8 @@
 import { useState } from 'react';
 import { saveSystemSettingsAction } from '@/actions/admin';
 import type { SystemSettingsRecord } from '@/lib/admin';
-import { SlidersIcon, AlertTriangleIcon, CheckIcon } from '@/components/icons';
+import { AdminMessage } from '../components/AdminChrome';
+import { SlidersIcon, AlertTriangleIcon, CheckIcon, SpinnerIcon } from '@/components/icons';
 
 interface ThrottlesEditorClientProps {
   initialSettings: SystemSettingsRecord;
@@ -48,22 +49,11 @@ export default function ThrottlesEditorClient({ initialSettings }: ThrottlesEdit
   return (
     <form onSubmit={handleSave} className="space-y-6 max-w-3xl">
       {message && (
-        <div
-          className={`p-4 rounded-xl text-xs font-semibold flex items-center justify-between animate-fade-in ${
-            message.type === 'success'
-              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-              : 'bg-rose-50 text-rose-800 border border-rose-200'
-          }`}
-        >
-          <span>{message.text}</span>
-          <button
-            type="button"
-            onClick={() => setMessage(null)}
-            className="text-surface-400 hover:text-surface-600 font-bold ml-3"
-          >
-            ✕
-          </button>
-        </div>
+        <AdminMessage
+          type={message.type}
+          text={message.text}
+          onDismiss={() => setMessage(null)}
+        />
       )}
 
       <div className="glass-card p-6 sm:p-7 space-y-6">
@@ -72,7 +62,7 @@ export default function ThrottlesEditorClient({ initialSettings }: ThrottlesEdit
             <SlidersIcon className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-base font-bold text-surface-900">Meta & Queue Rate Limit Controls</h2>
+            <h2 className="text-sm font-bold text-surface-900">Meta & Queue Rate Limit Controls</h2>
             <p className="text-xs text-surface-400 mt-0.5">
               Live sliding-window throttles protecting connected Instagram accounts from API bans.
             </p>
@@ -117,7 +107,7 @@ export default function ThrottlesEditorClient({ initialSettings }: ThrottlesEdit
             <label className="font-bold text-surface-800">
               Per-Commenter Anti-Spam Cooldown Window (Seconds)
             </label>
-            <div className="flex gap-2">
+            <div className="flex flex-col sm:flex-row gap-2">
               <input
                 type="number"
                 min="60"
@@ -125,19 +115,19 @@ export default function ThrottlesEditorClient({ initialSettings }: ThrottlesEdit
                 onChange={(e) =>
                   setSettings({ ...settings, commenter_window_seconds: parseInt(e.target.value, 10) || 86400 })
                 }
-                className="input-field font-mono font-bold text-xs flex-1"
+                className="input-field font-mono font-bold text-xs flex-1 min-w-0"
               />
               <button
                 type="button"
                 onClick={() => setSettings({ ...settings, commenter_window_seconds: 86400 })}
-                className="btn-secondary px-3 py-2 text-[11px] font-semibold"
+                className="btn-secondary px-3 py-2 text-[11px] font-semibold whitespace-nowrap"
               >
                 24 Hours (Default)
               </button>
               <button
                 type="button"
                 onClick={() => setSettings({ ...settings, commenter_window_seconds: 43200 })}
-                className="btn-secondary px-3 py-2 text-[11px] font-semibold"
+                className="btn-secondary px-3 py-2 text-[11px] font-semibold whitespace-nowrap"
               >
                 12 Hours
               </button>
@@ -181,7 +171,7 @@ export default function ThrottlesEditorClient({ initialSettings }: ThrottlesEdit
             disabled={isSaving}
             className="btn-brand px-6 py-2.5 text-xs font-bold shadow-brand-sm flex items-center gap-2"
           >
-            {isSaving ? <span className="animate-spin">↻</span> : <CheckIcon className="w-4 h-4" />}
+            {isSaving ? <SpinnerIcon className="w-4 h-4" /> : <CheckIcon className="w-4 h-4" />}
             <span>{isSaving ? 'Applying Live...' : 'Save System Settings'}</span>
           </button>
         </div>

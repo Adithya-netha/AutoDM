@@ -1,4 +1,4 @@
-import { getEffectivePlan, isProActive, PLANS, createLogger } from '@AutoDM/shared';
+import { getEffectivePlan, isProActive, createLogger } from '@AutoDM/shared';
 import { createServiceClient, fulfillProSubscription } from '@AutoDM/db';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
@@ -212,11 +212,11 @@ export default async function DashboardPage({
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 flex-wrap">
           {isUserAdmin(user.email) && (
             <Link
               href="/admin"
-              className="btn-secondary px-3.5 py-2 text-xs font-bold border-brand-200 text-brand-700 bg-brand-50/70 hover:bg-brand-100/70 flex items-center gap-1.5 transition-all shadow-xs"
+              className="btn-secondary px-3.5 py-2 text-xs font-bold border-brand-200 text-brand-700 bg-brand-50/70 hover:bg-brand-100/70 flex items-center gap-1.5 transition-all shadow-xs whitespace-nowrap"
             >
               <ShieldIcon className="w-3.5 h-3.5 text-brand-600" />
               <span>Admin Mission Control</span>
@@ -366,9 +366,9 @@ export default async function DashboardPage({
               <div className="w-8 h-8 rounded-xl bg-brand-600 flex items-center justify-center text-white">
                 <SparklesIcon className="w-4 h-4" />
               </div>
-              <h3 className="text-sm font-bold text-surface-900 flex items-center gap-2">
-                <span>{isPro ? 'Upgrade to AutoDM Max — Unlimited Everything' : 'Unlock AutoDM Pro or Max — Scale Automations'}</span>
-                <span className="badge bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-extrabold">
+              <h3 className="text-sm font-bold text-surface-900 flex items-center gap-2 flex-wrap">
+                <span>{isPro ? 'Upgrade to Drop Autopilot Max — Unlimited Everything' : 'Unlock Drop Autopilot Pro or Max — Scale Automations'}</span>
+                <span className="badge bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-extrabold whitespace-nowrap">
                   SAVE {pricingBundle.discountPercent}% YEARLY
                 </span>
               </h3>

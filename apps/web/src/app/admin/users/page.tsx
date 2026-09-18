@@ -1,5 +1,6 @@
 // apps/web/src/app/admin/users/page.tsx
 import { createServiceClient } from '@AutoDM/db';
+import { AdminPageHeader } from '../components/AdminChrome';
 import UsersManagerClient, { type AdminUserRow } from './UsersManagerClient';
 import type { PlanKey } from '@AutoDM/shared';
 
@@ -55,17 +56,11 @@ export default async function AdminUsersPage() {
   });
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-surface-900 tracking-tight">
-            Creators & Subscriptions
-          </h1>
-          <p className="text-xs sm:text-sm text-surface-500 mt-1">
-            Browse registered creators, track campaign and DM usage, and manually grant or override subscription tiers.
-          </p>
-        </div>
-      </div>
+    <div className="space-y-8 animate-fade-in">
+      <AdminPageHeader
+        title="Users & Tiers"
+        description="Browse registered creators, track campaign and DM usage, and manually grant or override subscription tiers."
+      />
 
       <UsersManagerClient initialUsers={adminUsers} />
     </div>

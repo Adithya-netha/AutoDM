@@ -7,7 +7,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import type { LocalizedPricingBundle, PlanKey } from "@AutoDM/shared";
+import type { LocalizedPricingBundle } from "@AutoDM/shared";
 import {
   SparklesIcon,
   ZapIcon,
@@ -15,6 +15,7 @@ import {
   CheckCircle2Icon,
   ShieldCheckIcon,
   ArrowRightIcon,
+  InfoIcon,
 } from "@/components/icons";
 import { openCashfreeDropInCheckout } from "@/lib/payments/cashfree-sdk";
 
@@ -208,14 +209,14 @@ export default function CheckoutModal({
                   Instant {isMax ? "Max" : "Pro"} Activation
                 </span>
                 <h3 className="text-base sm:text-lg font-bold text-surface-900 mt-0.5">
-                  Upgrade to AutoDM {isMax ? "Max" : "Pro"}
+                  Upgrade to Drop Autopilot {isMax ? "Max" : "Pro"}
                 </h3>
               </div>
             </div>
             <button
               onClick={handleModalClose}
               disabled={loading}
-              className="p-1.5 rounded-lg text-surface-400 hover:text-surface-700 hover:bg-surface-100 transition-colors cursor-pointer disabled:opacity-50"
+              className="p-2.5 -m-1 rounded-lg text-surface-400 hover:text-surface-700 hover:bg-surface-100 transition-colors cursor-pointer disabled:opacity-50 shrink-0"
               type="button"
               aria-label="Close"
             >
@@ -301,7 +302,7 @@ export default function CheckoutModal({
           </div>
 
           {/* Pricing Highlight Card */}
-          <div className="p-4 rounded-2xl bg-gradient-to-br from-brand-50/60 to-surface-50 border border-brand-200/70 flex items-center justify-between">
+          <div className="p-4 rounded-2xl bg-gradient-to-br from-brand-50/60 to-surface-50 border border-brand-200/70 flex items-start sm:items-center justify-between gap-3 flex-wrap">
             <div>
               <p className="text-[11px] font-bold uppercase tracking-wider text-surface-500">
                 {selectedPlan === "max" ? "Max Unlimited Plan" : "Pro Creator Plan"} · {billingCycle === "yearly" ? "Annual" : "Monthly"}
@@ -346,14 +347,14 @@ export default function CheckoutModal({
           {/* Feedback / Status Messages */}
           {errorMessage && (
             <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-start gap-2">
-              <span className="shrink-0 text-rose-600 font-bold">✕</span>
+              <XIcon className="w-3.5 h-3.5 shrink-0 text-rose-600 mt-px" aria-hidden />
               <span>{errorMessage}</span>
             </div>
           )}
 
           {noticeMessage && (
             <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-start gap-2">
-              <span className="shrink-0 text-amber-600 font-bold">ℹ</span>
+              <InfoIcon className="w-3.5 h-3.5 shrink-0 text-amber-600 mt-px" aria-hidden />
               <span>{noticeMessage}</span>
             </div>
           )}

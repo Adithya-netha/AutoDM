@@ -203,8 +203,8 @@ export default function LeadsAutomationPage() {
           {/* Section 5 — Instagram leads automation vs other methods */}
           <section className="space-y-4">
             <h2 className="text-xl font-bold text-surface-900">Instagram leads automation vs other lead generation methods</h2>
-            <div className="overflow-x-auto rounded-xl border border-surface-200">
-              <table className="w-full text-xs text-left">
+            <div className="overflow-x-auto rounded-xl border border-surface-200 -mx-4 sm:mx-0">
+              <table className="w-full min-w-[600px] text-xs text-left">
                 <thead>
                   <tr className="border-b border-surface-200 bg-surface-50">
                     <th className="px-4 py-3 font-bold text-surface-900 uppercase tracking-wider">Method</th>
