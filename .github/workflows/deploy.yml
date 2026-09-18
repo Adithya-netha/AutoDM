@@ -26,6 +26,25 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
 
+      - name: Guard removed RLS policies
+        # 20260823000000_security_hardening.sql deliberately dropped four
+        # user-facing write policies (service-role-only IG writes, RPC-only
+        # campaign inserts). No later migration may re-create them — a bulk
+        # rewrite once did exactly that and reopened the hole live.
+        run: |
+          FORBIDDEN='ig_insert_own|ig_update_own|ig_delete_own|campaigns_insert_own'
+          FAIL=0
+          for f in supabase/migrations/*.sql; do
+            base=$(basename "$f")
+            if [[ "$base" > "20260823000000_security_hardening.sql" ]]; then
+              if grep -Ei "create[[:space:]]+policy[[:space:]]+(\"?)($FORBIDDEN)" "$f"; then
+                echo "::error file=$f::Re-creates an RLS policy removed by security hardening. See 20260823000000_security_hardening.sql — do not re-create user-facing write policies."
+                FAIL=1
+              fi
+            fi
+          done
+          exit $FAIL
+
       - name: Install pnpm
         uses: pnpm/action-setup@v4
         with:
