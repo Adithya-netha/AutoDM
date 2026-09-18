@@ -180,34 +180,51 @@ export async function purgeUserDataByMetaUserId(metaUserId: string): Promise<Pur
     const mediaIds: string[] = [];
     const userIds: string[] = [];
 
+    // Batched reads: one token fetch + one campaign fetch for all matched
+    // accounts (previously 2 RTTs per account). Deletes stay per-row below
+    // so per-account error logging semantics are unchanged.
+    const matchedIds = matchedAccounts.map((a) => a.id);
+    const { data: tokenRows } = matchedIds.length > 0
+      ? await supabase
+          .from('instagram_tokens')
+          .select('account_id, access_token')
+          .in('account_id', matchedIds)
+      : { data: [] as { account_id: string; access_token: string | null }[] | null };
+    const tokenByAccount = new Map(
+      (tokenRows || []).map((t) => [t.account_id, t.access_token])
+    );
+
+    const { data: allCampaigns } = matchedIds.length > 0
+      ? await supabase
+          .from('campaigns')
+          .select('id, trigger_post_id, ig_account_id')
+          .in('ig_account_id', matchedIds)
+      : { data: [] as { id: string; trigger_post_id: string | null; ig_account_id: string }[] | null };
+    const campaignsByAccount = new Map<string, { id: string; trigger_post_id: string | null }[]>();
+    for (const c of allCampaigns || []) {
+      const list = campaignsByAccount.get(c.ig_account_id) || [];
+      list.push(c);
+      campaignsByAccount.set(c.ig_account_id, list);
+    }
+
     for (const acc of matchedAccounts) {
       accountIds.push(acc.id);
       userIds.push(acc.user_id);
 
-      // Fetch long-lived token for webhook unsubscription
-      const { data: tokenRow } = await supabase
-        .from('instagram_tokens')
-        .select('access_token')
-        .eq('account_id', acc.id)
-        .maybeSingle();
-
-      if (tokenRow?.access_token) {
-        await unsubscribeWebhooks(acc.ig_business_account_id, tokenRow.access_token);
+      // Webhook unsubscription needs this account's own token (side effect
+      // per account — kept sequential as before).
+      const accessToken = tokenByAccount.get(acc.id);
+      if (accessToken) {
+        await unsubscribeWebhooks(acc.ig_business_account_id, accessToken);
       }
 
-      // Fetch campaigns for cache invalidation & stats
-      const { data: campaigns } = await supabase
-        .from('campaigns')
-        .select('id, trigger_post_id')
-        .eq('ig_account_id', acc.id);
-
-      if (campaigns) {
-        campaignsPurgedCount += campaigns.length;
-        for (const c of campaigns) {
-          campaignIds.push(c.id);
-          if (c.trigger_post_id) {
-            mediaIds.push(c.trigger_post_id);
-          }
+      // Campaigns for cache invalidation & stats (from the batched fetch).
+      const campaigns = campaignsByAccount.get(acc.id) || [];
+      campaignsPurgedCount += campaigns.length;
+      for (const c of campaigns) {
+        campaignIds.push(c.id);
+        if (c.trigger_post_id) {
+          mediaIds.push(c.trigger_post_id);
         }
       }
 
@@ -294,31 +311,47 @@ export async function purgeUserDataByUserId(userId: string): Promise<PurgeResult
     const mediaIds: string[] = [];
     const userIds: string[] = [userId];
 
+    // Batched reads: one token fetch + one campaign fetch for all matched
+    // accounts (previously 2 RTTs per account). Deletes stay per-row below
+    // so per-account error logging semantics are unchanged.
+    const matchedIds = matchedAccounts.map((a) => a.id);
+    const { data: tokenRows } = matchedIds.length > 0
+      ? await supabase
+          .from('instagram_tokens')
+          .select('account_id, access_token')
+          .in('account_id', matchedIds)
+      : { data: [] as { account_id: string; access_token: string | null }[] | null };
+    const tokenByAccount = new Map(
+      (tokenRows || []).map((t) => [t.account_id, t.access_token])
+    );
+
+    const { data: allCampaigns } = matchedIds.length > 0
+      ? await supabase
+          .from('campaigns')
+          .select('id, trigger_post_id, ig_account_id')
+          .in('ig_account_id', matchedIds)
+      : { data: [] as { id: string; trigger_post_id: string | null; ig_account_id: string }[] | null };
+    const campaignsByAccount = new Map<string, { id: string; trigger_post_id: string | null }[]>();
+    for (const c of allCampaigns || []) {
+      const list = campaignsByAccount.get(c.ig_account_id) || [];
+      list.push(c);
+      campaignsByAccount.set(c.ig_account_id, list);
+    }
+
     for (const acc of matchedAccounts) {
       accountIds.push(acc.id);
 
-      const { data: tokenRow } = await supabase
-        .from('instagram_tokens')
-        .select('access_token')
-        .eq('account_id', acc.id)
-        .maybeSingle();
-
-      if (tokenRow?.access_token) {
-        await unsubscribeWebhooks(acc.ig_business_account_id, tokenRow.access_token);
+      const accessToken = tokenByAccount.get(acc.id);
+      if (accessToken) {
+        await unsubscribeWebhooks(acc.ig_business_account_id, accessToken);
       }
 
-      const { data: campaigns } = await supabase
-        .from('campaigns')
-        .select('id, trigger_post_id')
-        .eq('ig_account_id', acc.id);
-
-      if (campaigns) {
-        campaignsPurgedCount += campaigns.length;
-        for (const c of campaigns) {
-          campaignIds.push(c.id);
-          if (c.trigger_post_id) {
-            mediaIds.push(c.trigger_post_id);
-          }
+      const campaigns = campaignsByAccount.get(acc.id) || [];
+      campaignsPurgedCount += campaigns.length;
+      for (const c of campaigns) {
+        campaignIds.push(c.id);
+        if (c.trigger_post_id) {
+          mediaIds.push(c.trigger_post_id);
         }
       }
 

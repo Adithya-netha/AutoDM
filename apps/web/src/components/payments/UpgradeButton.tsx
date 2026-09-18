@@ -4,9 +4,15 @@
 "use client";
 
 import { useState } from "react";
-import CheckoutModal from "./CheckoutModal";
+import nextDynamic from "next/dynamic";
 import { ZapIcon, SparklesIcon } from "../icons";
 import { getLocalizedPlanPrice, type LocalizedPricingBundle } from "@AutoDM/shared";
+
+// Code-split: the 400-line modal + Cashfree SDK wiring only loads when the
+// user actually opens checkout, not with every dashboard/landing paint.
+const CheckoutModal = nextDynamic(() => import("./CheckoutModal"), {
+  ssr: false,
+});
 
 interface UpgradeButtonProps {
   variant?: "gradient" | "outline" | "compact";

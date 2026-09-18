@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   InstagramIcon,
   HeartIcon,
@@ -64,52 +64,6 @@ const PRESETS: DemoPreset[] = [
     dmLinkTitle: 'Instagram Growth Blueprint · Notion Template',
     dmLinkUrl: 'notion.so/alexgrowth/blueprint-2026',
   },
-  {
-    id: 'discount',
-    name: 'E-Commerce VIP Promo',
-    badge: 'E-Commerce Brand',
-    category: 'Product Sales',
-    creatorHandle: 'urban.fits',
-    creatorAvatar: 'from-rose-500 via-orange-500 to-amber-500',
-    followers: '85K',
-    postsCount: '194',
-    reelBg: 'linear-gradient(180deg, #18181b 0%, #3f3f46 50%, #18181b 100%)',
-    reelHook: 'Summer 2026 Streetwear drop is officially live',
-    reelCaption: 'Comment "VIP" below to get our secret 25% off launch coupon delivered straight to your DMs.',
-    reelLikes: '52.1K',
-    reelComments: '3,410',
-    reelShares: '8.9K',
-    audioName: 'urban.fits · Trending Beat',
-    keyword: 'VIP',
-    commentUser: 'marcus_v',
-    commentUserAvatar: 'from-cyan-500 to-blue-600',
-    dmGreeting: 'Thanks for supporting us! Here is your exclusive 25% off VIP checkout code for the summer collection:',
-    dmLinkTitle: 'Claim 25% Off Summer Collection Drop',
-    dmLinkUrl: 'urbanfits.shop/vip-summer-sale',
-  },
-  {
-    id: 'webinar',
-    name: 'Live Masterclass Pass',
-    badge: 'Coaches & Agencies',
-    category: 'Event Booking',
-    creatorHandle: 'scale.mastery',
-    creatorAvatar: 'from-emerald-400 to-teal-600',
-    followers: '64K',
-    postsCount: '142',
-    reelBg: 'linear-gradient(180deg, #022c22 0%, #064e3b 50%, #022c22 100%)',
-    reelHook: 'How our agency scaled from $5k to $60k/mo in 90 days',
-    reelCaption: 'Comment "PASS" to grab a free VIP ticket to Thursday live masterclass.',
-    reelLikes: '21.7K',
-    reelComments: '1,120',
-    reelShares: '2.8K',
-    audioName: 'scale.mastery · Masterclass Voice',
-    keyword: 'PASS',
-    commentUser: 'claire_agency',
-    commentUserAvatar: 'from-violet-500 to-indigo-600',
-    dmGreeting: 'You are officially registered for Thursday live session. Tap below to claim your seat:',
-    dmLinkTitle: 'VIP Masterclass Access Pass · Thursday 7 PM',
-    dmLinkUrl: 'masterclass.live/agency-scaling',
-  },
 ];
 
 type Step = 1 | 2 | 3;
@@ -124,8 +78,53 @@ export default function PhoneDemoAnimation() {
   const [commentPosted, setCommentPosted] = useState<boolean>(false);
   const [isCommentTapped, setIsCommentTapped] = useState<boolean>(false);
 
+  // Perf: only run the infinite autoplay loop while the demo is actually
+  // visible on screen. Pauses off-screen, in background tabs, and for
+  // prefers-reduced-motion users (static first frame instead).
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [isInView, setIsInView] = useState<boolean>(true);
+  const [isTabVisible, setIsTabVisible] = useState<boolean>(
+    () => typeof document === 'undefined' || document.visibilityState !== 'hidden'
+  );
+  const [prefersReduced, setPrefersReduced] = useState<boolean>(false);
+
+  useEffect(() => {
+    const el = wrapRef.current;
+    let disconnectObserver: (() => void) | undefined;
+    if (el && typeof IntersectionObserver !== 'undefined') {
+      const observer = new IntersectionObserver(
+        (entries) => {
+          if (entries[0]) setIsInView(entries[0].isIntersecting);
+        },
+        { threshold: 0.1 }
+      );
+      observer.observe(el);
+      disconnectObserver = () => observer.disconnect();
+    }
+    const onVisibility = () => setIsTabVisible(document.visibilityState !== 'hidden');
+    document.addEventListener('visibilitychange', onVisibility);
+    const media = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    let onMediaChange: ((e: MediaQueryListEvent) => void) | undefined;
+    if (media) {
+      setPrefersReduced(media.matches);
+      onMediaChange = (e: MediaQueryListEvent) => setPrefersReduced(e.matches);
+      media.addEventListener?.('change', onMediaChange);
+    }
+    return () => {
+      if (disconnectObserver) disconnectObserver();
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (media && onMediaChange) media.removeEventListener?.('change', onMediaChange);
+    };
+  }, []);
+
+  const canPlay = isInView && isTabVisible && !prefersReduced;
+
   // Auto-play timeline: reel → comment → notification → DM, then loops
   useEffect(() => {
+    // Paused (off-screen / background tab / reduced motion): leave the
+    // current frame as-is instead of burning CPU on invisible timers.
+    if (!canPlay) return;
+
     let tapTimeout: ReturnType<typeof setTimeout> | undefined;
     let openDrawerTimeout: ReturnType<typeof setTimeout> | undefined;
     let startTypingTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -195,10 +194,10 @@ export default function PhoneDemoAnimation() {
       if (typeInterval) clearInterval(typeInterval);
       if (nextStepTimeout) clearTimeout(nextStepTimeout);
     };
-  }, [currentStep, preset]);
+  }, [currentStep, preset, canPlay]);
 
   return (
-    <div className="w-full max-w-5xl mx-auto flex flex-col items-center gap-10">
+    <div ref={wrapRef} className="w-full max-w-5xl mx-auto flex flex-col items-center gap-10">
 
       {/* ── Centered auto-playing iPhone demo ── */}
       <div className="flex justify-center w-full">

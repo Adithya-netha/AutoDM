@@ -25,7 +25,6 @@ import Reveal from '@/components/Reveal';
 import BrandLogo from '@/components/BrandLogo';
 import JsonLd from '@/components/JsonLd';
 import { resolveFullRegionalPricingBundle } from '@/lib/payments/geo';
-import { cookies, headers } from 'next/headers';
 import { getDynamicPlanConfigs } from '@/lib/admin';
 
 const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://dropautopilot.com';
@@ -168,12 +167,14 @@ function HeroProductCard() {
   );
 }
 
-export const dynamic = 'force-dynamic';
+export const revalidate = 3600;
 
 export default async function Home() {
-  const reqHeaders = await headers();
-  const cookieStore = await cookies();
-  const pricingBundle = resolveFullRegionalPricingBundle(reqHeaders, cookieStore);
+  // ISR-cached landing: render deterministic IN/INR defaults (correct for the
+  // domestic majority). Non-IN visitors converge client-side via /api/pricing
+  // (same server resolver + live configs). Billing always re-resolves
+  // server-side at checkout, so display patching can never change a charge.
+  const pricingBundle = resolveFullRegionalPricingBundle(new Headers(), undefined);
   // Live plan configs (same source the admin panel edits) so the
   // SoftwareApplication schema below always matches real prices/limits.
   // savePlanConfigAction busts the Redis cache + revalidates '/', so admin

@@ -31,6 +31,10 @@ const nextConfig = {
   },
   output: process.env.OUTPUT_STANDALONE === 'true' || process.platform !== 'win32' ? 'standalone' : undefined,
   transpilePackages: ['@AutoDM/db', '@AutoDM/shared'],
+  experimental: {
+    // Tree-shake per-module imports from large barrel packages at build time.
+    optimizePackageImports: ['@supabase/supabase-js', '@supabase/ssr'],
+  },
 
   async headers() {
     // Content-Security-Policy: 'unsafe-inline' is required by Next.js
@@ -100,6 +104,20 @@ const nextConfig = {
     ].join('; ');
 
     return [
+      {
+        // Immutable hashed Next.js build assets — safe for 1-year edge caching.
+        source: '/_next/static/:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'public, max-age=31536000, immutable' },
+        ],
+      },
+      {
+        // Rarely-changing public brand assets.
+        source: '/:file(og-image.jpg|meta-app-icon-1024.png|favicon.svg)',
+        headers: [
+          { key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=604800' },
+        ],
+      },
       {
         source: '/(.*)',
         headers: [

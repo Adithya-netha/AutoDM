@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { CheckCircle2Icon, ArrowRightIcon } from '../icons';
 
@@ -10,29 +10,74 @@ interface PricingSectionProps {
   pricingBundle?: LocalizedPricingBundle;
   maxPricingBundle?: LocalizedPricingBundle;
   discountPercent?: number;
-  baseMonthlyUsd?: number;
+}
+
+interface PricingApiResponse {
+  currency?: string;
+  isIndia?: boolean;
+  bundles?: {
+    pro?: LocalizedPricingBundle;
+    max?: LocalizedPricingBundle;
+  };
 }
 
 export default function PricingSection({
   pricingBundle,
   maxPricingBundle,
   discountPercent: fallbackDiscount = 20,
-  baseMonthlyUsd = 2,
 }: PricingSectionProps) {
   const [annualBilling, setAnnualBilling] = useState(true);
+  const [livePro, setLivePro] = useState<LocalizedPricingBundle | undefined>(undefined);
+  const [liveMax, setLiveMax] = useState<LocalizedPricingBundle | undefined>(undefined);
 
-  const symbol = pricingBundle?.symbol ?? '₹';
-  const discountPercent = pricingBundle?.discountPercent ?? fallbackDiscount;
+  // Converge ISR defaults to the visitor's correct regional pricing.
+  // Display-only: checkout re-resolves pricing server-side, so this swap can
+  // never change what a customer is charged. Fails soft to ISR props.
+  useEffect(() => {
+    let cancelled = false;
+    const converge = async () => {
+      try {
+        const res = await fetch('/api/pricing', { credentials: 'same-origin' });
+        if (!res.ok) return;
+        const data = (await res.json()) as PricingApiResponse;
+        if (cancelled || !data?.bundles) return;
+        // Only swap when the server bundle actually differs (avoids a
+        // needless re-render + price flash for IN visitors).
+        if (data.bundles.pro && data.bundles.pro.currency !== pricingBundle?.currency) {
+          setLivePro(data.bundles.pro);
+        }
+        if (data.bundles.max && data.bundles.max.currency !== maxPricingBundle?.currency) {
+          // When the ISR shell had no max bundle (fallbacks in use),
+          // accept any valid server bundle so both tiers converge.
+          setLiveMax(data.bundles.max);
+        }
+      } catch {
+        // Keep ISR defaults — correct INR for the domestic majority.
+      }
+    };
+    converge();
+    return () => {
+      cancelled = true;
+    };
+    // Re-run only if the ISR props change (new deploy/regen).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pricingBundle?.currency, maxPricingBundle?.currency]);
+
+  const activePro = livePro ?? pricingBundle;
+  const activeMax = liveMax ?? maxPricingBundle;
+
+  const symbol = activePro?.symbol ?? '₹';
+  const discountPercent = activePro?.discountPercent ?? fallbackDiscount;
 
   // Pro Pricing
-  const proMonthly = pricingBundle?.monthly.amount ?? 125;
-  const proYearly = pricingBundle?.yearly.amount ?? Number((proMonthly * 12 * (1 - discountPercent / 100)).toFixed(2));
-  const proMonthlyEq = pricingBundle?.yearly.monthlyEquivalent ?? Number((proMonthly * (1 - discountPercent / 100)).toFixed(2));
+  const proMonthly = activePro?.monthly.amount ?? 125;
+  const proYearly = activePro?.yearly.amount ?? Number((proMonthly * 12 * (1 - discountPercent / 100)).toFixed(2));
+  const proMonthlyEq = activePro?.yearly.monthlyEquivalent ?? Number((proMonthly * (1 - discountPercent / 100)).toFixed(2));
 
   // Max Pricing
-  const maxMonthly = maxPricingBundle?.monthly.amount ?? 325;
-  const maxYearly = maxPricingBundle?.yearly.amount ?? Number((maxMonthly * 12 * (1 - discountPercent / 100)).toFixed(2));
-  const maxMonthlyEq = maxPricingBundle?.yearly.monthlyEquivalent ?? Number((maxMonthly * (1 - discountPercent / 100)).toFixed(2));
+  const maxMonthly = activeMax?.monthly.amount ?? 325;
+  const maxYearly = activeMax?.yearly.amount ?? Number((maxMonthly * 12 * (1 - discountPercent / 100)).toFixed(2));
+  const maxMonthlyEq = activeMax?.yearly.monthlyEquivalent ?? Number((maxMonthly * (1 - discountPercent / 100)).toFixed(2));
 
   const formatPrice = (num: number) => {
     if (Number.isInteger(num)) return num.toString();
@@ -84,7 +129,7 @@ export default function PricingSection({
         </div>
 
         {/* 3-Tier Grid */}
-        <div className="grid md:grid-cols-3 gap-5">
+        <div className="grid md:grid-cols-3 gap-5" aria-live="polite">
           {/* Tier 1: Starter (Free) */}
           <div className="bg-white rounded-2xl border border-surface-200 p-7 flex flex-col justify-between hover:shadow-md transition-all">
             <div className="space-y-6">

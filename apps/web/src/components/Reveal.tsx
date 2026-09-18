@@ -42,7 +42,12 @@ export default function Reveal({ children, delay = 0, className = '' }: RevealPr
     <div
       ref={ref}
       className={`reveal ${visible ? 'is-visible' : ''} ${className}`}
-      style={delay ? { transitionDelay: `${delay}ms` } : undefined}
+      style={{
+        ...(delay ? { transitionDelay: `${delay}ms` } : undefined),
+        // Release the compositor layer once revealed — .reveal keeps
+        // will-change: opacity, transform which pins GPU memory per section.
+        ...(visible ? { willChange: 'auto' as const } : undefined),
+      }}
     >
       {children}
     </div>

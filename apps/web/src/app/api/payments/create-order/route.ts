@@ -9,6 +9,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createCashfreeOrder } from "../../../../lib/payments/cashfree-client";
 import { resolveRegionalPricing } from "../../../../lib/payments/geo";
 import { getSafeCanonicalOrigin } from "@/lib/safe-url";
+import { getDynamicPlanConfigs } from "@/lib/admin";
+import { checkUserActionRateLimit } from "@/lib/rate-limit";
 
 const log = createLogger("Payments.API.CreateOrder");
 
@@ -37,8 +39,16 @@ export async function POST(request: NextRequest) {
     const billingCycle: BillingInterval = body.billingCycle === "yearly" ? "yearly" : "monthly";
     const planId: PlanKey = body.planId === "max" ? "max" : "pro";
 
+    // 2b. Fail-open abuse guard (generous: 20/min) so order spam costs at
+    // most a Redis INCR instead of Auth + Redis + Cashfree API per hit.
+    // checkUserActionRateLimit fails open when Redis is down, so legit
+    // checkout can never be blocked by limiter outages.
+    const orderLimit = await checkUserActionRateLimit(user.id, "create_order", 20, 60);
+    if (!orderLimit.allowed) {
+      return NextResponse.json({ error: orderLimit.error || "Too many requests. Please try again in a minute." }, { status: 429 });
+    }
+
     // 3. Resolve dynamic plan config from DB/Redis with fallback
-    const { getDynamicPlanConfigs } = await import("@/lib/admin");
     const planConfigs = await getDynamicPlanConfigs();
     const targetConfig = planConfigs.find((p) => p.id === planId) || null;
 

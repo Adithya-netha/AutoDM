@@ -9,7 +9,7 @@ services:
       --appendonly yes
       --appendfsync everysec
       --maxmemory ${REDIS_MAXMEMORY:-128mb}
-      --maxmemory-policy noeviction
+      --maxmemory-policy allkeys-lru
       --requirepass ${REDIS_PASSWORD?REDIS_PASSWORD is required}
     environment:
       - REDIS_PASSWORD=${REDIS_PASSWORD?REDIS_PASSWORD is required}
