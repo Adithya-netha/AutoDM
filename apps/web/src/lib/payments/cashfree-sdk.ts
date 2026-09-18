@@ -130,18 +130,22 @@ export async function openCashfreeDropInCheckout(params: {
   }
 
   try {
-    console.info("[AutoDM.Cashfree] Launching Drop-in checkout", {
-      mode,
-      sessionId: params.paymentSessionId.slice(0, 15) + "...",
-      redirectTarget: params.redirectTarget || "_modal",
-    });
+    if (process.env.NODE_ENV !== 'production') {
+      console.info('[DropAutopilot.Cashfree] Launching Drop-in checkout', {
+        mode,
+        sessionId: params.paymentSessionId.slice(0, 15) + '...',
+        redirectTarget: params.redirectTarget || '_modal',
+      });
+    }
 
     const result = await cashfree.checkout({
       paymentSessionId: params.paymentSessionId,
-      redirectTarget: params.redirectTarget || "_modal",
+      redirectTarget: params.redirectTarget || '_modal',
     });
 
-    console.info("[AutoDM.Cashfree] Checkout resolved", result);
+    if (process.env.NODE_ENV !== 'production') {
+      console.info('[DropAutopilot.Cashfree] Checkout resolved', result);
+    }
 
     if (result.error) {
       // User closed modal or canceled attempt (NOT a payment failure)
@@ -164,7 +168,9 @@ export async function openCashfreeDropInCheckout(params: {
 
     return { status: "DISMISSED", message: "Checkout window closed." };
   } catch (err: unknown) {
-    console.error("[AutoDM.Cashfree] Checkout exception", err);
+    if (process.env.NODE_ENV !== 'production') {
+      console.error('[DropAutopilot.Cashfree] Checkout exception', err);
+    }
     const msg = err instanceof Error ? err.message : "Payment checkout failed.";
     return { status: "ERROR", error: msg };
   }

@@ -247,7 +247,6 @@ export async function getAdminDashboardStats(): Promise<AdminDashboardStats> {
     usersRes,
     activeCampRes,
     pausedCampRes,
-    freeSubRes,
     proSubRes,
     maxSubRes,
     dmsCountRes,
@@ -256,7 +255,6 @@ export async function getAdminDashboardStats(): Promise<AdminDashboardStats> {
     supabase.from('users').select('*', { count: 'exact', head: true }),
     supabase.from('campaigns').select('*', { count: 'exact', head: true }).eq('status', 'active'),
     supabase.from('campaigns').select('*', { count: 'exact', head: true }).eq('status', 'paused'),
-    supabase.from('subscriptions').select('*', { count: 'exact', head: true }).or('plan.eq.free,status.neq.active'),
     supabase.from('subscriptions').select('*', { count: 'exact', head: true }).eq('plan', 'pro').eq('status', 'active'),
     supabase.from('subscriptions').select('*', { count: 'exact', head: true }).or('plan.eq.max,plan.eq.enterprise').eq('status', 'active'),
     // Opt-1: aggregate in Postgres instead of loading every row into Node.

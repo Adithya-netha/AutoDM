@@ -40,7 +40,47 @@ export async function middleware(request: NextRequest) {
 
   // Refresh session if expired - required for Server Components
   // https://supabase.com/docs/guides/auth/server-side/nextjs
-  const { data: { user } } = await supabase.auth.getUser();
+  // getUser() throws (or returns an error) when the refresh token in
+  // cookies is expired/revoked/unknown -> treat as logged-out instead of
+  // crashing middleware (which surfaces as
+  // "AuthApiError: Invalid Refresh Token: Refresh Token Not Found").
+  let user = null;
+  let staleRefreshToken = false;
+  try {
+    const { data, error } = await supabase.auth.getUser();
+    if (error) {
+      const code = (error as { code?: string })?.code ?? '';
+      const msg = (error as { message?: string })?.message ?? '';
+      if (code === 'refresh_token_not_found' || msg.includes('Refresh Token')) {
+        staleRefreshToken = true;
+      }
+      user = null;
+    } else {
+      user = data.user;
+    }
+  } catch {
+    staleRefreshToken = true;
+    user = null;
+  }
+
+  const forwardSessionCookies = (target: NextResponse) => {
+    supabaseResponse.cookies.getAll().forEach((cookie) => {
+      target.cookies.set(cookie.name, cookie.value, cookie);
+    });
+    // Drop dead Supabase auth cookies so the browser stops resending an
+    // unknown refresh token (and stops spamming this error on every hit).
+    // Skip on /auth/* so the OAuth callback/code-exchange is never disturbed.
+    if (staleRefreshToken && !request.nextUrl.pathname.startsWith('/auth/')) {
+      request.cookies
+        .getAll()
+        .filter((c) => c.name.startsWith('sb-') && c.name.includes('-auth-token'))
+        .forEach((c) => {
+          target.cookies.delete(c.name);
+          request.cookies.delete(c.name);
+        });
+    }
+    return target;
+  };
 
   // Only perform page route redirects on standard GET page navigations.
   // Server Actions (POST requests) manage their own redirects and responses.
@@ -50,11 +90,7 @@ export async function middleware(request: NextRequest) {
       const loginUrl = new URL('/login', request.nextUrl.origin);
       // Cleanly pack destination path and query into ?next= to prevent leaking error params
       loginUrl.searchParams.set('next', request.nextUrl.pathname + request.nextUrl.search);
-      const redirectResponse = NextResponse.redirect(loginUrl);
-      supabaseResponse.cookies.getAll().forEach((cookie) => {
-        redirectResponse.cookies.set(cookie.name, cookie.value, cookie);
-      });
-      return redirectResponse;
+      return forwardSessionCookies(NextResponse.redirect(loginUrl));
     }
 
     // Redirect logged-in users away from the login page to their destination or dashboard
@@ -71,15 +107,11 @@ export async function middleware(request: NextRequest) {
 
       // Safely construct destination URL so query strings (e.g. ?tab=...) are not %3F encoded in pathname
       const destinationUrl = new URL(safeNext, request.nextUrl.origin);
-      const redirectResponse = NextResponse.redirect(destinationUrl);
-      supabaseResponse.cookies.getAll().forEach((cookie) => {
-        redirectResponse.cookies.set(cookie.name, cookie.value, cookie);
-      });
-      return redirectResponse;
+      return forwardSessionCookies(NextResponse.redirect(destinationUrl));
     }
   }
 
-  return supabaseResponse;
+  return forwardSessionCookies(supabaseResponse);
 }
 
 export const config = {
