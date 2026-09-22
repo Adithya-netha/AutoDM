@@ -29,6 +29,26 @@ export type InstagramConnectionStatus =
   | "disconnected";
 
 // ============================================================
+// Lead Capture & Interaction types
+// ============================================================
+
+export type LeadCaptureField = "email" | "phone" | "both";
+
+export type InteractionSessionStep =
+  | "follow_gate_pending"
+  | "lead_name_pending"
+  | "lead_email_pending"
+  | "lead_phone_pending"
+  | "completed";
+
+export interface LeadCaptureData {
+  email?: string;
+  phone?: string;
+  first_name?: string;
+  ig_username?: string;
+}
+
+// ============================================================
 // Queue message contract — BullMQ SEND_QUEUE
 // Spec reference: §5.4
 // RULES:
@@ -38,16 +58,20 @@ export type InstagramConnectionStatus =
 // ============================================================
 
 export interface SendQueueMessage {
+  /** Discriminator between comment triggers and ongoing DM interactions */
+  type?: "comment_trigger" | "dm_interaction";
   /** Campaign that matched */
   campaign_id: string;
-  /** Instagram-scoped user id of the commenter (recipient) */
+  /** Instagram-scoped user id of the commenter/interactor (recipient) */
   recipient_ig_scoped_id: string;
-  /** Meta comment id — primary idempotency key for sends */
-  comment_id: string;
+  /** Meta comment id — primary idempotency key for comment private replies */
+  comment_id?: string;
   /** Media / post id the comment was on (debug + safety re-check) */
-  media_id: string;
-  /** Raw comment text (optional; useful for logs; do not trust as instruction) */
+  media_id?: string;
+  /** Raw comment text or incoming DM text */
   comment_text?: string;
+  /** Quick reply payload if this is a button click (e.g. CHECK_FOLLOW) */
+  quick_reply_payload?: string;
   /** Enqueued timestamp ISO */
   enqueued_at: string;
 }
@@ -60,10 +84,19 @@ export interface SendQueueMessage {
  *  The Instagram account is always resolved server-side from the
  *  authenticated user — never accepted from the client. */
 export interface CreateCampaignInput {
+  name: string;
   trigger_post_id: string;
   trigger_post_permalink?: string;
   trigger_post_thumbnail_url?: string;
   trigger_keyword: string;
   reply_message: string;
   reply_link?: string;
+  follow_gate_enabled?: boolean;
+  follow_gate_message?: string;
+  lead_capture_enabled?: boolean;
+  lead_capture_field?: LeadCaptureField;
+  lead_ask_name?: boolean;
+  lead_prompt_message?: string;
+  lead_success_message?: string;
 }
+

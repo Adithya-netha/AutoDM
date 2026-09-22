@@ -206,6 +206,11 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
   }
 
   // 1. Input validation
+  const name = input.name?.trim();
+  if (!name || name.length < 2 || name.length > 80) {
+    return { error: 'Campaign name is required (between 2 and 80 characters).' };
+  }
+
   const triggerKeyword = input.trigger_keyword?.trim();
   const replyMessage = input.reply_message?.trim();
   const replyLink = input.reply_link?.trim() || null;
@@ -272,19 +277,41 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
     };
   }
 
+  const followGateEnabled = Boolean(input.follow_gate_enabled);
+  const followGateMessage = input.follow_gate_message?.trim() || null;
+  const leadCaptureEnabled = Boolean(input.lead_capture_enabled);
+  const leadCaptureField = input.lead_capture_field === 'phone' || input.lead_capture_field === 'both' ? input.lead_capture_field : 'email';
+  const leadAskName = Boolean(input.lead_ask_name);
+  const leadPromptMessage = input.lead_prompt_message?.trim() || null;
+  const leadSuccessMessage = input.lead_success_message?.trim() || null;
+
   // 3. Atomically insert the campaign via RPC (prevents race condition / TOCTOU bypass)
   const { data: campaignId, error: rpcError } = await supabase.rpc('create_campaign_atomic', {
     p_user_id: user.id,
     p_ig_account_id: igAccountRes.data.id,
+    p_name: name,
     p_trigger_post_id: triggerPostId,
-    p_trigger_post_permalink: input.trigger_post_permalink || null,
-    p_trigger_post_thumbnail_url: input.trigger_post_thumbnail_url || null,
+    p_trigger_post_permalink: input.trigger_post_permalink || undefined,
+    p_trigger_post_thumbnail_url: input.trigger_post_thumbnail_url || undefined,
     p_trigger_keyword: triggerKeyword,
     p_reply_message: replyMessage,
-    p_reply_link: replyLink,
+    p_reply_link: replyLink || undefined,
+    p_follow_gate_enabled: followGateEnabled,
+    p_follow_gate_message: followGateMessage || undefined,
+    p_lead_capture_enabled: leadCaptureEnabled,
+    p_lead_capture_field: leadCaptureField,
+    p_lead_ask_name: leadAskName,
+    p_lead_prompt_message: leadPromptMessage || undefined,
+    p_lead_success_message: leadSuccessMessage || undefined,
   });
 
+
   if (rpcError) {
+    if (rpcError.message?.includes('DUPLICATE_CAMPAIGN_NAME')) {
+      return {
+        error: `You already have an automation named "${name}". Please choose a different name.`,
+      };
+    }
     if (rpcError.message?.includes('PLAN_LIMIT_REACHED')) {
       return {
         error: `You have reached the Free plan limit of 1 campaign. Upgrade to Pro for unlimited campaigns!`,

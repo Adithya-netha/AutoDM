@@ -8,8 +8,8 @@ import IORedis from "ioredis";
 import { createLogger, type PaymentQueueMessage } from "@AutoDM/shared";
 import { verifyMetaSignature } from "./verify-signature";
 import { verifyCashfreeSignature } from "./verify-cashfree-signature";
-import { extractCommentsFromPayload } from "./parse-comment";
-import { matchAndEnqueueComments } from "./match-campaigns";
+import { extractCommentsFromPayload, extractDmInteractionsFromPayload } from "./parse-comment";
+import { matchAndEnqueueComments, handleAndEnqueueInteractions } from "./match-campaigns";
 
 dotenv.config();
 
@@ -154,16 +154,16 @@ app.post("/api/webhooks/meta", async (req: RequestWithRawBody, res: Response) =>
     }
     const payload = req.body;
 
-    // Extract comments
+    // Extract comments and DM interactions (follow gate button clicks, email/phone replies)
     const comments = extractCommentsFromPayload(payload);
+    const dmInteractions = extractDmInteractionsFromPayload(payload);
     log.debug("Webhook payload accepted", {
       commentCount: comments.length,
-      payload: comments.length > 0 ? JSON.stringify(payload) : undefined,
+      interactionCount: dmInteractions.length,
+      payload: (comments.length > 0 || dmInteractions.length > 0) ? JSON.stringify(payload) : undefined,
     });
 
     // Process comments in the background with immediate non-blocking backpressure.
-    // If worker is at capacity, return 503 immediately with Retry-After instead of
-    // holding HTTP sockets open (eliminates Slowloris vulnerability).
     if (comments.length > 0) {
       if (inFlightMatchingCount >= MAX_CONCURRENT_MATCHING) {
         log.warn("Webhook worker at capacity — applying non-blocking backpressure", {
@@ -183,6 +183,15 @@ app.post("/api/webhooks/meta", async (req: RequestWithRawBody, res: Response) =>
           inFlightMatchingCount = Math.max(0, inFlightMatchingCount - 1);
         });
     }
+
+    // Process DM interactions (e.g. quick reply taps, text replies)
+    if (dmInteractions.length > 0) {
+      handleAndEnqueueInteractions(dmInteractions, sendQueue, redis, process.env)
+        .catch((err) => {
+          log.error("Background interaction handling failed", { err, count: dmInteractions.length });
+        });
+    }
+
 
     return res.status(200).send("OK");
   } catch (error) {

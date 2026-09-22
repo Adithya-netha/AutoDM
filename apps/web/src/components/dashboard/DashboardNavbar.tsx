@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useFormStatus } from 'react-dom';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { InstagramIcon, PlusIcon, ZapIcon, SpinnerIcon } from '@/components/icons';
+import { InstagramIcon, PlusIcon, ZapIcon, SpinnerIcon, UsersIcon } from '@/components/icons';
 import BrandLogo from '@/components/BrandLogo';
 
 interface DashboardNavbarProps {
@@ -62,6 +62,17 @@ export default function DashboardNavbar({
               }`}
             >
               Campaigns
+            </Link>
+            <Link
+              href="/dashboard/leads"
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg transition-all duration-200 ${
+                pathname.startsWith('/dashboard/leads')
+                  ? 'bg-white text-surface-900 shadow-sm'
+                  : 'text-surface-600 hover:text-surface-900 hover:bg-white/50'
+              }`}
+            >
+              <UsersIcon className="w-3.5 h-3.5 text-rose-500" />
+              <span>Leads</span>
             </Link>
             <Link
               href="/dashboard/new"
@@ -157,6 +168,16 @@ export default function DashboardNavbar({
             }`}
           >
             Campaigns
+          </Link>
+          <Link
+            href="/dashboard/leads"
+            onClick={() => setMobileOpen(false)}
+            className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
+              pathname.startsWith('/dashboard/leads') ? 'bg-brand-50 text-brand-700' : 'text-surface-700 hover:bg-surface-100'
+            }`}
+          >
+            <UsersIcon className="w-4 h-4 text-rose-500" />
+            <span>Leads</span>
           </Link>
           <Link
             href="/dashboard/new"

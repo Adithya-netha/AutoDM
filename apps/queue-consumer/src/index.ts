@@ -317,10 +317,56 @@ const syncStatsToSupabase = async () => {
         }
       }
     }
+
+    // 3. Non-destructively sample up to 100 dirty campaign lead IDs
+    const dirtyLeadCampaignIds = await statsConnection.srandmember("dirty:campaign_leads", 100);
+    if (dirtyLeadCampaignIds && dirtyLeadCampaignIds.length > 0) {
+      const keys = dirtyLeadCampaignIds.map((id) => `stats:campaign_leads:${id}`);
+      const counts = await statsConnection.mget(keys);
+      const leadUpdates: { id: string; increment: number }[] = [];
+      const zeroCountLeadIds: string[] = [];
+
+      for (let i = 0; i < dirtyLeadCampaignIds.length; i++) {
+        const countStr = counts[i];
+        const count = countStr ? parseInt(countStr, 10) : 0;
+        if (count > 0) {
+          leadUpdates.push({ id: dirtyLeadCampaignIds[i], increment: count });
+        } else {
+          zeroCountLeadIds.push(dirtyLeadCampaignIds[i]);
+        }
+      }
+
+      if (zeroCountLeadIds.length > 0) {
+        await statsConnection.srem("dirty:campaign_leads", ...zeroCountLeadIds).catch(() => {});
+      }
+
+      if (leadUpdates.length > 0) {
+        const { error } = await supabase.rpc("bulk_update_campaign_leads", {
+          campaign_updates: leadUpdates as unknown as Json,
+        });
+
+        if (error) {
+          log.error("Failed to update campaign leads in Supabase", { err: error, count: leadUpdates.length });
+        } else {
+          try {
+            const decrPipeline = statsConnection.pipeline();
+            for (const update of leadUpdates) {
+              decrPipeline.decrby(`stats:campaign_leads:${update.id}`, update.increment);
+            }
+            await decrPipeline.exec();
+            await statsConnection.srem("dirty:campaign_leads", ...leadUpdates.map((u) => u.id));
+            log.debug("Campaign leads count synced", { count: leadUpdates.length });
+          } catch (decrErr) {
+            log.error("DECRBY or srem failed after lead RPC", { err: decrErr });
+          }
+        }
+      }
+    }
   } catch (err) {
     log.error("Redis -> Supabase stats sync job failed", { err });
   }
 };
+
 
 // Sync every 5 minutes
 const syncInterval = setInterval(syncStatsToSupabase, 5 * 60 * 1000);

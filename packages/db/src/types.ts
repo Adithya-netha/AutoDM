@@ -10,32 +10,7 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.15"
-  }
-  graphql_public: {
-    Tables: {
-      [_ in never]: never
-    }
-    Views: {
-      [_ in never]: never
-    }
-    Functions: {
-      graphql: {
-        Args: {
-          extensions?: Json
-          operationName?: string
-          query?: string
-          variables?: Json
-        }
-        Returns: Json
-      }
-    }
-    Enums: {
-      [_ in never]: never
-    }
-    CompositeTypes: {
-      [_ in never]: never
-    }
+    PostgrestVersion: "14.5"
   }
   public: {
     Tables: {
@@ -43,8 +18,17 @@ export type Database = {
         Row: {
           created_at: string
           dms_sent_count: number | null
+          follow_gate_enabled: boolean
+          follow_gate_message: string | null
           id: string
           ig_account_id: string
+          lead_ask_name: boolean
+          lead_capture_enabled: boolean
+          lead_capture_field: string
+          lead_prompt_message: string | null
+          lead_success_message: string | null
+          leads_count: number
+          name: string
           reply_link: string | null
           reply_message: string
           status: string
@@ -58,8 +42,17 @@ export type Database = {
         Insert: {
           created_at?: string
           dms_sent_count?: number | null
+          follow_gate_enabled?: boolean
+          follow_gate_message?: string | null
           id?: string
           ig_account_id: string
+          lead_ask_name?: boolean
+          lead_capture_enabled?: boolean
+          lead_capture_field?: string
+          lead_prompt_message?: string | null
+          lead_success_message?: string | null
+          leads_count?: number
+          name: string
           reply_link?: string | null
           reply_message: string
           status?: string
@@ -73,8 +66,17 @@ export type Database = {
         Update: {
           created_at?: string
           dms_sent_count?: number | null
+          follow_gate_enabled?: boolean
+          follow_gate_message?: string | null
           id?: string
           ig_account_id?: string
+          lead_ask_name?: boolean
+          lead_capture_enabled?: boolean
+          lead_capture_field?: string
+          lead_prompt_message?: string | null
+          lead_success_message?: string | null
+          leads_count?: number
+          name?: string
           reply_link?: string | null
           reply_message?: string
           status?: string
@@ -196,18 +198,18 @@ export type Database = {
       }
       instagram_tokens: {
         Row: {
-          account_id: string
           access_token: string
+          account_id: string
           updated_at: string
         }
         Insert: {
-          account_id: string
           access_token: string
+          account_id: string
           updated_at?: string
         }
         Update: {
-          account_id?: string
           access_token?: string
+          account_id?: string
           updated_at?: string
         }
         Relationships: [
@@ -216,6 +218,136 @@ export type Database = {
             columns: ["account_id"]
             isOneToOne: true
             referencedRelation: "instagram_accounts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      interaction_sessions: {
+        Row: {
+          campaign_id: string
+          collected_data: Json
+          created_at: string
+          current_step: string
+          expires_at: string
+          id: string
+          recipient_ig_scoped_id: string
+          retry_count: number
+          session_type: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          campaign_id: string
+          collected_data?: Json
+          created_at?: string
+          current_step: string
+          expires_at: string
+          id?: string
+          recipient_ig_scoped_id: string
+          retry_count?: number
+          session_type: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          campaign_id?: string
+          collected_data?: Json
+          created_at?: string
+          current_step?: string
+          expires_at?: string
+          id?: string
+          recipient_ig_scoped_id?: string
+          retry_count?: number
+          session_type?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "interaction_sessions_campaign_id_fkey"
+            columns: ["campaign_id"]
+            isOneToOne: false
+            referencedRelation: "campaigns"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "interaction_sessions_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      leads: {
+        Row: {
+          campaign_id: string | null
+          campaign_name: string | null
+          captured_at: string
+          created_at: string
+          email: string | null
+          first_name: string | null
+          id: string
+          ig_account_id: string
+          ig_username: string | null
+          metadata: Json | null
+          phone: string | null
+          recipient_ig_scoped_id: string
+          status: string
+          user_id: string
+        }
+        Insert: {
+          campaign_id?: string | null
+          campaign_name?: string | null
+          captured_at?: string
+          created_at?: string
+          email?: string | null
+          first_name?: string | null
+          id?: string
+          ig_account_id: string
+          ig_username?: string | null
+          metadata?: Json | null
+          phone?: string | null
+          recipient_ig_scoped_id: string
+          status?: string
+          user_id: string
+        }
+        Update: {
+          campaign_id?: string | null
+          campaign_name?: string | null
+          captured_at?: string
+          created_at?: string
+          email?: string | null
+          first_name?: string | null
+          id?: string
+          ig_account_id?: string
+          ig_username?: string | null
+          metadata?: Json | null
+          phone?: string | null
+          recipient_ig_scoped_id?: string
+          status?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "leads_campaign_id_fkey"
+            columns: ["campaign_id"]
+            isOneToOne: false
+            referencedRelation: "campaigns"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "leads_ig_account_id_fkey"
+            columns: ["ig_account_id"]
+            isOneToOne: false
+            referencedRelation: "instagram_accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "leads_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "users"
             referencedColumns: ["id"]
           },
         ]
@@ -318,13 +450,50 @@ export type Database = {
           },
         ]
       }
+      plan_configs: {
+        Row: {
+          discount_percent: number
+          features: Json
+          id: string
+          is_active: boolean
+          max_campaigns: number | null
+          max_sends_per_month: number | null
+          name: string
+          price_inr: number
+          price_usd: number
+          updated_at: string
+        }
+        Insert: {
+          discount_percent?: number
+          features?: Json
+          id: string
+          is_active?: boolean
+          max_campaigns?: number | null
+          max_sends_per_month?: number | null
+          name: string
+          price_inr?: number
+          price_usd?: number
+          updated_at?: string
+        }
+        Update: {
+          discount_percent?: number
+          features?: Json
+          id?: string
+          is_active?: boolean
+          max_campaigns?: number | null
+          max_sends_per_month?: number | null
+          name?: string
+          price_inr?: number
+          price_usd?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
       subscriptions: {
         Row: {
           created_at: string
           custom_plan_name: string | null
           dms_sent_this_month: number | null
-          dodo_customer_id: string | null
-          dodo_subscription_id: string | null
           id: string
           last_payment_at: string | null
           max_campaigns: number | null
@@ -344,8 +513,6 @@ export type Database = {
           created_at?: string
           custom_plan_name?: string | null
           dms_sent_this_month?: number | null
-          dodo_customer_id?: string | null
-          dodo_subscription_id?: string | null
           id?: string
           last_payment_at?: string | null
           max_campaigns?: number | null
@@ -365,8 +532,6 @@ export type Database = {
           created_at?: string
           custom_plan_name?: string | null
           dms_sent_this_month?: number | null
-          dodo_customer_id?: string | null
-          dodo_subscription_id?: string | null
           id?: string
           last_payment_at?: string | null
           max_campaigns?: number | null
@@ -391,6 +556,27 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      system_settings: {
+        Row: {
+          description: string | null
+          key: string
+          updated_at: string
+          value: Json
+        }
+        Insert: {
+          description?: string | null
+          key: string
+          updated_at?: string
+          value: Json
+        }
+        Update: {
+          description?: string | null
+          key?: string
+          updated_at?: string
+          value?: Json
+        }
+        Relationships: []
       }
       users: {
         Row: {
@@ -437,106 +623,46 @@ export type Database = {
         }
         Relationships: []
       }
-      plan_configs: {
-        Row: {
-          id: string
-          name: string
-          max_campaigns: number | null
-          max_sends_per_month: number | null
-          price_inr: number
-          price_usd: number
-          discount_percent: number
-          features: Json | null
-          is_active: boolean
-          created_at: string
-          updated_at: string
-        }
-        Insert: {
-          id: string
-          name: string
-          max_campaigns?: number | null
-          max_sends_per_month?: number | null
-          price_inr: number
-          price_usd: number
-          discount_percent?: number
-          features?: Json | null
-          is_active?: boolean
-          created_at?: string
-          updated_at?: string
-        }
-        Update: {
-          id?: string
-          name?: string
-          max_campaigns?: number | null
-          max_sends_per_month?: number | null
-          price_inr?: number
-          price_usd?: number
-          discount_percent?: number
-          features?: Json | null
-          is_active?: boolean
-          created_at?: string
-          updated_at?: string
-        }
-        Relationships: []
-      }
-      system_settings: {
-        Row: {
-          key: string
-          value: Json
-          description: string | null
-          updated_at: string
-          updated_by: string | null
-        }
-        Insert: {
-          key: string
-          value: Json
-          description?: string | null
-          updated_at?: string
-          updated_by?: string | null
-        }
-        Update: {
-          key?: string
-          value?: Json
-          description?: string | null
-          updated_at?: string
-          updated_by?: string | null
-        }
-        Relationships: []
-      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
+      bulk_update_campaign_leads: {
+        Args: { campaign_updates: Json }
+        Returns: undefined
+      }
       bulk_update_campaign_stats: {
-        Args: {
-          campaign_updates: Json
-        }
+        Args: { campaign_updates: Json }
         Returns: undefined
       }
       bulk_update_subscription_stats: {
-        Args: {
-          subscription_updates: Json
-        }
+        Args: { subscription_updates: Json }
         Returns: undefined
       }
       create_campaign_atomic: {
         Args: {
-          p_user_id: string
+          p_follow_gate_enabled?: boolean
+          p_follow_gate_message?: string
           p_ig_account_id: string
+          p_lead_ask_name?: boolean
+          p_lead_capture_enabled?: boolean
+          p_lead_capture_field?: string
+          p_lead_prompt_message?: string
+          p_lead_success_message?: string
+          p_name: string
+          p_reply_link?: string
+          p_reply_message?: string
+          p_trigger_keyword?: string
           p_trigger_post_id: string
-          p_trigger_post_permalink?: string | null
-          p_trigger_post_thumbnail_url?: string | null
-          p_trigger_keyword: string
-          p_reply_message: string
-          p_reply_link?: string | null
+          p_trigger_post_permalink?: string
+          p_trigger_post_thumbnail_url?: string
+          p_user_id: string
         }
         Returns: string
       }
-      sum_monthly_dms: {
-        Args: Record<PropertyKey, never>
-        Returns: number
-      }
+      effective_max_campaigns: { Args: { p_user_id: string }; Returns: number }
+      sum_monthly_dms: { Args: never; Returns: number }
     }
     Enums: {
       [_ in never]: never
@@ -555,12 +681,12 @@ export type Tables<
   DefaultSchemaTableNameOrOptions extends
     | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
         DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -584,11 +710,11 @@ export type TablesInsert<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -609,11 +735,11 @@ export type TablesUpdate<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -634,11 +760,11 @@ export type Enums<
   DefaultSchemaEnumNameOrOptions extends
     | keyof DefaultSchema["Enums"]
     | { schema: keyof DatabaseWithoutInternals },
-  EnumName extends DefaultSchemaEnumNameOrOptions extends {
+  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaEnumNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -651,11 +777,11 @@ export type CompositeTypes<
   PublicCompositeTypeNameOrOptions extends
     | keyof DefaultSchema["CompositeTypes"]
     | { schema: keyof DatabaseWithoutInternals },
-  CompositeTypeName extends PublicCompositeTypeNameOrOptions extends {
+  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
-    : never = never,
+    : never) = never,
 > = PublicCompositeTypeNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -665,9 +791,6 @@ export type CompositeTypes<
     : never
 
 export const Constants = {
-  graphql_public: {
-    Enums: {},
-  },
   public: {
     Enums: {},
   },

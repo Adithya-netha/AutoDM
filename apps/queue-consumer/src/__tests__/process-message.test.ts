@@ -3,6 +3,8 @@ import { processMessage, clearTokenMemoryCache } from "../process-message";
 import { DelayedError } from "bullmq";
 
 const mockSendPrivateReply = vi.fn().mockResolvedValue({ ok: true, id: "msg_123" });
+const mockSendMessage = vi.fn().mockResolvedValue({ ok: true, id: "msg_123" });
+const mockCheckUserFollowsBusiness = vi.fn().mockResolvedValue({ follows: false });
 
 vi.mock("@AutoDM/shared", async (importOriginal) => {
   const actual: any = await importOriginal();
@@ -10,15 +12,19 @@ vi.mock("@AutoDM/shared", async (importOriginal) => {
     ...actual,
     createInstagramClient: vi.fn(() => ({
       sendPrivateReply: mockSendPrivateReply,
+      sendMessage: mockSendMessage,
+      checkUserFollowsBusiness: mockCheckUserFollowsBusiness,
     })),
   };
 });
+
 
 describe("processMessage - Meta Rate Limiting & Error Handling", () => {
   let mockJob: any;
   let mockEnv: any;
   let mockUpdate: any;
   let mockInsert: any;
+  let mockUpsert: any;
   let mockSupabase: any;
   let mockRedis: any;
   let mockThrottles: any;
@@ -28,6 +34,10 @@ describe("processMessage - Meta Rate Limiting & Error Handling", () => {
     clearTokenMemoryCache();
     mockSendPrivateReply.mockReset();
     mockSendPrivateReply.mockResolvedValue({ ok: true, id: "msg_123" });
+    mockSendMessage.mockReset();
+    mockSendMessage.mockResolvedValue({ ok: true, id: "msg_123" });
+    mockCheckUserFollowsBusiness.mockReset();
+    mockCheckUserFollowsBusiness.mockResolvedValue({ follows: false });
 
     mockJob = {
       data: {
@@ -55,6 +65,7 @@ describe("processMessage - Meta Rate Limiting & Error Handling", () => {
 
     mockUpdate = vi.fn().mockReturnValue({ eq: vi.fn().mockResolvedValue({ error: null }) });
     mockInsert = vi.fn().mockResolvedValue({ error: null });
+    mockUpsert = vi.fn().mockResolvedValue({ error: null });
 
     const mockCampaign = {
       id: "camp_1",
@@ -133,6 +144,7 @@ describe("processMessage - Meta Rate Limiting & Error Handling", () => {
             }),
           }),
           insert: mockInsert,
+          upsert: mockUpsert,
           update: mockUpdate,
         };
       }),
@@ -441,5 +453,171 @@ describe("processMessage - Meta Rate Limiting & Error Handling", () => {
       })
     );
   });
+
+  it("sends follow gate prompt with quick reply if follow_gate_enabled and user does not follow", async () => {
+    mockSupabase.from = vi.fn((table: string) => {
+      if (table === "campaigns") {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: {
+                  id: "camp_1",
+                  user_id: "usr_1",
+                  ig_account_id: "ig_1",
+                  reply_message: "Here is your link!",
+                  reply_link: "https://example.com",
+                  status: "active",
+                  follow_gate_enabled: true,
+                  follow_gate_message: "Please follow us first!",
+                },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === "instagram_accounts") {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: { id: "ig_1", user_id: "usr_1", connection_status: "connected" },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === "instagram_tokens") {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({ data: { access_token: "tok_secure" }, error: null }),
+            }),
+          }),
+        };
+      }
+      if (table === "subscriptions") {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({ data: { plan: "pro", status: "active" }, error: null }),
+            }),
+          }),
+        };
+      }
+      return {
+        insert: mockInsert,
+        upsert: mockUpsert,
+        select: vi.fn().mockReturnValue({
+          eq: vi.fn().mockReturnValue({ maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }) }),
+        }),
+      };
+    });
+
+    mockCheckUserFollowsBusiness.mockResolvedValue({ follows: false });
+
+    await runProcess();
+
+    expect(mockSendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipient: { comment_id: "comment_1" },
+        message: "Please follow us first!",
+      })
+    );
+
+    // Interaction session stored in Redis
+    expect(mockRedis.set).toHaveBeenCalledWith(
+      "session:interaction:user_1",
+      expect.stringContaining("follow_gate_pending"),
+      "EX",
+      86400
+    );
+  });
+
+  it("verifies follow on DM interaction and delivers asset when lead capture is disabled", async () => {
+    mockJob.data.type = "dm_interaction";
+    delete mockJob.data.comment_id;
+
+    mockRedis.get = vi.fn().mockImplementation(async (key: string) => {
+      if (key === "session:interaction:user_1") {
+        return JSON.stringify({
+          id: "sess_1",
+          campaign_id: "camp_1",
+          user_id: "usr_1",
+          recipient_ig_scoped_id: "user_1",
+          session_type: "follow_gate",
+          current_step: "follow_gate_pending",
+          collected_data: {},
+          retry_count: 0,
+          expires_at: new Date(Date.now() + 86400000).toISOString(),
+        });
+      }
+      return null;
+    });
+
+    mockCheckUserFollowsBusiness.mockResolvedValue({ follows: true, username: "cool_user" });
+
+    await runProcess();
+
+    // Sends delivery to recipient IG id
+    expect(mockSendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipient: { id: "user_1" },
+        message: expect.stringContaining("Hi there!"),
+      })
+    );
+
+    // Redis session cleared on completion
+    expect(mockRedis.del).toHaveBeenCalledWith("session:interaction:user_1");
+  });
+
+  it("captures valid email in DM interaction, inserts into leads table, and delivers asset", async () => {
+    mockJob.data.type = "dm_interaction";
+    mockJob.data.comment_text = "testuser@gmail.com";
+    delete mockJob.data.comment_id;
+
+    mockRedis.get = vi.fn().mockImplementation(async (key: string) => {
+      if (key === "session:interaction:user_1") {
+        return JSON.stringify({
+          id: "sess_1",
+          campaign_id: "camp_1",
+          user_id: "usr_1",
+          recipient_ig_scoped_id: "user_1",
+          session_type: "lead_capture",
+          current_step: "lead_email_pending",
+          collected_data: {},
+          retry_count: 0,
+          expires_at: new Date(Date.now() + 86400000).toISOString(),
+        });
+      }
+      return null;
+    });
+
+    await runProcess();
+
+    // Upserts lead into leads table
+    expect(mockUpsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        campaign_id: "camp_1",
+        user_id: "usr_1",
+        email: "testuser@gmail.com",
+      }),
+      expect.objectContaining({ onConflict: "campaign_id,recipient_ig_scoped_id" })
+    );
+
+    // Increments Redis dirty leads counter
+    expect(mockRedis.incr).toHaveBeenCalledWith("stats:campaign_leads:camp_1");
+    expect(mockRedis.sadd).toHaveBeenCalledWith("dirty:campaign_leads", "camp_1");
+
+    // Delivers asset to recipient
+    expect(mockSendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipient: { id: "user_1" },
+      })
+    );
+  });
 });
+
 

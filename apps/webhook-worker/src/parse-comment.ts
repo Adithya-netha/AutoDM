@@ -103,3 +103,65 @@ export function extractCommentsFromPayload(payload: unknown): ParsedComment[] {
 
   return comments;
 }
+
+export interface ParsedDmInteraction {
+  sender_ig_scoped_id: string;
+  recipient_ig_business_id: string;
+  text?: string;
+  quick_reply_payload?: string;
+  message_id: string;
+  timestamp: number;
+}
+
+/**
+ * Safely parses the Meta webhook payload to extract direct message interactions
+ * (text messages, quick reply clicks, and postbacks) for follow gates and lead capture.
+ */
+export function extractDmInteractionsFromPayload(payload: unknown): ParsedDmInteraction[] {
+  const interactions: ParsedDmInteraction[] = [];
+
+  if (!isRecord(payload) || !Array.isArray((payload as WebhookPayload).entry)) {
+    return interactions;
+  }
+
+  for (const entry of (payload as { entry: unknown[] }).entry) {
+    if (!isRecord(entry)) continue;
+
+    // Direct messaging events arrive under entry.messaging
+    if (Array.isArray(entry.messaging)) {
+      for (const msg of entry.messaging) {
+        if (!isRecord(msg)) continue;
+
+        const sender = isRecord(msg.sender) ? (msg.sender as { id?: unknown }) : undefined;
+        const recipient = isRecord(msg.recipient) ? (msg.recipient as { id?: unknown }) : undefined;
+        const message = isRecord(msg.message) ? (msg.message as Record<string, unknown>) : undefined;
+        const postback = isRecord(msg.postback) ? (msg.postback as Record<string, unknown>) : undefined;
+
+        // Skip echo messages (messages sent by the business account itself)
+        if (message && Boolean(message.is_echo)) continue;
+
+        const senderId = toStr(sender?.id);
+        const recipientId = toStr(recipient?.id);
+        const text = toStr(message?.text);
+        const quickReply = isRecord(message?.quick_reply) ? (message.quick_reply as { payload?: unknown }) : undefined;
+        const quickReplyPayload = toStr(quickReply?.payload || postback?.payload);
+        const messageId = toStr(message?.mid || postback?.mid || `msg_${Date.now()}`);
+        const timestamp = typeof msg.timestamp === "number" ? msg.timestamp : Date.now();
+
+        if (senderId && (text || quickReplyPayload)) {
+          interactions.push({
+            sender_ig_scoped_id: senderId,
+            recipient_ig_business_id: recipientId,
+            text: text || undefined,
+            quick_reply_payload: quickReplyPayload || undefined,
+            message_id: messageId,
+            timestamp,
+          });
+        }
+      }
+    }
+  }
+
+  return interactions;
+}
+

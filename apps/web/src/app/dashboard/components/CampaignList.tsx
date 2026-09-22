@@ -16,12 +16,14 @@ import {
   XIcon,
   SearchIcon,
   InstagramIcon,
+  UsersIcon,
 } from '@/components/icons';
 import { toggleCampaignStatus, deleteCampaign } from '@/actions/campaigns';
 import InstagramDmMockup from '@/components/InstagramDmMockup';
 
 export interface CampaignWithStats {
   id: string;
+  name: string;
   trigger_post_id: string;
   trigger_post_permalink: string | null;
   trigger_post_thumbnail_url: string | null;
@@ -32,6 +34,8 @@ export interface CampaignWithStats {
   created_at: string;
   sent_count: number;
   updated_at?: string | null;
+  leads_count?: number;
+  lead_capture_enabled?: boolean;
 }
 
 interface CampaignListProps {
@@ -85,6 +89,7 @@ export default function CampaignList({
       const q = searchQuery.trim().toLowerCase();
       const matchesQuery =
         !q ||
+        (c.name && c.name.toLowerCase().includes(q)) ||
         c.trigger_keyword.toLowerCase().includes(q) ||
         c.reply_message.toLowerCase().includes(q);
 
@@ -191,7 +196,7 @@ export default function CampaignList({
             <SearchIcon className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-surface-400 pointer-events-none" />
             <input
               type="text"
-              placeholder="Search keyword…"
+              placeholder="Search campaigns or keyword…"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full sm:w-64 pl-8 pr-3 py-1.5 rounded-xl bg-white border border-surface-200 text-surface-900 placeholder-surface-400 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 transition-all"
@@ -272,11 +277,23 @@ export default function CampaignList({
                       {isActive ? 'Active' : 'Paused'}
                     </span>
 
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-surface-500">
-                      <SendIcon className="w-3.5 h-3.5 text-accent-pink" />
-                      <span title="DMs delivered via instagram_business_manage_messages private replies">
-                        {campaign.sent_count.toLocaleString()} DMs delivered
-                      </span>
+                    <div className="flex items-center gap-2">
+                      {campaign.lead_capture_enabled && (
+                        <Link
+                          href="/dashboard/leads"
+                          className="flex items-center gap-1 text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200/80 px-2 py-0.5 rounded-full hover:bg-rose-100 transition-colors"
+                          title="View captured leads"
+                        >
+                          <UsersIcon className="w-3 h-3 text-rose-500" />
+                          <span>{(campaign.leads_count ?? 0).toLocaleString()}</span>
+                        </Link>
+                      )}
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-surface-500">
+                        <SendIcon className="w-3.5 h-3.5 text-accent-pink" />
+                        <span title="DMs delivered via instagram_business_manage_messages private replies">
+                          {campaign.sent_count.toLocaleString()}
+                        </span>
+                      </div>
                     </div>
                   </div>
                   <p className="text-[11px] text-surface-400">
@@ -307,21 +324,25 @@ export default function CampaignList({
                     )}
 
                     <div className="flex-1 min-w-0">
-                      <div className="text-[11px] font-medium text-surface-400 mb-1">Trigger Keyword</div>
-                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-brand-600 text-white font-mono font-bold text-xs shadow-brand-sm">
-                        <span>#{campaign.trigger_keyword.toUpperCase()}</span>
+                      <h3 className="font-bold text-sm text-surface-900 truncate mb-1" title={campaign.name || campaign.trigger_keyword}>
+                        {campaign.name || `Campaign #${campaign.trigger_keyword}`}
+                      </h3>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-brand-600 text-white font-mono font-bold text-xs shadow-brand-sm">
+                          <span>#{campaign.trigger_keyword.toUpperCase()}</span>
+                        </div>
+                        {isSafeWebUrl(campaign.trigger_post_permalink) && (
+                          <a
+                            href={campaign.trigger_post_permalink as string}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] text-surface-500 hover:text-brand-600 transition-colors"
+                          >
+                            <span>View post</span>
+                            <ExternalLinkIcon className="w-3 h-3" />
+                          </a>
+                        )}
                       </div>
-                      {isSafeWebUrl(campaign.trigger_post_permalink) && (
-                        <a
-                          href={campaign.trigger_post_permalink as string}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-[11px] text-surface-500 hover:text-brand-600 mt-1.5 transition-colors"
-                        >
-                          <span>View on Instagram</span>
-                          <ExternalLinkIcon className="w-3 h-3" />
-                        </a>
-                      )}
                     </div>
                   </div>
 
@@ -444,11 +465,15 @@ export default function CampaignList({
             <div className="space-y-1.5">
               <h3 className="text-base font-bold text-surface-900">Delete Campaign?</h3>
               <p className="text-sm text-surface-600 leading-relaxed">
-                Are you sure you want to delete the automation for{' '}
+                Are you sure you want to delete{' '}
+                {confirmDeleteModal.name ? (
+                  <span className="font-semibold text-surface-900">&ldquo;{confirmDeleteModal.name}&rdquo; </span>
+                ) : null}
+                (
                 <span className="font-mono font-bold text-brand-600">
                   #{confirmDeleteModal.trigger_keyword}
                 </span>
-                ? New comments will no longer trigger DMs.
+                )? New comments will no longer trigger DMs.
               </p>
             </div>
 

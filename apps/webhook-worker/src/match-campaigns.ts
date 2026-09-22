@@ -1,7 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { type Database, type Tables } from "@AutoDM/db";
 import { commentMatchesKeyword, createLogger, type SendQueueMessage } from "@AutoDM/shared";
-import type { ParsedComment } from "./parse-comment";
+import type { ParsedComment, ParsedDmInteraction } from "./parse-comment";
 import type { Queue } from "bullmq";
 import type Redis from "ioredis";
 
@@ -227,6 +227,98 @@ export async function matchAndEnqueueComments(
       log.error("Unexpected error processing comment", { err, commentId: comment.comment_id });
       // Transient failure — release dedup so future deliveries can reprocess
       await redis.del(`seen:comment:${comment.comment_id}`).catch(() => {});
+    }
+  }
+}
+
+/**
+ * Checks for active interaction sessions in Redis or Supabase and enqueues
+ * DM responses / quick reply clicks to SEND_QUEUE.
+ */
+export async function handleAndEnqueueInteractions(
+  interactions: ParsedDmInteraction[],
+  sendQueue: Queue<SendQueueMessage>,
+  redis: Redis,
+  env: NodeJS.ProcessEnv
+): Promise<void> {
+  if (interactions.length === 0) return;
+
+  for (const interaction of interactions) {
+    try {
+      const sessionKey = `session:interaction:${interaction.sender_ig_scoped_id}`;
+      let campaignId: string | null = null;
+
+      // 1. Fast path: Redis session check (~0.5ms)
+      const cachedSessionStr = await redis.get(sessionKey);
+      if (cachedSessionStr) {
+        try {
+          const cachedSession = JSON.parse(cachedSessionStr);
+          campaignId = cachedSession.campaign_id;
+        } catch {
+          await redis.del(sessionKey).catch(() => {});
+        }
+      }
+
+      // 2. Slow path: Supabase DB lookup if cache missed
+      if (!campaignId) {
+        const supabase = getSupabase(env);
+        const { data: dbSession } = await supabase
+          .from("interaction_sessions")
+          .select("id, campaign_id, user_id, current_step, collected_data, retry_count, expires_at")
+          .eq("recipient_ig_scoped_id", interaction.sender_ig_scoped_id)
+          .gt("expires_at", new Date().toISOString())
+          .neq("current_step", "completed")
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+        if (dbSession) {
+          campaignId = dbSession.campaign_id;
+          const remainingSec = Math.max(
+            60,
+            Math.floor((new Date(dbSession.expires_at).getTime() - Date.now()) / 1000)
+          );
+          await redis.set(sessionKey, JSON.stringify(dbSession), "EX", remainingSec);
+        }
+      }
+
+      if (!campaignId) {
+        log.debug("Ignored DM interaction — no active session", {
+          senderId: interaction.sender_ig_scoped_id,
+          messageId: interaction.message_id,
+        });
+        continue;
+      }
+
+      // Enqueue interaction to SEND_QUEUE
+      const queueMessage: SendQueueMessage = {
+        type: "dm_interaction",
+        campaign_id: campaignId,
+        recipient_ig_scoped_id: interaction.sender_ig_scoped_id,
+        comment_text: interaction.text,
+        quick_reply_payload: interaction.quick_reply_payload,
+        enqueued_at: new Date().toISOString(),
+      };
+
+      await sendQueue.add("dm-interaction", queueMessage, {
+        jobId: `dm-${interaction.message_id}`,
+        removeOnComplete: 500,
+        removeOnFail: 1000,
+        attempts: SEND_JOB_MAX_ATTEMPTS,
+        backoff: { type: "exponential", delay: 10000 },
+      });
+
+      log.debug("Enqueued DM interaction job", {
+        campaignId,
+        senderId: interaction.sender_ig_scoped_id,
+        messageId: interaction.message_id,
+      });
+    } catch (err) {
+      log.error("Failed to handle DM interaction", {
+        err,
+        senderId: interaction.sender_ig_scoped_id,
+        messageId: interaction.message_id,
+      });
     }
   }
 }

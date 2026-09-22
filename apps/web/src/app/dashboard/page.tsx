@@ -170,6 +170,7 @@ export default async function DashboardPage({
 
   const campaignsWithStats: CampaignWithStats[] = campaigns.map((c) => ({
     id: c.id,
+    name: c.name,
     trigger_post_id: c.trigger_post_id,
     trigger_post_permalink: c.trigger_post_permalink,
     trigger_post_thumbnail_url: c.trigger_post_thumbnail_url,
@@ -179,6 +180,8 @@ export default async function DashboardPage({
     status: c.status,
     created_at: c.created_at,
     sent_count: c.dms_sent_count ?? 0,
+    leads_count: c.leads_count ?? 0,
+    lead_capture_enabled: Boolean(c.lead_capture_enabled),
     // updated_at bumps on every stats sync (each DM batch) + status changes,
     // so it doubles as reviewer-visible "last delivery activity".
     updated_at: c.updated_at ?? c.created_at,

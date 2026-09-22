@@ -72,3 +72,12 @@ export type DataDeletionRequestInsert = TablesInsert<"data_deletion_requests">;
 
 export type DeadLetterRow    = Tables<"dead_letters">;
 export type DeadLetterInsert = TablesInsert<"dead_letters">;
+
+export type LeadRow    = Tables<"leads">;
+export type LeadInsert = TablesInsert<"leads">;
+export type LeadUpdate = TablesUpdate<"leads">;
+
+export type InteractionSessionRow    = Tables<"interaction_sessions">;
+export type InteractionSessionInsert = TablesInsert<"interaction_sessions">;
+export type InteractionSessionUpdate = TablesUpdate<"interaction_sessions">;
+

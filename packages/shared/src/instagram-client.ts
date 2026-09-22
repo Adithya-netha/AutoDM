@@ -52,6 +52,25 @@ export interface SendPrivateReplyResult {
   code?: number | string;
 }
 
+export interface QuickReplyOption {
+  content_type?: "text";
+  title: string;
+  payload: string;
+}
+
+export interface SendMessageParams {
+  accessToken: string;
+  recipient: { comment_id: string } | { id: string };
+  message: string;
+  quickReplies?: QuickReplyOption[];
+}
+
+export interface UserFollowsResult {
+  follows: boolean;
+  name?: string;
+  username?: string;
+}
+
 export interface InstagramClient {
   exchangeCodeForShortLivedToken(code: string, redirectUri: string): Promise<TokenResult>;
   exchangeForLongLivedToken(shortLivedToken: string): Promise<TokenResult>;
@@ -65,8 +84,11 @@ export interface InstagramClient {
     options?: { limit?: number; after?: string }
   ): Promise<MediaPage>;
   sendPrivateReply(params: { accessToken: string; commentId: string; message: string }): Promise<SendPrivateReplyResult>;
+  sendMessage(params: SendMessageParams): Promise<SendPrivateReplyResult>;
+  checkUserFollowsBusiness(accessToken: string, userScopedId: string): Promise<UserFollowsResult>;
   subscribeAppToWebhooks(accessToken: string, igBusinessAccountId: string): Promise<{ success: boolean }>;
 }
+
 
 export function createInstagramClient(env: InstagramClientEnv): InstagramClient {
   const graphBaseUrl = `https://graph.instagram.com/${env.INSTAGRAM_API_VERSION}`;
@@ -226,8 +248,47 @@ export function createInstagramClient(env: InstagramClientEnv): InstagramClient 
       };
     },
 
-    async sendPrivateReply({ accessToken, commentId, message }): Promise<SendPrivateReplyResult> {
+    async checkUserFollowsBusiness(accessToken: string, userScopedId: string): Promise<UserFollowsResult> {
       try {
+        const res = await fetchApi<{
+          id?: string;
+          is_user_follow_business?: boolean;
+          name?: string;
+          username?: string;
+        }>(
+          `${graphBaseUrl}/${userScopedId}?fields=is_user_follow_business,name,username`,
+          {
+            method: 'GET',
+            headers: {
+              'Authorization': `Bearer ${accessToken}`
+            }
+          }
+        );
+        return {
+          follows: Boolean(res?.is_user_follow_business),
+          name: res?.name,
+          username: res?.username
+        };
+      } catch (err) {
+        log.warn("Failed to check user follow status from Meta Graph API", { err, userScopedId });
+        return { follows: false };
+      }
+    },
+
+    async sendMessage({ accessToken, recipient, message, quickReplies }): Promise<SendPrivateReplyResult> {
+      try {
+        const messageBody: Record<string, unknown> = {
+          text: message
+        };
+        const isCommentReply = "comment_id" in recipient;
+        if (!isCommentReply && quickReplies && quickReplies.length > 0) {
+          messageBody.quick_replies = quickReplies.map(qr => ({
+            content_type: qr.content_type || "text",
+            title: qr.title.slice(0, 20), // Meta limit: 20 characters
+            payload: qr.payload
+          }));
+        }
+
         const res = await fetchApi<{ recipient_id?: string; message_id?: string; id?: string }>(
           `${graphBaseUrl}/me/messages`,
           {
@@ -237,8 +298,8 @@ export function createInstagramClient(env: InstagramClientEnv): InstagramClient 
               'Authorization': `Bearer ${accessToken}`
             },
             body: JSON.stringify({
-              recipient: { comment_id: commentId },
-              message: { text: message }
+              recipient,
+              message: messageBody
             })
           }
         );
@@ -264,9 +325,17 @@ export function createInstagramClient(env: InstagramClientEnv): InstagramClient 
       }
     },
 
+    async sendPrivateReply({ accessToken, commentId, message }): Promise<SendPrivateReplyResult> {
+      return this.sendMessage({
+        accessToken,
+        recipient: { comment_id: commentId },
+        message
+      });
+    },
+
     async subscribeAppToWebhooks(accessToken: string, igBusinessAccountId: string): Promise<{ success: boolean }> {
       try {
-        // 1. Explicitly DELETE existing subscriptions to ensure 'messages' is wiped out if it was previously set
+        // 1. Delete prior app subscriptions to cleanly reset fields
         await fetchApi(
           `${graphBaseUrl}/${igBusinessAccountId}/subscribed_apps`,
           {
@@ -275,11 +344,11 @@ export function createInstagramClient(env: InstagramClientEnv): InstagramClient 
               'Authorization': `Bearer ${accessToken}`
             }
           }
-        ).catch(() => {}); // Ignore errors if no previous subscription existed
+        ).catch(() => {});
 
-        // 2. Subscribe ONLY to comments
+        // 2. Subscribe to comments, incoming messages, and quick reply postbacks
         const res = await fetchApi<{ success: boolean }>(
-          `${graphBaseUrl}/${igBusinessAccountId}/subscribed_apps?subscribed_fields=comments`,
+          `${graphBaseUrl}/${igBusinessAccountId}/subscribed_apps?subscribed_fields=comments,messages,messaging_postbacks`,
           {
             method: 'POST',
             headers: {
@@ -293,5 +362,6 @@ export function createInstagramClient(env: InstagramClientEnv): InstagramClient 
         return { success: false };
       }
     }
+
   };
 }

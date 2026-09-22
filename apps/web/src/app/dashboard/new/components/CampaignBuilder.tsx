@@ -56,9 +56,41 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
   const [urlResolveError, setUrlResolveError] = useState<string | null>(null);
 
   // Form Fields
+  const [campaignName, setCampaignName] = useState('');
   const [keyword, setKeyword] = useState('LINK');
   const [replyMessage, setReplyMessage] = useState('Hey! Here is the direct link you asked for in the comments 👇');
   const [replyLink, setReplyLink] = useState('');
+
+  // Growth Boosters State
+  const [followGateEnabled, setFollowGateEnabled] = useState(false);
+  const [followGateMessage, setFollowGateMessage] = useState(
+    'Hey! Please follow our account first, then tap below to unlock your link 👇'
+  );
+  const [leadCaptureEnabled, setLeadCaptureEnabled] = useState(false);
+  const [leadCaptureField, setLeadCaptureField] = useState<'email' | 'phone' | 'both'>('email');
+  const [leadAskName, setLeadAskName] = useState(false);
+  const [leadPromptMessage, setLeadPromptMessage] = useState(
+    "Hey! What's your best email address so I can send the link?"
+  );
+  const [leadSuccessMessage, setLeadSuccessMessage] = useState(
+    'Thanks for sharing! Here is your link:'
+  );
+
+  const handleContactModeChange = (mode: 'email' | 'phone' | 'both') => {
+    setLeadCaptureField(mode);
+    const standardPrompts = [
+      "Hey! What's your best email address so I can send the link?",
+      "Awesome! What's the best WhatsApp or phone number to send this to?",
+      "Hey! What's your best email address and phone number so I can send the link?",
+    ];
+    if (!leadPromptMessage.trim() || standardPrompts.includes(leadPromptMessage.trim())) {
+      if (mode === 'phone') {
+        setLeadPromptMessage("Awesome! What's the best WhatsApp or phone number to send this to?");
+      } else {
+        setLeadPromptMessage("Hey! What's your best email address so I can send the link?");
+      }
+    }
+  };
 
   // Submission State
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -179,6 +211,12 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
       return;
     }
 
+    const cleanName = campaignName.trim();
+    if (!cleanName || cleanName.length < 2) {
+      setFormError('Campaign name must be at least 2 characters.');
+      return;
+    }
+
     if (!keyword.trim()) {
       setFormError('Please enter a trigger keyword (e.g. LINK, GUIDE, DISCOUNT).');
       return;
@@ -200,12 +238,20 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
 
     try {
       const result = await createCampaign({
+        name: campaignName.trim(),
         trigger_post_id: selectedMedia.id,
         trigger_post_permalink: selectedMedia.permalink || undefined,
         trigger_post_thumbnail_url: selectedMedia.thumbnail_url || selectedMedia.media_url || undefined,
         trigger_keyword: keyword.trim().toUpperCase(),
         reply_message: replyMessage.trim(),
         reply_link: replyLink.trim() || undefined,
+        follow_gate_enabled: followGateEnabled,
+        follow_gate_message: followGateEnabled ? followGateMessage.trim() : undefined,
+        lead_capture_enabled: leadCaptureEnabled,
+        lead_capture_field: leadCaptureEnabled ? leadCaptureField : undefined,
+        lead_ask_name: leadCaptureEnabled ? leadAskName : undefined,
+        lead_prompt_message: leadCaptureEnabled ? leadPromptMessage.trim() : undefined,
+        lead_success_message: leadCaptureEnabled ? leadSuccessMessage.trim() : undefined,
       });
 
       if (result.error) {
@@ -234,12 +280,13 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
           </div>
         )}
 
-        {/* Progress stepper — live summary of the three steps */}
+        {/* Progress stepper — live summary of the four steps */}
         <div className="glass-card px-5 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center gap-3">
           {[
             { n: 1, href: '#cb-post', label: 'Post', done: !!selectedMedia, hint: selectedMedia ? (selectedMedia.caption ? selectedMedia.caption.slice(0, 24) + (selectedMedia.caption.length > 24 ? '…' : '') : 'Post selected') : 'Pick below' },
-            { n: 2, href: '#cb-keyword', label: 'Keyword', done: keyword.trim().length > 0, hint: keyword.trim() ? `#${keyword.trim().toUpperCase()}` : 'Set below' },
+            { n: 2, href: '#cb-keyword', label: 'Campaign', done: campaignName.trim().length > 0 && keyword.trim().length > 0, hint: campaignName.trim() ? campaignName.trim().slice(0, 18) + (campaignName.trim().length > 18 ? '…' : '') : (keyword.trim() ? `#${keyword.trim().toUpperCase()}` : 'Set below') },
             { n: 3, href: '#cb-message', label: 'Message', done: replyMessage.trim().length > 0, hint: `${replyMessage.length}/1000 chars` },
+            { n: 4, href: '#cb-growth', label: 'Growth', done: followGateEnabled || leadCaptureEnabled, hint: (followGateEnabled && leadCaptureEnabled) ? 'Follow + Leads' : followGateEnabled ? 'Follow Gate' : leadCaptureEnabled ? 'Lead Capture' : 'Optional' },
           ].map((s, i) => (
             <div key={s.n} className="flex-1 flex items-center gap-3 min-w-0">
               <a href={s.href} className="flex items-center gap-2.5 min-w-0 group">
@@ -253,7 +300,7 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
                   <span className="block text-[11px] text-surface-500 leading-tight truncate max-w-[180px]">{s.hint}</span>
                 </span>
               </a>
-              {i < 2 && <span className="hidden sm:block flex-1 h-px bg-surface-200 mx-1" aria-hidden="true" />}
+              {i < 3 && <span className="hidden sm:block flex-1 h-px bg-surface-200 mx-1" aria-hidden="true" />}
             </div>
           ))}
         </div>
@@ -572,16 +619,34 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
           )}
         </div>
 
-        {/* Step 2: Trigger Keyword */}
-        <div id="cb-keyword" className="glass-card p-6 sm:p-7 space-y-4 scroll-mt-24">
+        {/* Step 2: Campaign Name & Trigger Keyword */}
+        <div id="cb-keyword" className="glass-card p-6 sm:p-7 space-y-5 scroll-mt-24">
           <div className="flex items-center gap-3 pb-3 border-b border-surface-100">
             <span className="w-8 h-8 rounded-xl bg-brand-gradient text-white font-extrabold text-xs flex items-center justify-center shadow-xs">
               2
             </span>
             <div>
-              <h2 className="text-base font-bold text-surface-900">Trigger Keyword</h2>
-              <p className="text-xs text-surface-500">The specific word that initiates the automated DM.</p>
+              <h2 className="text-base font-bold text-surface-900">Campaign Details & Trigger</h2>
+              <p className="text-xs text-surface-500">Name your automation and pick the keyword that triggers it.</p>
             </div>
+          </div>
+
+          <div className="space-y-2 pb-2 border-b border-surface-100">
+            <label className="block text-xs font-bold text-surface-800">
+              Campaign Name: <span className="text-rose-500">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              maxLength={80}
+              value={campaignName}
+              onChange={(e) => setCampaignName(e.target.value)}
+              placeholder="e.g. Summer Ebook Launch, Creator Kit Giveaway"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-surface-200 text-surface-900 text-xs font-semibold focus:outline-none focus:ring-4 focus:ring-brand-500/10 focus:border-brand-500 transition-all shadow-xs"
+            />
+            <p className="text-[11px] text-surface-500">
+              Must be unique. Helps you distinguish leads and analytics even if you reuse keywords across multiple reels.
+            </p>
           </div>
 
           <div className="space-y-3">
@@ -681,6 +746,204 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
           </div>
         </div>
 
+        {/* Step 4: Growth Boosters (Follow-to-Unlock & Lead Collection) */}
+        <div id="cb-growth" className="glass-card p-6 sm:p-7 space-y-5 scroll-mt-24">
+          <div className="flex items-center justify-between pb-3 border-b border-surface-100">
+            <div className="flex items-center gap-3">
+              <span className="w-8 h-8 rounded-xl bg-gradient-to-tr from-amber-500 to-rose-500 text-white font-extrabold text-xs flex items-center justify-center shadow-xs">
+                4
+              </span>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base font-bold text-surface-900">Growth Boosters</h2>
+                  <span className="badge bg-brand-50 text-brand-700 border border-brand-200 text-[10px] font-bold">
+                    High Conversion
+                  </span>
+                </div>
+                <p className="text-xs text-surface-500">Lock assets behind follows and capture contact leads inside DM.</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            {/* Feature 1: Follow-to-Unlock Gate */}
+            <div className={`p-4 sm:p-5 rounded-2xl border transition-all ${
+              followGateEnabled
+                ? 'bg-amber-50/50 border-amber-300/80 shadow-xs'
+                : 'bg-surface-50/50 border-surface-200 hover:border-surface-300'
+            }`}>
+              <div className="flex items-start justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs font-bold text-surface-900">
+                      Require Follow to Unlock (Follow-to-Unlock)
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100/80 text-amber-800 border border-amber-300/80">
+                      +42% Follower Conversion
+                    </span>
+                  </div>
+                  <p className="text-xs text-surface-600 leading-relaxed">
+                    AutoDM automatically checks if the commenter follows your profile via Meta Graph API. If not, prompts them to follow and tap <strong className="text-surface-800">[ I Followed! 🔓 ]</strong> to unlock.
+                  </p>
+                </div>
+
+                {/* iOS-style toggle */}
+                <label className="relative inline-flex items-center cursor-pointer shrink-0 mt-0.5">
+                  <input
+                    type="checkbox"
+                    checked={followGateEnabled}
+                    onChange={(e) => setFollowGateEnabled(e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-surface-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-surface-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-600 shadow-xs" />
+                </label>
+              </div>
+
+              {followGateEnabled && (
+                <div className="mt-4 pt-4 border-t border-amber-200/80 space-y-2 animate-fade-in">
+                  <label className="block text-xs font-bold text-surface-800">
+                    Follow Prompt Message:
+                  </label>
+                  <textarea
+                    rows={2}
+                    maxLength={300}
+                    value={followGateMessage}
+                    onChange={(e) => setFollowGateMessage(e.target.value)}
+                    placeholder="Hey! Please follow our account first, then tap below to unlock your link 👇"
+                    className="w-full p-3 rounded-xl bg-white border border-amber-200 text-surface-900 text-xs leading-relaxed focus:outline-none focus:ring-4 focus:ring-amber-500/10 focus:border-amber-500 transition-all shadow-xs"
+                  />
+                  <p className="text-[11px] text-surface-500">
+                    Includes a one-tap interactive button <span className="font-semibold text-amber-700">[ I Followed! 🔓 ]</span> in the follower&apos;s DM.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Feature 2: Conversational Lead Capture */}
+            <div className={`p-4 sm:p-5 rounded-2xl border transition-all ${
+              leadCaptureEnabled
+                ? 'bg-rose-50/50 border-rose-300/80 shadow-xs'
+                : 'bg-surface-50/50 border-surface-200 hover:border-surface-300'
+            }`}>
+              <div className="flex items-start justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs font-bold text-surface-900">
+                      Collect Leads in DM (Lead Collection)
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100/80 text-rose-800 border border-rose-300/80">
+                      Zero Friction
+                    </span>
+                  </div>
+                  <p className="text-xs text-surface-600 leading-relaxed">
+                    Collect their Email or Phone number inside Instagram DM before delivering the link. All leads stream directly to your Leads Hub.
+                  </p>
+                </div>
+
+                {/* iOS-style toggle */}
+                <label className="relative inline-flex items-center cursor-pointer shrink-0 mt-0.5">
+                  <input
+                    type="checkbox"
+                    checked={leadCaptureEnabled}
+                    onChange={(e) => setLeadCaptureEnabled(e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-surface-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-surface-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-rose-600 shadow-xs" />
+                </label>
+              </div>
+
+              {leadCaptureEnabled && (
+                <div className="mt-4 pt-4 border-t border-rose-200/80 space-y-4 animate-fade-in">
+                  {/* Field Selector */}
+                  <div>
+                    <label className="block text-xs font-bold text-surface-800 mb-1.5">
+                      Contact Info to Collect:
+                    </label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {[
+                        { id: 'email', label: 'Email Only' },
+                        { id: 'phone', label: 'Phone Only' },
+                        { id: 'both', label: 'Email + Phone' },
+                      ].map((mode) => (
+                        <button
+                          key={mode.id}
+                          type="button"
+                          onClick={() => handleContactModeChange(mode.id as 'email' | 'phone' | 'both')}
+                          className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer text-center ${
+                            leadCaptureField === mode.id
+                              ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                              : 'bg-white text-surface-700 border-surface-200 hover:bg-surface-50'
+                          }`}
+                        >
+                          {mode.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Ask for Name Option */}
+                  <label className="flex items-center gap-2.5 cursor-pointer text-xs font-semibold text-surface-800">
+                    <input
+                      type="checkbox"
+                      checked={leadAskName}
+                      onChange={(e) => setLeadAskName(e.target.checked)}
+                      className="w-4 h-4 rounded border-surface-300 text-brand-600 focus:ring-brand-500"
+                    />
+                    <span>Ask for their first name before contact info</span>
+                  </label>
+
+                  {/* Prompt Customization */}
+                  <div>
+                    <label className="block text-xs font-bold text-surface-800 mb-1">
+                      {leadCaptureField === 'phone'
+                        ? 'Phone Question Prompt:'
+                        : leadCaptureField === 'both'
+                        ? 'Email Question Prompt (1st step):'
+                        : 'Lead Question Prompt:'}
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={250}
+                      value={leadPromptMessage}
+                      onChange={(e) => setLeadPromptMessage(e.target.value)}
+                      placeholder={
+                        leadCaptureField === 'phone'
+                          ? "Awesome! What's the best WhatsApp or phone number to send this to?"
+                          : "Hey! What's your best email address so I can send the link?"
+                      }
+                      className="w-full px-3.5 py-2 rounded-xl bg-white border border-rose-200 text-surface-900 text-xs focus:outline-none focus:ring-4 focus:ring-rose-500/10 focus:border-rose-500 transition-all shadow-xs"
+                    />
+                    {leadCaptureField === 'both' && (
+                      <p className="text-[11px] text-surface-500 mt-1">
+                        First asks for their email, then automatically asks for their WhatsApp/phone before delivering the resource.
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Success Message Customization */}
+                  <div>
+                    <label className="block text-xs font-bold text-surface-800 mb-1">
+                      Success Confirmation Message:
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={250}
+                      value={leadSuccessMessage}
+                      onChange={(e) => setLeadSuccessMessage(e.target.value)}
+                      placeholder="Thanks for sharing! Here is your link:"
+                      className="w-full px-3.5 py-2 rounded-xl bg-white border border-rose-200 text-surface-900 text-xs focus:outline-none focus:ring-4 focus:ring-rose-500/10 focus:border-rose-500 transition-all shadow-xs"
+                    />
+                    <p className="text-[11px] text-surface-500 mt-1">
+                      Delivered immediately before your resource link as a confirmation receipt.
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+
         {/* Action Controls */}
         <div className="flex flex-col-reverse sm:flex-row items-center justify-end gap-3 pt-2">
           <Link
@@ -728,6 +991,13 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
             replyMessage={replyMessage}
             replyLink={replyLink}
             postThumbnail={selectedMedia?.thumbnail_url || selectedMedia?.media_url}
+            followGateEnabled={followGateEnabled}
+            followGateMessage={followGateMessage}
+            leadCaptureEnabled={leadCaptureEnabled}
+            leadCaptureField={leadCaptureField}
+            leadAskName={leadAskName}
+            leadPromptMessage={leadPromptMessage}
+            leadSuccessMessage={leadSuccessMessage}
           />
         </div>
       </div>

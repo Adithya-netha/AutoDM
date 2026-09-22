@@ -249,12 +249,16 @@ export async function processMessage(
     }
   }
 
-  // 5. Redis rate limits
-  const commenterCheck = await throttles.checkCommenterLimit(campaign.id, payload.recipient_ig_scoped_id);
-  if (!commenterCheck.success) {
-    log.info("Commenter cooldown active — dropping job", { recipient: payload.recipient_ig_scoped_id });
-    if (preIncremented) await redis.decr(monthKey);
-    return;
+  // 5. Redis rate limits (commenter cooldown is only checked on initial comment triggers, not ongoing DM chat)
+  const isDmInteraction = payload.type === "dm_interaction" || !payload.comment_id;
+
+  if (!isDmInteraction && payload.comment_id) {
+    const commenterCheck = await throttles.checkCommenterLimit(campaign.id, payload.recipient_ig_scoped_id);
+    if (!commenterCheck.success) {
+      log.info("Commenter cooldown active — dropping job", { recipient: payload.recipient_ig_scoped_id });
+      if (preIncremented) await redis.decr(monthKey);
+      return;
+    }
   }
 
   const accountCheck = await throttles.checkAccountLimit(igAccountMeta.id);
@@ -265,7 +269,9 @@ export async function processMessage(
       delaySeconds: Math.round(retryDelay / 1000),
     });
     if (preIncremented) await redis.decr(monthKey);
-    await throttles.releaseCommenterLimit(campaign.id, payload.recipient_ig_scoped_id);
+    if (payload.comment_id) {
+      await throttles.releaseCommenterLimit(campaign.id, payload.recipient_ig_scoped_id);
+    }
 
     if (job.attemptsMade >= 30) {
       await logRateLimited(supabase, payload, "account_limit_exceeded", campaign.user_id);
@@ -275,8 +281,7 @@ export async function processMessage(
     throw new DelayedError();
   }
 
-  // 6. Fetch access token securely — check worker in-memory cache first,
-  //    falling back to service-role-only instagram_tokens table.
+  // 6. Fetch access token securely
   let accessToken: string | null = tokenMemoryCache.get(igAccountMeta.id) ?? null;
 
   if (!accessToken) {
@@ -295,105 +300,716 @@ export async function processMessage(
   if (!accessToken) {
     log.error("Missing access token for connected account", { accountId: igAccountMeta.id });
     if (preIncremented) await redis.decr(monthKey);
-    await throttles.releaseCommenterLimit(campaign.id, payload.recipient_ig_scoped_id);
+    if (payload.comment_id) {
+      await throttles.releaseCommenterLimit(campaign.id, payload.recipient_ig_scoped_id);
+    }
     await logFailed(supabase, payload, "missing_access_token", campaign.user_id);
     return;
   }
 
-  // 7. Send message via Singleton IG client
   const igClient = getIgClient(env);
+
+  // 7. Branch: DM interaction vs Comment trigger
+  if (isDmInteraction) {
+    await handleDmInteraction({
+      payload,
+      campaign,
+      igAccountMeta,
+      accessToken,
+      igClient,
+      job,
+      env,
+      supabase,
+      throttles,
+      redis,
+      preIncremented,
+      monthKey,
+      startOfMonth,
+    });
+    return;
+  }
+
+  // Comment Trigger: Check Follow Gate & Lead Capture
+  const commentId = payload.comment_id!;
+  let fetchedName: string | undefined;
+  let fetchedUsername: string | undefined;
+
+  // 7A. Follow Gate Enabled
+  if (campaign.follow_gate_enabled) {
+    let alreadyFollows = false;
+
+    if (typeof igClient.checkUserFollowsBusiness === "function") {
+      const check = await igClient.checkUserFollowsBusiness(accessToken, payload.recipient_ig_scoped_id);
+      alreadyFollows = check.follows;
+      fetchedName = check.name;
+      fetchedUsername = check.username;
+    }
+
+    if (!alreadyFollows) {
+      const expiresAt = new Date(Date.now() + 86400 * 1000).toISOString();
+      const session: InteractionSessionState = {
+        user_id: campaign.user_id,
+        campaign_id: campaign.id,
+        recipient_ig_scoped_id: payload.recipient_ig_scoped_id,
+        session_type: "follow_gate",
+        current_step: "follow_gate_pending",
+        collected_data: {
+          first_name: fetchedName || undefined,
+          ig_username: fetchedUsername || undefined,
+        },
+        retry_count: 0,
+        expires_at: expiresAt,
+      };
+
+      const gateMsg =
+        campaign.follow_gate_message ||
+        "Hey! 👋 Please follow our account first, then reply 'DONE' or message here to unlock your link! 🔓";
+
+      const sendResult = await sendIgMessage(
+        igClient,
+        accessToken,
+        { comment_id: commentId },
+        gateMsg
+      );
+
+      if (sendResult.ok) {
+        await persistSession(redis, supabase, session);
+        log.info("Follow gate sent to commenter", { commentId, campaignId: campaign.id });
+        return;
+      } else {
+        await handleSendError(sendResult, job, payload, campaign, igAccountMeta, preIncremented, monthKey, redis, supabase, throttles);
+        return;
+      }
+    }
+  }
+
+  // 7B. Lead Capture Enabled (and follow gate passed or not enabled)
+  if (campaign.lead_capture_enabled) {
+    if (!campaign.follow_gate_enabled && typeof igClient.checkUserFollowsBusiness === "function") {
+      try {
+        const check = await igClient.checkUserFollowsBusiness(accessToken, payload.recipient_ig_scoped_id);
+        fetchedName = check.name;
+        fetchedUsername = check.username;
+      } catch {
+        // Non-blocking fallback if profile fetch fails
+      }
+    }
+
+    let initialStep: string = "lead_email_pending";
+    let promptMsg: string = campaign.lead_prompt_message || "Hey! What's your email address so I can send you the link?";
+
+    if (campaign.lead_ask_name) {
+      initialStep = "lead_name_pending";
+      promptMsg = "Hey! Before I send your link, what's your first name?";
+    } else if (campaign.lead_capture_field === "phone") {
+      initialStep = "lead_phone_pending";
+      promptMsg = campaign.lead_prompt_message || "Hey! What's the best phone number (WhatsApp) to send your link to?";
+    }
+
+    const expiresAt = new Date(Date.now() + 86400 * 1000).toISOString();
+    const session: InteractionSessionState = {
+      user_id: campaign.user_id,
+      campaign_id: campaign.id,
+      recipient_ig_scoped_id: payload.recipient_ig_scoped_id,
+      session_type: "lead_capture",
+      current_step: initialStep,
+      collected_data: {
+        first_name: fetchedName || undefined,
+        ig_username: fetchedUsername || undefined,
+      },
+      retry_count: 0,
+      expires_at: expiresAt,
+    };
+
+    const sendResult = await sendIgMessage(
+      igClient,
+      accessToken,
+      { comment_id: commentId },
+      promptMsg
+    );
+
+    if (sendResult.ok) {
+      await persistSession(redis, supabase, session);
+      log.info("Lead capture prompt sent to commenter", { commentId, campaignId: campaign.id, step: initialStep });
+      return;
+    } else {
+      await handleSendError(sendResult, job, payload, campaign, igAccountMeta, preIncremented, monthKey, redis, supabase, throttles);
+      return;
+    }
+  }
+
+  // 7C. Direct Standard Send (neither follow gate nor lead capture enabled)
   const replyText = campaign.reply_link
     ? `${campaign.reply_message}\n${campaign.reply_link}`
     : campaign.reply_message;
 
   const result = await igClient.sendPrivateReply({
     accessToken,
-    commentId: payload.comment_id,
+    commentId: payload.comment_id!,
     message: replyText,
   });
 
   if (result.ok) {
-    // 8. Success: Update dirty sets for batch flush.
-    // NOTE: successful sends intentionally do NOT write message_log rows —
-    // sent-counts live in Redis (stats:campaign_dms / user month counters)
-    // and are flushed to Postgres by the batched stats sync in index.ts.
-    // message_log carries only failure/rate-limit outcomes (one row per
-    // comment_id, enforced by its unique constraint).
-    await redis.incr(`stats:campaign_dms:${campaign.id}`);
-    await redis.sadd("dirty:campaigns", campaign.id);
-
-    // If Pro, increment user month counter (Free was already pre-incremented)
-    if (!preIncremented) {
-      await incrQuotaMonth(redis, monthKey);
-    }
-    const monthId = `${campaign.user_id}:${startOfMonth.getUTCFullYear()}_${startOfMonth.getUTCMonth() + 1}`;
-    await redis.sadd("dirty:users", monthId);
-
+    await recordSuccessfulDelivery(redis, campaign, preIncremented, monthKey, startOfMonth);
     log.info("DM sent", { commentId: payload.comment_id, campaignId: campaign.id });
     return;
   } else {
-    // 9. Error handling: rollback Free pre-increment and release commenter lock for retries
-    if (preIncremented) {
-      await redis.decr(monthKey);
-    }
-    await throttles.releaseCommenterLimit(campaign.id, payload.recipient_ig_scoped_id);
+    await handleSendError(result, job, payload, campaign, igAccountMeta, preIncremented, monthKey, redis, supabase, throttles);
+    return;
+  }
+}
 
-    // Dynamic Meta Headers (App & Page usage limits)
-    if (result.code === "APP_LIMIT_90" || result.code === 4) {
-      const backoff = Math.pow(2, job.attemptsMade) * 60000 * 2;
-      log.warn("Global Meta app quota reached — delaying job", { delayMinutes: backoff / 60000 });
-      await job.moveToDelayed(Date.now() + backoff, job.token!);
-      throw new DelayedError();
-    }
+// =========================================================================
+// INTERACTION STATE MACHINE (Follow Verification & Conversational Lead Capture)
+// =========================================================================
 
-    if (result.code === "PAGE_LIMIT_90" || result.code === 32 || result.code === 613) {
-      const backoff = Math.pow(2, job.attemptsMade) * 60000;
-      log.warn("IG account rate limit hit — delaying job", {
-        campaignId: campaign.id,
-        delayMinutes: backoff / 60000,
-      });
-      await job.moveToDelayed(Date.now() + backoff, job.token!);
-      throw new DelayedError();
-    }
+interface InteractionContext {
+  payload: SendQueueMessage;
+  campaign: CampaignRow;
+  igAccountMeta: IgAccountMeta;
+  accessToken: string;
+  igClient: InstagramClient;
+  job: Job<SendQueueMessage>;
+  env: NodeJS.ProcessEnv;
+  supabase: Supabase;
+  throttles: ReturnType<typeof createThrottles>;
+  redis: Redis;
+  preIncremented: boolean;
+  monthKey: string;
+  startOfMonth: Date;
+}
 
-    const isHardError =
-      result.code === 190 ||
-      (typeof result.error === "string" &&
-        (result.error.includes("OAuthException") ||
-          result.error.toLowerCase().includes("invalid oauth access token") ||
-          result.error.toLowerCase().includes("error validating access token")));
+async function handleDmInteraction(ctx: InteractionContext): Promise<void> {
+  const { payload, campaign, igAccountMeta, accessToken, igClient, job, supabase, throttles, redis, preIncremented, monthKey, startOfMonth } = ctx;
+  const session = await getActiveSession(redis, supabase, payload.recipient_ig_scoped_id);
 
-    if (isHardError) {
-      log.error("Hard Meta error — marking account needs_reconnect", {
-        err: result.error,
-        commentId: payload.comment_id,
-        accountId: igAccountMeta.id,
-      });
-      await supabase
-        .from("instagram_accounts")
-        .update({ connection_status: "needs_reconnect", updated_at: new Date().toISOString() })
-        .eq("id", igAccountMeta.id);
+  if (!session) {
+    log.debug("No active interaction session found for DM interaction", { recipient: payload.recipient_ig_scoped_id });
+    return;
+  }
 
-      await invalidateAccountCache(redis, igAccountMeta.id);
-      await logFailed(supabase, payload, "meta_hard_error", campaign.user_id);
-      return;
+  const recipientId = payload.recipient_ig_scoped_id;
+
+  // Helper to deliver final asset
+  const deliverAsset = async (extraPrefix?: string) => {
+    const rawDelivery = campaign.reply_link
+      ? `${campaign.reply_message}\n${campaign.reply_link}`
+      : campaign.reply_message;
+    const deliveryText = extraPrefix ? `${extraPrefix}\n\n${rawDelivery}` : rawDelivery;
+
+    const sendRes = await sendIgMessage(igClient, accessToken, { id: recipientId }, deliveryText);
+    if (sendRes.ok) {
+      session.current_step = "completed";
+      await persistSession(redis, supabase, session);
+      await recordSuccessfulDelivery(redis, campaign, preIncremented, monthKey, startOfMonth);
+      log.info("Asset delivered via DM interaction", { recipientId, campaignId: campaign.id });
     } else {
-      log.warn("Soft Meta error — will retry with delay", {
-        err: result.error,
-        commentId: payload.comment_id,
-        code: result.code,
-      });
-      if (job.attemptsMade >= 5) {
-        await logFailed(supabase, payload, "meta_soft_error_exhausted", campaign.user_id);
+      await handleSendError(sendRes, job, payload, campaign, igAccountMeta, preIncremented, monthKey, redis, supabase, throttles);
+    }
+  };
+
+  // State 1: Follow Gate Pending
+  if (session.current_step === "follow_gate_pending") {
+    let follows = false;
+    let fetchedName: string | undefined;
+    let fetchedUsername: string | undefined;
+
+    if (typeof igClient.checkUserFollowsBusiness === "function") {
+      const check = await igClient.checkUserFollowsBusiness(accessToken, recipientId);
+      follows = check.follows;
+      fetchedName = check.name;
+      fetchedUsername = check.username;
+    }
+
+    if (fetchedName && !session.collected_data.first_name) session.collected_data.first_name = fetchedName;
+    if (fetchedUsername && !session.collected_data.ig_username) session.collected_data.ig_username = fetchedUsername;
+
+    if (follows) {
+      // Follow verified!
+      if (campaign.lead_capture_enabled) {
+        if (campaign.lead_ask_name && !session.collected_data.first_name) {
+          session.current_step = "lead_name_pending";
+          session.retry_count = 0;
+          await persistSession(redis, supabase, session);
+          await sendIgMessage(igClient, accessToken, { id: recipientId }, "Awesome, thanks for following! First, what is your first name?");
+          return;
+        } else if (campaign.lead_capture_field === "phone") {
+          session.current_step = "lead_phone_pending";
+          session.retry_count = 0;
+          await persistSession(redis, supabase, session);
+          await sendIgMessage(
+            igClient,
+            accessToken,
+            { id: recipientId },
+            campaign.lead_prompt_message || "Awesome, thanks for following! What's the best phone number (WhatsApp) to send this to?"
+          );
+          return;
+        } else {
+          session.current_step = "lead_email_pending";
+          session.retry_count = 0;
+          await persistSession(redis, supabase, session);
+          await sendIgMessage(
+            igClient,
+            accessToken,
+            { id: recipientId },
+            campaign.lead_prompt_message || "Awesome, thanks for following! What's your best email address?"
+          );
+          return;
+        }
+      } else {
+        await deliverAsset();
         return;
       }
-      await job.moveToDelayed(Date.now() + 60000, job.token!);
-      throw new DelayedError();
+    } else {
+      // Not following yet
+      if (session.retry_count >= 2) {
+        // Enforce 3-attempt loop protection: send fallback delivery
+        await deliverAsset("We couldn't verify your follow just yet, but here's your link anyway:");
+        return;
+      }
+
+      session.retry_count++;
+      await persistSession(redis, supabase, session);
+      await sendIgMessage(
+        igClient,
+        accessToken,
+        { id: recipientId },
+        "We couldn't verify your follow yet! Please make sure you hit Follow on our profile, then tap below:",
+        [{ title: "I Followed! 🔓", payload: "CHECK_FOLLOW" }]
+      );
+      return;
     }
+  }
+
+  // State 2: Lead Name Pending
+  if (session.current_step === "lead_name_pending") {
+    const rawName = (payload.comment_text || "").trim().slice(0, 50);
+    session.collected_data.first_name = rawName || "there";
+
+    if (campaign.lead_capture_field === "phone") {
+      session.current_step = "lead_phone_pending";
+      session.retry_count = 0;
+      await persistSession(redis, supabase, session);
+      await sendIgMessage(
+        igClient,
+        accessToken,
+        { id: recipientId },
+        `Thanks ${session.collected_data.first_name}! What's the best phone number (WhatsApp) to send this to?`
+      );
+      return;
+    } else {
+      session.current_step = "lead_email_pending";
+      session.retry_count = 0;
+      await persistSession(redis, supabase, session);
+      await sendIgMessage(
+        igClient,
+        accessToken,
+        { id: recipientId },
+        `Thanks ${session.collected_data.first_name}! What's your best email address?`
+      );
+      return;
+    }
+  }
+
+  // State 3: Lead Email Pending
+  if (session.current_step === "lead_email_pending") {
+    const rawEmail = (payload.comment_text || "").trim();
+    const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail);
+
+    if (!isEmailValid) {
+      if (session.retry_count >= 2) {
+        await deliverAsset();
+        return;
+      }
+      session.retry_count++;
+      await persistSession(redis, supabase, session);
+      await sendIgMessage(
+        igClient,
+        accessToken,
+        { id: recipientId },
+        "Oops, that doesn't look like a valid email. Please reply with your email address (e.g. name@example.com):"
+      );
+      return;
+    }
+
+    session.collected_data.email = rawEmail;
+
+    if (campaign.lead_capture_field === "both" && !session.collected_data.phone) {
+      session.current_step = "lead_phone_pending";
+      session.retry_count = 0;
+      await persistSession(redis, supabase, session);
+      await sendIgMessage(
+        igClient,
+        accessToken,
+        { id: recipientId },
+        "Got it! And what is your phone number (with country code)?"
+      );
+      return;
+    }
+
+    // Lead collection complete!
+    await saveCollectedLead(supabase, redis, campaign, recipientId, session.collected_data);
+    await deliverAsset(campaign.lead_success_message || undefined);
+    return;
+  }
+
+  // State 4: Lead Phone Pending
+  if (session.current_step === "lead_phone_pending") {
+    const rawPhone = (payload.comment_text || "").trim();
+    const digits = rawPhone.replace(/\D/g, "");
+    const isPhoneValid = digits.length >= 7 && digits.length <= 15;
+
+    if (!isPhoneValid) {
+      if (session.retry_count >= 2) {
+        await deliverAsset();
+        return;
+      }
+      session.retry_count++;
+      await persistSession(redis, supabase, session);
+      await sendIgMessage(
+        igClient,
+        accessToken,
+        { id: recipientId },
+        "Please reply with a valid phone number (e.g. +1234567890):"
+      );
+      return;
+    }
+
+    session.collected_data.phone = rawPhone;
+
+    if (campaign.lead_capture_field === "both" && !session.collected_data.email) {
+      session.current_step = "lead_email_pending";
+      session.retry_count = 0;
+      await persistSession(redis, supabase, session);
+      await sendIgMessage(
+        igClient,
+        accessToken,
+        { id: recipientId },
+        "Got it! And what is your best email address?"
+      );
+      return;
+    }
+
+    // Lead collection complete!
+    await saveCollectedLead(supabase, redis, campaign, recipientId, session.collected_data);
+    await deliverAsset(campaign.lead_success_message || undefined);
+    return;
+  }
+}
+
+// =========================================================================
+// HELPER FUNCTIONS FOR INTERACTION SESSIONS & SENDING
+// =========================================================================
+
+interface SendResult {
+  ok: boolean;
+  code?: number | string;
+  error?: string;
+  id?: string;
+}
+
+interface InteractionSessionState {
+  id?: string;
+  user_id: string;
+  campaign_id: string;
+  recipient_ig_scoped_id: string;
+  session_type: string;
+  current_step: string;
+  collected_data: Record<string, unknown>;
+  retry_count: number;
+  expires_at: string;
+}
+
+async function sendIgMessage(
+  igClient: InstagramClient,
+  accessToken: string,
+  recipient: { comment_id?: string; id?: string },
+  text: string,
+  quickReplies?: Array<{ title: string; payload: string }>
+): Promise<SendResult> {
+  if (typeof igClient.sendMessage === "function") {
+    return igClient.sendMessage({
+      accessToken,
+      recipient: recipient.comment_id ? { comment_id: recipient.comment_id } : { id: recipient.id! },
+      message: text,
+      quickReplies,
+    });
+  }
+  if (recipient.comment_id) {
+    return igClient.sendPrivateReply({
+      accessToken,
+      commentId: recipient.comment_id,
+      message: text,
+    });
+  }
+  return { ok: false, error: "Direct DM requires sendMessage client method" };
+}
+
+async function recordSuccessfulDelivery(
+  redis: Redis,
+  campaign: CampaignRow,
+  preIncremented: boolean,
+  monthKey: string,
+  startOfMonth: Date
+): Promise<void> {
+  await redis.incr(`stats:campaign_dms:${campaign.id}`);
+  await redis.sadd("dirty:campaigns", campaign.id);
+
+  if (!preIncremented) {
+    await incrQuotaMonth(redis, monthKey);
+  }
+  const monthId = `${campaign.user_id}:${startOfMonth.getUTCFullYear()}_${startOfMonth.getUTCMonth() + 1}`;
+  await redis.sadd("dirty:users", monthId);
+}
+
+async function saveCollectedLead(
+  supabase: Supabase,
+  redis: Redis,
+  campaign: CampaignRow,
+  recipientId: string,
+  data: Record<string, unknown>
+): Promise<void> {
+  try {
+    const { error } = await supabase.from("leads").upsert(
+      {
+        campaign_id: campaign.id,
+        campaign_name: campaign.name || null,
+        user_id: campaign.user_id,
+        ig_account_id: campaign.ig_account_id,
+        recipient_ig_scoped_id: recipientId,
+        email: typeof data.email === "string" ? data.email : null,
+        phone: typeof data.phone === "string" ? data.phone : null,
+        first_name: typeof data.first_name === "string" ? data.first_name : null,
+        ig_username: typeof data.ig_username === "string" ? data.ig_username : null,
+      },
+      { onConflict: "campaign_id,recipient_ig_scoped_id" }
+    );
+
+    if (error) {
+      log.error("Failed to upsert lead row", { error, campaignId: campaign.id, recipientId });
+      return;
+    }
+
+    await redis.incr(`stats:campaign_leads:${campaign.id}`);
+    await redis.sadd("dirty:campaign_leads", campaign.id);
+  } catch (err) {
+    log.error("Failed to insert lead row", { err, campaignId: campaign.id, recipientId });
+  }
+}
+
+async function getActiveSession(
+  redis: Redis,
+  supabase: Supabase,
+  recipientId: string
+): Promise<InteractionSessionState | null> {
+  const sessionKey = `session:interaction:${recipientId}`;
+  const cached = await redis.get(sessionKey);
+  if (cached) {
+    try {
+      return JSON.parse(cached);
+    } catch {
+      await redis.del(sessionKey).catch(() => {});
+    }
+  }
+
+  const { data: dbSession } = await supabase
+    .from("interaction_sessions")
+    .select("*")
+    .eq("recipient_ig_scoped_id", recipientId)
+    .gt("expires_at", new Date().toISOString())
+    .neq("current_step", "completed")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (dbSession) {
+    const session: InteractionSessionState = {
+      id: dbSession.id,
+      user_id: dbSession.user_id,
+      campaign_id: dbSession.campaign_id,
+      recipient_ig_scoped_id: dbSession.recipient_ig_scoped_id,
+      session_type: dbSession.session_type,
+      current_step: dbSession.current_step,
+      collected_data: (dbSession.collected_data as Record<string, unknown>) || {},
+      retry_count: dbSession.retry_count,
+      expires_at: dbSession.expires_at,
+    };
+    const remainingSec = Math.max(
+      60,
+      Math.floor((new Date(dbSession.expires_at).getTime() - Date.now()) / 1000)
+    );
+    await redis.set(sessionKey, JSON.stringify(session), "EX", remainingSec);
+    return session;
+  }
+
+  return null;
+}
+
+async function persistSession(
+  redis: Redis,
+  supabase: Supabase,
+  session: InteractionSessionState
+): Promise<void> {
+  const sessionKey = `session:interaction:${session.recipient_ig_scoped_id}`;
+
+  if (session.current_step === "completed") {
+    await redis.del(sessionKey).catch(() => {});
+    if (session.id) {
+      await supabase
+        .from("interaction_sessions")
+        .update({
+          current_step: "completed",
+          collected_data: session.collected_data as unknown as Json,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", session.id);
+    } else {
+      await supabase
+        .from("interaction_sessions")
+        .update({
+          current_step: "completed",
+          collected_data: session.collected_data as unknown as Json,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("campaign_id", session.campaign_id)
+        .eq("recipient_ig_scoped_id", session.recipient_ig_scoped_id);
+    }
+    return;
+  }
+
+  await redis.set(sessionKey, JSON.stringify(session), "EX", 86400);
+
+  if (session.id) {
+    await supabase
+      .from("interaction_sessions")
+      .update({
+        current_step: session.current_step,
+        collected_data: session.collected_data as unknown as Json,
+        retry_count: session.retry_count,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", session.id);
+  } else {
+    try {
+      const query = supabase
+        .from("interaction_sessions")
+        .upsert(
+          {
+            user_id: session.user_id,
+            campaign_id: session.campaign_id,
+            recipient_ig_scoped_id: session.recipient_ig_scoped_id,
+            session_type: session.session_type,
+            current_step: session.current_step,
+            collected_data: session.collected_data as unknown as Json,
+            retry_count: session.retry_count,
+            expires_at: session.expires_at,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "campaign_id,recipient_ig_scoped_id" }
+        );
+
+      type UpsertQueryWithSelect = {
+        select?: (columns: string) => {
+          maybeSingle: () => Promise<{ data: { id?: string } | null; error: unknown }>;
+        };
+      };
+      const queryWithSelect = query as unknown as UpsertQueryWithSelect;
+      if (typeof queryWithSelect.select === "function") {
+        const { data, error } = await queryWithSelect.select("id").maybeSingle();
+        if (error) {
+          log.error("Failed to persist interaction session to Supabase", { err: error });
+        } else if (data?.id) {
+          session.id = data.id;
+          await redis.set(sessionKey, JSON.stringify(session), "EX", 86400);
+        }
+      } else {
+        const { error } = await query;
+        if (error) {
+          log.error("Failed to persist interaction session to Supabase", { err: error });
+        }
+      }
+    } catch (err) {
+      log.error("Failed to persist interaction session to Supabase", { err });
+    }
+  }
+
+}
+
+async function handleSendError(
+  result: SendResult,
+  job: Job<SendQueueMessage>,
+  payload: SendQueueMessage,
+  campaign: CampaignRow,
+  igAccountMeta: IgAccountMeta,
+  preIncremented: boolean,
+  monthKey: string,
+  redis: Redis,
+  supabase: Supabase,
+  throttles: ReturnType<typeof createThrottles>
+): Promise<void> {
+  if (preIncremented) {
+    await redis.decr(monthKey);
+  }
+  if (payload.comment_id) {
+    await throttles.releaseCommenterLimit(campaign.id, payload.recipient_ig_scoped_id);
+  }
+
+  // Dynamic Meta Headers (App & Page usage limits)
+  if (result.code === "APP_LIMIT_90" || result.code === 4) {
+    const backoff = Math.pow(2, job.attemptsMade) * 60000 * 2;
+    log.warn("Global Meta app quota reached — delaying job", { delayMinutes: backoff / 60000 });
+    await job.moveToDelayed(Date.now() + backoff, job.token!);
+    throw new DelayedError();
+  }
+
+  if (result.code === "PAGE_LIMIT_90" || result.code === 32 || result.code === 613) {
+    const backoff = Math.pow(2, job.attemptsMade) * 60000;
+    log.warn("IG account rate limit hit — delaying job", {
+      campaignId: campaign.id,
+      delayMinutes: backoff / 60000,
+    });
+    await job.moveToDelayed(Date.now() + backoff, job.token!);
+    throw new DelayedError();
+  }
+
+  const isHardError =
+    result.code === 190 ||
+    (typeof result.error === "string" &&
+      (result.error.includes("OAuthException") ||
+        result.error.toLowerCase().includes("invalid oauth access token") ||
+        result.error.toLowerCase().includes("error validating access token")));
+
+  if (isHardError) {
+    log.error("Hard Meta error — marking account needs_reconnect", {
+      err: result.error,
+      commentId: payload.comment_id,
+      accountId: igAccountMeta.id,
+    });
+    await supabase
+      .from("instagram_accounts")
+      .update({ connection_status: "needs_reconnect", updated_at: new Date().toISOString() })
+      .eq("id", igAccountMeta.id);
+
+    await invalidateAccountCache(redis, igAccountMeta.id);
+    await logFailed(supabase, payload, "meta_hard_error", campaign.user_id);
+    return;
+  } else {
+    log.warn("Soft Meta error — will retry with delay", {
+      err: result.error,
+      commentId: payload.comment_id,
+      code: result.code,
+    });
+    if (job.attemptsMade >= 5) {
+      await logFailed(supabase, payload, "meta_soft_error_exhausted", campaign.user_id);
+      return;
+    }
+    await job.moveToDelayed(Date.now() + 60000, job.token!);
+    throw new DelayedError();
   }
 }
 
 async function logFailed(supabase: Supabase, payload: SendQueueMessage, reason: string, userId?: string) {
+
   try {
     if (!userId) {
       log.warn("Cannot write failed message_log row without a userId — persisting to dead_letters", {
@@ -411,7 +1027,7 @@ async function logFailed(supabase: Supabase, payload: SendQueueMessage, reason: 
     await supabase.from("message_log").insert({
       campaign_id: payload.campaign_id,
       user_id: userId,
-      comment_id: payload.comment_id,
+      comment_id: payload.comment_id || `dm_${payload.recipient_ig_scoped_id}`,
       recipient_ig_scoped_id: payload.recipient_ig_scoped_id,
       status: "failed",
       meta_error: reason,
@@ -426,7 +1042,7 @@ async function logRateLimited(supabase: Supabase, payload: SendQueueMessage, rea
     await supabase.from("message_log").insert({
       campaign_id: payload.campaign_id,
       user_id: userId,
-      comment_id: payload.comment_id,
+      comment_id: payload.comment_id || `dm_${payload.recipient_ig_scoped_id}`,
       recipient_ig_scoped_id: payload.recipient_ig_scoped_id,
       status: "rate_limited",
       meta_error: reason,

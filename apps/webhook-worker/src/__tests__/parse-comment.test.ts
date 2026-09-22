@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { extractCommentsFromPayload } from "../parse-comment";
+import { extractCommentsFromPayload, extractDmInteractionsFromPayload } from "../parse-comment";
+
 
 describe("extractCommentsFromPayload", () => {
   it("extracts comments correctly from a valid Meta payload", () => {
@@ -139,4 +140,93 @@ describe("extractCommentsFromPayload", () => {
     expect(comments).toHaveLength(0);
   });
 });
+
+describe("extractDmInteractionsFromPayload", () => {
+  it("extracts text DM interaction correctly from Meta payload", () => {
+    const payload = {
+      object: "instagram",
+      entry: [
+        {
+          id: "IG_BIZ_123",
+          messaging: [
+            {
+              sender: { id: "USER_IG_SCOPED_ID" },
+              recipient: { id: "IG_BIZ_123" },
+              timestamp: 1710000000,
+              message: {
+                mid: "m_12345",
+                text: "user@example.com",
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    const interactions = extractDmInteractionsFromPayload(payload);
+    expect(interactions).toHaveLength(1);
+    expect(interactions[0]).toEqual({
+      sender_ig_scoped_id: "USER_IG_SCOPED_ID",
+      recipient_ig_business_id: "IG_BIZ_123",
+      text: "user@example.com",
+      quick_reply_payload: undefined,
+      message_id: "m_12345",
+      timestamp: 1710000000,
+    });
+  });
+
+  it("extracts quick reply payload from button click", () => {
+    const payload = {
+      object: "instagram",
+      entry: [
+        {
+          id: "IG_BIZ_123",
+          messaging: [
+            {
+              sender: { id: "USER_IG_SCOPED_ID" },
+              recipient: { id: "IG_BIZ_123" },
+              timestamp: 1710000000,
+              message: {
+                mid: "m_67890",
+                text: "I Followed! 🔓",
+                quick_reply: {
+                  payload: "CHECK_FOLLOW",
+                },
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    const interactions = extractDmInteractionsFromPayload(payload);
+    expect(interactions).toHaveLength(1);
+    expect(interactions[0].quick_reply_payload).toBe("CHECK_FOLLOW");
+  });
+
+  it("skips bot echo messages", () => {
+    const payload = {
+      object: "instagram",
+      entry: [
+        {
+          messaging: [
+            {
+              sender: { id: "IG_BIZ_123" },
+              recipient: { id: "USER_IG_SCOPED_ID" },
+              message: {
+                mid: "m_echo",
+                is_echo: true,
+                text: "Hey! What's your email?",
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    const interactions = extractDmInteractionsFromPayload(payload);
+    expect(interactions).toHaveLength(0);
+  });
+});
+
 
