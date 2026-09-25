@@ -22,6 +22,7 @@ import {
   EyeIcon,
   EyeOffIcon,
   GoogleIcon,
+  MetaIcon,
 } from '@/components/icons';
 import BrandLogo from '@/components/BrandLogo';
 import { AuthSkeleton } from '@/components/Skeletons';
@@ -39,31 +40,13 @@ const QUERY_ERROR_MESSAGES: Record<string, string> = {
 const BRAND_FEATURES = [
   { icon: ZapIcon, label: 'Instant DM delivery', desc: 'Under 2 seconds on every comment.' },
   { icon: ShieldCheckIcon, label: '100% Meta compliant', desc: 'Official Instagram Graph API only.' },
-  { icon: SendIcon, label: 'High-volume reliability', desc: 'Lossless delivery guarantees with Redis queues.' },
+  { icon: SendIcon, label: 'High-volume reliability', desc: 'Lossless delivery guaranteed.' },
 ];
 
-function isStaleDeploymentError(err: unknown): boolean {
-  if (!(err instanceof Error)) return false;
-  const msg = err.message || '';
-  return (
-    msg.includes('Failed to find Server Action') ||
-    msg.includes('older or newer deployment') ||
-    msg.includes('failed-to-find-server-action')
-  );
-}
+import { sanitizeUserFacingError, isStaleDeploymentError } from '@/lib/error-utils';
 
 function formatAuthErrorMessage(err: unknown): string {
-  if (err instanceof Error) {
-    const msg = err.message || '';
-    if (isStaleDeploymentError(err)) {
-      return 'A new update was deployed. Refreshing the page…';
-    }
-    if (msg.includes('https://nextjs.org') || msg.includes('digest:')) {
-      return 'An unexpected network error occurred. Please try again.';
-    }
-    return msg;
-  }
-  return 'An unexpected error occurred. Please try again.';
+  return sanitizeUserFacingError(err);
 }
 
 /** Call-site side effect: reload once when the error means a new deploy shipped. */
@@ -154,7 +137,7 @@ function LoginForm() {
           return;
         } else if (res?.error) {
           setStatus('error');
-          setErrorMessage(res.error);
+          setErrorMessage(sanitizeUserFacingError(res.error));
         } else if (res?.success) {
           router.refresh();
           router.push('/dashboard');
@@ -171,7 +154,7 @@ function LoginForm() {
         const res = await signUpWithPassword(email, password);
         if (res?.error) {
           setStatus('error');
-          setErrorMessage(res.error);
+          setErrorMessage(sanitizeUserFacingError(res.error));
         } else if (res?.success && res?.needsVerification) {
           setStatus('idle');
           setAwaitingVerificationEmail(res.email || email);
@@ -188,7 +171,7 @@ function LoginForm() {
         const res = await requestPasswordReset(email);
         if (res?.error) {
           setStatus('error');
-          setErrorMessage(res.error);
+          setErrorMessage(sanitizeUserFacingError(res.error));
         } else {
           setStatus('idle');
           setAwaitingResetEmail(res?.email || email);
@@ -215,7 +198,7 @@ function LoginForm() {
     try {
       const res = await verifySignupOtp(awaitingVerificationEmail, cleanCode);
       if (res?.error) {
-        setOtpError(res.error);
+        setOtpError(sanitizeUserFacingError(res.error));
       } else if (res?.success) {
         router.refresh();
         router.push('/dashboard');
@@ -237,7 +220,7 @@ function LoginForm() {
       const res = await signInWithGoogle();
       if (res?.error) {
         setStatus('error');
-        setErrorMessage(res.error);
+        setErrorMessage(sanitizeUserFacingError(res.error));
         setIsGoogleLoading(false);
       } else if (res?.url) {
         window.location.href = res.url;
@@ -262,7 +245,7 @@ function LoginForm() {
     try {
       const res = await resendVerificationEmail(targetEmail);
       if (res?.error) {
-        setResendFeedback(res.error);
+        setResendFeedback(sanitizeUserFacingError(res.error));
       } else {
         setResendFeedback('A new 6-digit verification code has been sent to your inbox.');
         setResendCooldown(60);
@@ -281,7 +264,7 @@ function LoginForm() {
     try {
       const res = await requestPasswordReset(targetEmail);
       if (res?.error) {
-        setResendFeedback(res.error);
+        setResendFeedback(sanitizeUserFacingError(res.error));
       } else {
         setResendFeedback('Password reset link sent! Please check your inbox.');
         setResendCooldown(60);
@@ -308,9 +291,9 @@ function LoginForm() {
         {/* Value prop */}
         <div className="space-y-8 relative z-10">
           <div className="space-y-4">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 border border-white/25 text-xs font-bold text-white backdrop-blur-sm">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              Official Meta Graph API
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/15 border border-white/25 text-sm font-bold text-white backdrop-blur-sm shadow-sm">
+              <MetaIcon className="w-4 h-4 shrink-0 text-white" useGradient={false} />
+              <span>Meta Approved</span>
             </div>
             <h2 className="text-3xl sm:text-4xl font-extrabold text-white leading-tight tracking-tight">
               Turn every comment into a paying customer.

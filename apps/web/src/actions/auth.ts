@@ -6,6 +6,7 @@ import { getStaticAppOrigin } from '@/lib/safe-url';
 import { cookies, headers } from 'next/headers';
 import { getWebRedis, ensureConnected } from '@/lib/redis';
 import { sendSignupVerificationEmail, sendPasswordResetEmail } from '@/lib/email/resend';
+import { sanitizeUserFacingError } from '@/lib/error-utils';
 
 const log = createLogger('Web.Auth');
 
@@ -185,44 +186,49 @@ export async function signInWithPassword(email: string, password: string): Promi
   error?: string;
   email?: string;
 }> {
-  const cleanEmail = email.trim().toLowerCase();
+  try {
+    const cleanEmail = email.trim().toLowerCase();
 
-  // 1. Enforce Redis Rate Limits before hitting Supabase
-  const rateLimit = await checkAuthRateLimit(cleanEmail);
-  if (!rateLimit.allowed) {
-    return { error: rateLimit.error };
-  }
-
-  const validationError = validateCredentials(cleanEmail, password);
-  if (validationError) {
-    return { error: validationError };
-  }
-
-  const cookieStore = await cookies();
-  const supabase = createNextServerClient(cookieStore);
-
-  const { error } = await supabase.auth.signInWithPassword({
-    email: cleanEmail,
-    password,
-  });
-
-  if (error) {
-    const msg = error.message.toLowerCase();
-    if (msg.includes('email not confirmed') || error.code === 'email_not_confirmed') {
-      log.warn('Sign-in rejected: email not confirmed');
-      return { error: 'email_not_confirmed', email: cleanEmail };
+    // 1. Enforce Redis Rate Limits before hitting Supabase
+    const rateLimit = await checkAuthRateLimit(cleanEmail);
+    if (!rateLimit.allowed) {
+      return { error: rateLimit.error };
     }
 
-    // Mask user-enumeration signals: never reveal whether an account exists
-    log.warn('Sign-in rejected', { error: error.message });
-    return { error: 'Invalid email or password.' };
+    const validationError = validateCredentials(cleanEmail, password);
+    if (validationError) {
+      return { error: validationError };
+    }
+
+    const cookieStore = await cookies();
+    const supabase = createNextServerClient(cookieStore);
+
+    const { error } = await supabase.auth.signInWithPassword({
+      email: cleanEmail,
+      password,
+    });
+
+    if (error) {
+      const msg = error.message.toLowerCase();
+      if (msg.includes('email not confirmed') || error.code === 'email_not_confirmed') {
+        log.warn('Sign-in rejected: email not confirmed');
+        return { error: 'email_not_confirmed', email: cleanEmail };
+      }
+
+      // Mask user-enumeration signals: never reveal whether an account exists
+      log.warn('Sign-in rejected', { error: error.message });
+      return { error: 'Invalid email or password.' };
+    }
+
+    // 2. Clear email rate limit strikes upon successful login
+    await clearEmailAuthRateLimit(cleanEmail);
+
+    log.info('Sign-in successful');
+    return { success: true };
+  } catch (err: unknown) {
+    log.error('Sign-in unexpected exception', { err });
+    return { error: sanitizeUserFacingError(err) };
   }
-
-  // 2. Clear email rate limit strikes upon successful login
-  await clearEmailAuthRateLimit(cleanEmail);
-
-  log.info('Sign-in successful');
-  return { success: true };
 }
 
 /**
@@ -230,28 +236,33 @@ export async function signInWithPassword(email: string, password: string): Promi
  * Returns the authorization URL for client redirection.
  */
 export async function signInWithGoogle(): Promise<{ url?: string; error?: string }> {
-  const cookieStore = await cookies();
-  const supabase = createNextServerClient(cookieStore);
-  const appUrl = getValidatedAppUrl();
+  try {
+    const cookieStore = await cookies();
+    const supabase = createNextServerClient(cookieStore);
+    const appUrl = getValidatedAppUrl();
 
-  const { data, error } = await supabase.auth.signInWithOAuth({
-    provider: 'google',
-    options: {
-      redirectTo: `${appUrl}/auth/callback`,
-      queryParams: {
-        access_type: 'offline',
-        prompt: 'select_account',
+    const { data, error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: `${appUrl}/auth/callback`,
+        queryParams: {
+          access_type: 'offline',
+          prompt: 'select_account',
+        },
       },
-    },
-  });
+    });
 
-  if (error || !data?.url) {
-    log.error('Failed to initiate Google OAuth sign-in', { error: error?.message });
-    return { error: error?.message || 'Failed to initialize Google login. Please try again.' };
+    if (error || !data?.url) {
+      log.error('Failed to initiate Google OAuth sign-in', { error: error?.message });
+      return { error: sanitizeUserFacingError(error?.message, 'Failed to initialize Google login. Please try again.') };
+    }
+
+    log.info('Google OAuth authorization URL created successfully');
+    return { url: data.url };
+  } catch (err: unknown) {
+    log.error('Google OAuth unexpected exception', { err });
+    return { error: sanitizeUserFacingError(err, 'Failed to initialize Google login. Please try again.') };
   }
-
-  log.info('Google OAuth authorization URL created successfully');
-  return { url: data.url };
 }
 
 export async function signUpWithPassword(email: string, password: string): Promise<{
@@ -260,112 +271,122 @@ export async function signUpWithPassword(email: string, password: string): Promi
   email?: string;
   needsVerification?: boolean;
 }> {
-  const cleanEmail = email.trim().toLowerCase();
+  try {
+    const cleanEmail = email.trim().toLowerCase();
 
-  // 1. Enforce Redis Rate Limits
-  const rateLimit = await checkAuthRateLimit(cleanEmail);
-  if (!rateLimit.allowed) {
-    return { error: rateLimit.error };
-  }
+    // 1. Enforce Redis Rate Limits
+    const rateLimit = await checkAuthRateLimit(cleanEmail);
+    if (!rateLimit.allowed) {
+      return { error: rateLimit.error };
+    }
 
-  const validationError = validateCredentials(cleanEmail, password);
-  if (validationError) {
-    return { error: validationError };
-  }
+    const validationError = validateCredentials(cleanEmail, password);
+    if (validationError) {
+      return { error: validationError };
+    }
 
-  const supabaseAdmin = createServiceClient();
+    const supabaseAdmin = createServiceClient();
 
-  // 2. Generate secure 6-digit signup OTP via Supabase Admin API
-  const { data, error } = await supabaseAdmin.auth.admin.generateLink({
-    type: 'signup',
-    email: cleanEmail,
-    password,
-  });
+    // 2. Generate secure 6-digit signup OTP via Supabase Admin API
+    const { data, error } = await supabaseAdmin.auth.admin.generateLink({
+      type: 'signup',
+      email: cleanEmail,
+      password,
+    });
 
-  // Handle case where user is already registered in auth.users.
-  // M4: generic message — must not reveal whether the email is registered.
-  if (error) {
-    const errorMsg = error.message.toLowerCase();
-    if (errorMsg.includes('already registered') || errorMsg.includes('exists')) {
-      log.warn('Signup attempt for existing email', { email: cleanEmail });
+    // Handle case where user is already registered in auth.users.
+    // M4: generic message — must not reveal whether the email is registered.
+    if (error) {
+      const errorMsg = error.message.toLowerCase();
+      if (errorMsg.includes('already registered') || errorMsg.includes('exists')) {
+        log.warn('Signup attempt for existing email', { email: cleanEmail });
+        return {
+          error: 'Unable to create an account with this email. Please try signing in, or use a different email address.',
+        };
+      }
+      log.warn('Supabase signup OTP generation failed', { error: error.message, email: cleanEmail });
       return {
-        error: 'Unable to create an account with this email. Please try signing in, or use a different email address.',
+        error: sanitizeUserFacingError(error.message, 'Failed to create account. Please try again.'),
       };
     }
-    log.warn('Supabase signup OTP generation failed', { error: error.message, email: cleanEmail });
-    return {
-      error: error.message || 'Failed to create account. Please try again.',
-    };
+
+    const otpCode = data?.properties?.email_otp;
+    if (!otpCode) {
+      log.error('Supabase admin failed to produce email_otp for signup', { email: cleanEmail });
+      return {
+        error: 'Failed to generate verification code. Please try again.',
+      };
+    }
+
+    // 3. Dispatch verification email with strictly the 6-digit OTP via Resend (no magic links)
+    const emailResult = await sendSignupVerificationEmail({
+      to: cleanEmail,
+      otpCode,
+    });
+
+    if (!emailResult.success) {
+      log.error('Failed to dispatch verification email via Resend', { email: cleanEmail, error: emailResult.error });
+      return {
+        error: 'Failed to send verification email. Please check your email address or try again later.',
+      };
+    }
+
+    log.info('Signup verification OTP dispatched via Resend', { email: cleanEmail });
+    return { success: true, email: cleanEmail, needsVerification: true };
+  } catch (err: unknown) {
+    log.error('Signup unexpected exception', { err });
+    return { error: sanitizeUserFacingError(err, 'Failed to create account. Please try again.') };
   }
-
-  const otpCode = data?.properties?.email_otp;
-  if (!otpCode) {
-    log.error('Supabase admin failed to produce email_otp for signup', { email: cleanEmail });
-    return {
-      error: 'Failed to generate verification code. Please try again.',
-    };
-  }
-
-  // 3. Dispatch verification email with strictly the 6-digit OTP via Resend (no magic links)
-  const emailResult = await sendSignupVerificationEmail({
-    to: cleanEmail,
-    otpCode,
-  });
-
-  if (!emailResult.success) {
-    log.error('Failed to dispatch verification email via Resend', { email: cleanEmail, error: emailResult.error });
-    return {
-      error: 'Failed to send verification email. Please check your email address or try again later.',
-    };
-  }
-
-  log.info('Signup verification OTP dispatched via Resend', { email: cleanEmail });
-  return { success: true, email: cleanEmail, needsVerification: true };
 }
 
 export async function resendVerificationEmail(email: string): Promise<{
   success?: boolean;
   error?: string;
 }> {
-  const cleanEmail = email.trim().toLowerCase();
+  try {
+    const cleanEmail = email.trim().toLowerCase();
 
-  const rateLimit = await checkAuthRateLimit(cleanEmail);
-  if (!rateLimit.allowed) {
-    return { error: rateLimit.error };
-  }
+    const rateLimit = await checkAuthRateLimit(cleanEmail);
+    if (!rateLimit.allowed) {
+      return { error: rateLimit.error };
+    }
 
-  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-    return { error: 'Please enter a valid email address.' };
-  }
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return { error: 'Please enter a valid email address.' };
+    }
 
-  const supabaseAdmin = createServiceClient();
+    const supabaseAdmin = createServiceClient();
 
-  // Generate new 6-digit OTP code for unconfirmed account
-  const { data, error } = await supabaseAdmin.auth.admin.generateLink({
-    type: 'magiclink',
-    email: cleanEmail,
-  });
+    // Generate new 6-digit OTP code for unconfirmed account
+    const { data, error } = await supabaseAdmin.auth.admin.generateLink({
+      type: 'magiclink',
+      email: cleanEmail,
+    });
 
-  if (error || !data?.properties?.email_otp) {
-    // Anti-enumeration: return success to avoid leaking user existence
-    log.warn('Resend verification OTP generation rejected', { error: error?.message, email: cleanEmail });
+    if (error || !data?.properties?.email_otp) {
+      // Anti-enumeration: return success to avoid leaking user existence
+      log.warn('Resend verification OTP generation rejected', { error: error?.message, email: cleanEmail });
+      return { success: true };
+    }
+
+    const otpCode = data.properties.email_otp;
+
+    const emailResult = await sendSignupVerificationEmail({
+      to: cleanEmail,
+      otpCode,
+    });
+
+    if (!emailResult.success) {
+      log.error('Failed to resend verification OTP via Resend', { email: cleanEmail, error: emailResult.error });
+      return { error: 'Failed to send verification email. Please try again later.' };
+    }
+
+    log.info('Resent verification OTP dispatched via Resend', { email: cleanEmail });
     return { success: true };
+  } catch (err: unknown) {
+    log.error('Resend verification OTP exception', { err });
+    return { error: sanitizeUserFacingError(err, 'Failed to send verification email. Please try again later.') };
   }
-
-  const otpCode = data.properties.email_otp;
-
-  const emailResult = await sendSignupVerificationEmail({
-    to: cleanEmail,
-    otpCode,
-  });
-
-  if (!emailResult.success) {
-    log.error('Failed to resend verification OTP via Resend', { email: cleanEmail, error: emailResult.error });
-    return { error: 'Failed to send verification email. Please try again later.' };
-  }
-
-  log.info('Resent verification OTP dispatched via Resend', { email: cleanEmail });
-  return { success: true };
 }
 
 /**
@@ -378,72 +399,77 @@ export async function verifySignupOtp(
   success?: boolean;
   error?: string;
 }> {
-  const cleanEmail = email.trim().toLowerCase();
-  const cleanOtp = otpCode.trim().replace(/\D/g, '');
+  try {
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanOtp = otpCode.trim().replace(/\D/g, '');
 
-  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-    return { error: 'Please enter a valid email address.' };
-  }
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return { error: 'Please enter a valid email address.' };
+    }
 
-  if (!cleanOtp || cleanOtp.length !== 6) {
-    return { error: 'Please enter a complete 6-digit verification code.' };
-  }
+    if (!cleanOtp || cleanOtp.length !== 6) {
+      return { error: 'Please enter a complete 6-digit verification code.' };
+    }
 
-  // Rate-limit OTP attempts to prevent brute-forcing (5 attempts per window).
-  // M3: fail closed when the limiter is degraded (Redis down) — per-instance
-  // memory counters reset on restart and can't stop distributed guessing.
-  const rateLimit = await checkAuthRateLimit(`otp:${cleanEmail}`);
-  if (!rateLimit.allowed) {
-    return { error: rateLimit.error };
-  }
-  if (rateLimit.degraded) {
-    return { error: 'Verification is temporarily unavailable. Please try again in a minute.' };
-  }
+    // Rate-limit OTP attempts to prevent brute-forcing (5 attempts per window).
+    // M3: fail closed when the limiter is degraded (Redis down) — per-instance
+    // memory counters reset on restart and can't stop distributed guessing.
+    const rateLimit = await checkAuthRateLimit(`otp:${cleanEmail}`);
+    if (!rateLimit.allowed) {
+      return { error: rateLimit.error };
+    }
+    if (rateLimit.degraded) {
+      return { error: 'Verification is temporarily unavailable. Please try again in a minute.' };
+    }
 
-  const cookieStore = await cookies();
-  const supabase = createNextServerClient(cookieStore);
+    const cookieStore = await cookies();
+    const supabase = createNextServerClient(cookieStore);
 
-  // 1. Verify 6-digit numeric OTP with type 'signup'
-  let { data, error } = await supabase.auth.verifyOtp({
-    email: cleanEmail,
-    token: cleanOtp,
-    type: 'signup',
-  });
-
-  // 2. If 'signup' fails (e.g. for resent OTPs generated by admin API), verify with type 'email' or fallback token
-  if (error) {
-    const fallbackEmail = await supabase.auth.verifyOtp({
+    // 1. Verify 6-digit numeric OTP with type 'signup'
+    let { data, error } = await supabase.auth.verifyOtp({
       email: cleanEmail,
       token: cleanOtp,
-      type: 'email',
+      type: 'signup',
     });
-    if (fallbackEmail.data?.session) {
-      data = fallbackEmail.data;
-      error = null;
-    } else {
-      const fallbackOtp = await supabase.auth.verifyOtp({
+
+    // 2. If 'signup' fails (e.g. for resent OTPs generated by admin API), verify with type 'email' or fallback token
+    if (error) {
+      const fallbackEmail = await supabase.auth.verifyOtp({
         email: cleanEmail,
         token: cleanOtp,
-        type: 'magiclink',
+        type: 'email',
       });
-      if (fallbackOtp.data?.session) {
-        data = fallbackOtp.data;
+      if (fallbackEmail.data?.session) {
+        data = fallbackEmail.data;
         error = null;
+      } else {
+        const fallbackOtp = await supabase.auth.verifyOtp({
+          email: cleanEmail,
+          token: cleanOtp,
+          type: 'magiclink',
+        });
+        if (fallbackOtp.data?.session) {
+          data = fallbackOtp.data;
+          error = null;
+        }
       }
     }
+
+    if (error || !data?.session) {
+      log.warn('OTP verification failed', { email: cleanEmail, error: error?.message });
+      return { error: 'Invalid or expired verification code. Please check your 6-digit code or request a new one.' };
+    }
+
+    // Clear rate limits upon successful verification
+    await clearEmailAuthRateLimit(`otp:${cleanEmail}`);
+    await clearEmailAuthRateLimit(cleanEmail);
+
+    log.info('OTP verification successful, user session active', { userId: data.user?.id });
+    return { success: true };
+  } catch (err: unknown) {
+    log.error('OTP verification exception', { err });
+    return { error: sanitizeUserFacingError(err, 'Verification failed. Please try again.') };
   }
-
-  if (error || !data?.session) {
-    log.warn('OTP verification failed', { email: cleanEmail, error: error?.message });
-    return { error: 'Invalid or expired verification code. Please check your 6-digit code or request a new one.' };
-  }
-
-  // Clear rate limits upon successful verification
-  await clearEmailAuthRateLimit(`otp:${cleanEmail}`);
-  await clearEmailAuthRateLimit(cleanEmail);
-
-  log.info('OTP verification successful, user session active', { userId: data.user?.id });
-  return { success: true };
 }
 
 /**
@@ -454,56 +480,61 @@ export async function requestPasswordReset(email: string): Promise<{
   error?: string;
   email?: string;
 }> {
-  const cleanEmail = email.trim().toLowerCase();
+  try {
+    const cleanEmail = email.trim().toLowerCase();
 
-  // 1. Enforce Redis Rate Limits
-  const rateLimit = await checkAuthRateLimit(cleanEmail);
-  if (!rateLimit.allowed) {
-    return { error: rateLimit.error };
-  }
+    // 1. Enforce Redis Rate Limits
+    const rateLimit = await checkAuthRateLimit(cleanEmail);
+    if (!rateLimit.allowed) {
+      return { error: rateLimit.error };
+    }
 
-  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-    return { error: 'Please enter a valid email address.' };
-  }
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return { error: 'Please enter a valid email address.' };
+    }
 
-  const appUrl = getValidatedAppUrl();
-  const supabaseAdmin = createServiceClient();
+    const appUrl = getValidatedAppUrl();
+    const supabaseAdmin = createServiceClient();
 
-  // 2. Generate recovery link with 15-minute token
-  const { data, error } = await supabaseAdmin.auth.admin.generateLink({
-    type: 'recovery',
-    email: cleanEmail,
-    options: {
-      redirectTo: `${appUrl}/auth/callback?next=/reset-password`,
-    },
-  });
+    // 2. Generate recovery link with 15-minute token
+    const { data, error } = await supabaseAdmin.auth.admin.generateLink({
+      type: 'recovery',
+      email: cleanEmail,
+      options: {
+        redirectTo: `${appUrl}/auth/callback?next=/reset-password`,
+      },
+    });
 
-  if (error || (!data?.properties?.hashed_token && !data?.properties?.action_link)) {
-    // Anti-enumeration: still return success even if account not found
-    log.warn('Password reset link generation rejected', { error: error?.message });
+    if (error || (!data?.properties?.hashed_token && !data?.properties?.action_link)) {
+      // Anti-enumeration: still return success even if account not found
+      log.warn('Password reset link generation rejected', { error: error?.message });
+      return { success: true, email: cleanEmail };
+    }
+
+    const resetUrl = buildPasswordRecoveryUrl({
+      appUrl,
+      hashedToken: data?.properties?.hashed_token,
+      fallbackActionLink: data?.properties?.action_link,
+      next: '/reset-password',
+    });
+
+    // 3. Dispatch recovery email via Resend
+    const emailResult = await sendPasswordResetEmail({
+      to: cleanEmail,
+      resetUrl,
+    });
+
+    if (!emailResult.success) {
+      log.error('Failed to dispatch password reset email via Resend', { error: emailResult.error });
+      return { error: 'Failed to send password reset email. Please try again later.' };
+    }
+
+    log.info('Password reset email dispatched via Resend');
     return { success: true, email: cleanEmail };
+  } catch (err: unknown) {
+    log.error('Password reset request exception', { err });
+    return { error: sanitizeUserFacingError(err, 'Failed to send password reset email. Please try again later.') };
   }
-
-  const resetUrl = buildPasswordRecoveryUrl({
-    appUrl,
-    hashedToken: data?.properties?.hashed_token,
-    fallbackActionLink: data?.properties?.action_link,
-    next: '/reset-password',
-  });
-
-  // 3. Dispatch recovery email via Resend
-  const emailResult = await sendPasswordResetEmail({
-    to: cleanEmail,
-    resetUrl,
-  });
-
-  if (!emailResult.success) {
-    log.error('Failed to dispatch password reset email via Resend', { error: emailResult.error });
-    return { error: 'Failed to send password reset email. Please try again later.' };
-  }
-
-  log.info('Password reset email dispatched via Resend');
-  return { success: true, email: cleanEmail };
 }
 
 /**
@@ -513,31 +544,36 @@ export async function updateUserPassword(password: string): Promise<{
   success?: boolean;
   error?: string;
 }> {
-  if (!password || password.length < 8) {
-    return { error: 'Password must be at least 8 characters long.' };
-  }
-  if (password.length > 72) {
-    return { error: 'Password must be at most 72 characters long.' };
-  }
-
-  const cookieStore = await cookies();
-  const supabase = createNextServerClient(cookieStore);
-
-  const { error } = await supabase.auth.updateUser({
-    password,
-  });
-
-  if (error) {
-    log.error('Password update failed', { error: error.message });
-    const msg = error.message.toLowerCase();
-    if (msg.includes('expired') || msg.includes('invalid') || msg.includes('session') || msg.includes('jwt')) {
-      return { error: 'Your password reset link is invalid or has expired. Please request a new one from the login page.' };
+  try {
+    if (!password || password.length < 8) {
+      return { error: 'Password must be at least 8 characters long.' };
     }
-    return { error: error.message || 'Failed to update password.' };
-  }
+    if (password.length > 72) {
+      return { error: 'Password must be at most 72 characters long.' };
+    }
 
-  log.info('User password updated successfully');
-  return { success: true };
+    const cookieStore = await cookies();
+    const supabase = createNextServerClient(cookieStore);
+
+    const { error } = await supabase.auth.updateUser({
+      password,
+    });
+
+    if (error) {
+      log.error('Password update failed', { error: error.message });
+      const msg = error.message.toLowerCase();
+      if (msg.includes('expired') || msg.includes('invalid') || msg.includes('session') || msg.includes('jwt')) {
+        return { error: 'Your password reset link is invalid or has expired. Please request a new one from the login page.' };
+      }
+      return { error: sanitizeUserFacingError(error.message, 'Failed to update password.') };
+    }
+
+    log.info('User password updated successfully');
+    return { success: true };
+  } catch (err: unknown) {
+    log.error('Password update exception', { err });
+    return { error: sanitizeUserFacingError(err, 'Failed to update password. Please try again.') };
+  }
 }
 
 export async function deleteAccount(): Promise<{ success?: boolean; error?: string }> {

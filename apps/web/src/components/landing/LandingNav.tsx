@@ -65,8 +65,8 @@ export default function LandingNav() {
           </Link>
         </div>
 
-        <div className="flex md:hidden items-center gap-2">
-          <Link href="/login" className="btn-brand text-xs px-3.5 py-2">
+        <div className="flex md:hidden items-center gap-1.5 sm:gap-2">
+          <Link href="/login" className="btn-brand text-xs px-3 py-1.5 sm:px-3.5 sm:py-2">
             Start free
           </Link>
           <button

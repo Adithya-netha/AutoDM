@@ -38,6 +38,7 @@ interface InstagramDmMockupProps {
   leadAskName?: boolean;
   leadPromptMessage?: string;
   leadSuccessMessage?: string;
+  matchAllComments?: boolean;
 }
 
 type MockupStep = 'gate' | 'lead_name' | 'lead_email' | 'lead_phone' | 'delivery';
@@ -52,6 +53,7 @@ export default function InstagramDmMockup({
   creatorName = 'Alex Rivera',
   creatorAvatar,
   triggerKeyword = 'LINK',
+  matchAllComments = false,
   replyMessage,
   replyLink,
   postThumbnail,
@@ -66,7 +68,7 @@ export default function InstagramDmMockup({
   leadPromptMessage,
   leadSuccessMessage,
 }: InstagramDmMockupProps) {
-  const getInitialStep = (): MockupStep => {
+  const getInitialStep = React.useCallback((): MockupStep => {
     if (followGateEnabled) return 'gate';
     if (leadCaptureEnabled) {
       if (leadAskName) return 'lead_name';
@@ -74,7 +76,7 @@ export default function InstagramDmMockup({
       return 'lead_email';
     }
     return 'delivery';
-  };
+  }, [followGateEnabled, leadCaptureEnabled, leadCaptureField, leadAskName]);
 
   const [activeStep, setActiveStep] = useState<MockupStep>(getInitialStep);
   const [simulatedTyping, setSimulatedTyping] = useState(false);
@@ -84,7 +86,7 @@ export default function InstagramDmMockup({
   // Sync initial step whenever toggles or fields change
   useEffect(() => {
     setActiveStep(getInitialStep());
-  }, [followGateEnabled, leadCaptureEnabled, leadCaptureField, leadAskName]);
+  }, [getInitialStep]);
 
   // Clean up any pending transition timer on unmount
   useEffect(() => {
@@ -103,7 +105,11 @@ export default function InstagramDmMockup({
   }, [activeStep, simulatedTyping]);
 
   const displayKeyword = (triggerKeyword || 'LINK').toUpperCase().replace('#', '');
-  const commentText = followerComment || `Can you send me the ${displayKeyword.toLowerCase()} please?`;
+  const commentText =
+    followerComment ||
+    (matchAllComments
+      ? 'Love this! Could you send me more info please? 🙌'
+      : `Can you send me the ${displayKeyword.toLowerCase()} please?`);
 
   const getNextStep = (current: MockupStep): MockupStep => {
     if (current === 'gate') {
@@ -287,7 +293,11 @@ export default function InstagramDmMockup({
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-900/90 border border-slate-800 text-[10px] text-slate-300 shadow-sm max-w-[95%]">
             <InstagramIcon className="w-3 h-3 text-rose-400 shrink-0" />
             <span className="truncate">
-              Commented <strong className="text-rose-300">#{displayKeyword}</strong> on your post
+              {matchAllComments ? (
+                <>Commented on your post (<strong className="text-violet-300">Any Comment</strong>)</>
+              ) : (
+                <>Commented <strong className="text-rose-300">#{displayKeyword}</strong> on your post</>
+              )}
             </span>
           </div>
         </div>

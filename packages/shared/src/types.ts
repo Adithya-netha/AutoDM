@@ -98,5 +98,6 @@ export interface CreateCampaignInput {
   lead_ask_name?: boolean;
   lead_prompt_message?: string;
   lead_success_message?: string;
+  match_all_comments?: boolean;
 }
 

@@ -18,11 +18,13 @@ import {
   LinkIcon,
 } from '@/components/icons';
 import { getRecentMedia, getRecentMediaPage, resolveInstagramPost, createCampaign } from '@/actions/campaigns';
+import { sanitizeUserFacingError } from '@/lib/error-utils';
 import type { MediaItem } from '@AutoDM/shared';
 import InstagramDmMockup from '@/components/InstagramDmMockup';
 
 interface CampaignBuilderProps {
   initialMedia?: MediaItem[];
+  existingCampaignsByPostId?: Record<string, { id: string; name: string }>;
 }
 
 function isSafeWebUrl(url: string): boolean {
@@ -35,7 +37,10 @@ function isSafeWebUrl(url: string): boolean {
   }
 }
 
-export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderProps) {
+export default function CampaignBuilder({
+  initialMedia = [],
+  existingCampaignsByPostId = {},
+}: CampaignBuilderProps) {
   const router = useRouter();
 
   // Media state
@@ -43,7 +48,10 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
   const [isLoadingMedia, setIsLoadingMedia] = useState(initialMedia.length === 0);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [mediaError, setMediaError] = useState<string | null>(null);
-  const [selectedMedia, setSelectedMedia] = useState<MediaItem | null>(initialMedia[0] || null);
+  const [selectedMedia, setSelectedMedia] = useState<MediaItem | null>(() => {
+    const unautomated = initialMedia.find((m) => !existingCampaignsByPostId[m.id]);
+    return unautomated || initialMedia[0] || null;
+  });
 
   // Search & Filter state
   const [searchQuery, setSearchQuery] = useState('');
@@ -58,6 +66,7 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
   // Form Fields
   const [campaignName, setCampaignName] = useState('');
   const [keyword, setKeyword] = useState('LINK');
+  const [matchAllComments, setMatchAllComments] = useState(false);
   const [replyMessage, setReplyMessage] = useState('Hey! Here is the direct link you asked for in the comments 👇');
   const [replyLink, setReplyLink] = useState('');
 
@@ -96,6 +105,8 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
+  const selectedPostExistingCampaign = selectedMedia ? existingCampaignsByPostId[selectedMedia.id] : null;
+
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [hasLoadedRemotely, setHasLoadedRemotely] = useState(false);
 
@@ -105,7 +116,7 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
     try {
       const res = await getRecentMedia(24);
       if (res.error) {
-        setMediaError(res.error);
+        setMediaError(sanitizeUserFacingError(res.error, 'Failed to load posts from Instagram.'));
       } else if (res.media) {
         setMediaList(res.media);
         setNextCursor(res.nextCursor ?? null);
@@ -115,7 +126,7 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
         }
       }
     } catch (err: unknown) {
-      setMediaError(err instanceof Error ? err.message : 'Failed to load posts from Instagram.');
+      setMediaError(sanitizeUserFacingError(err, 'Failed to load posts from Instagram.'));
     } finally {
       setIsLoadingMedia(false);
     }
@@ -170,7 +181,7 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
     try {
       const res = await resolveInstagramPost(pastedUrl.trim());
       if (res.error) {
-        setUrlResolveError(res.error);
+        setUrlResolveError(sanitizeUserFacingError(res.error, 'Failed to resolve Instagram post.'));
       } else if (res.media) {
         setSelectedMedia(res.media);
         setMediaList((prev) => {
@@ -179,7 +190,7 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
         });
       }
     } catch (err: unknown) {
-      setUrlResolveError(err instanceof Error ? err.message : 'Failed to resolve Instagram post.');
+      setUrlResolveError(sanitizeUserFacingError(err, 'Failed to resolve Instagram post.'));
     } finally {
       setIsResolvingUrl(false);
     }
@@ -207,17 +218,17 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
     setFormError(null);
 
     if (!selectedMedia) {
-      setFormError('Please select an Instagram post or reel for this campaign.');
+      setFormError('Please select an Instagram post or reel for this automation.');
       return;
     }
 
     const cleanName = campaignName.trim();
     if (!cleanName || cleanName.length < 2) {
-      setFormError('Campaign name must be at least 2 characters.');
+      setFormError('Automation name must be at least 2 characters.');
       return;
     }
 
-    if (!keyword.trim()) {
+    if (!matchAllComments && !keyword.trim()) {
       setFormError('Please enter a trigger keyword (e.g. LINK, GUIDE, DISCOUNT).');
       return;
     }
@@ -234,6 +245,11 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
       }
     }
 
+    if (selectedPostExistingCampaign) {
+      setFormError(`This post already has an automation ("${selectedPostExistingCampaign.name}"). Each post can only have one automation. Please delete the existing automation first from your dashboard.`);
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
@@ -242,7 +258,8 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
         trigger_post_id: selectedMedia.id,
         trigger_post_permalink: selectedMedia.permalink || undefined,
         trigger_post_thumbnail_url: selectedMedia.thumbnail_url || selectedMedia.media_url || undefined,
-        trigger_keyword: keyword.trim().toUpperCase(),
+        trigger_keyword: matchAllComments ? 'ALL' : keyword.trim().toUpperCase(),
+        match_all_comments: matchAllComments,
         reply_message: replyMessage.trim(),
         reply_link: replyLink.trim() || undefined,
         follow_gate_enabled: followGateEnabled,
@@ -255,13 +272,13 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
       });
 
       if (result.error) {
-        setFormError(result.error);
+        setFormError(sanitizeUserFacingError(result.error, 'Failed to save automation. Please try again.'));
         setIsSubmitting(false);
       } else {
         router.push('/dashboard?success=campaign_created');
       }
     } catch (err: unknown) {
-      setFormError(err instanceof Error ? err.message : 'An unexpected error occurred while saving.');
+      setFormError(sanitizeUserFacingError(err, 'An unexpected error occurred while saving.'));
       setIsSubmitting(false);
     }
   };
@@ -284,7 +301,7 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
         <div className="glass-card px-5 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center gap-3">
           {[
             { n: 1, href: '#cb-post', label: 'Post', done: !!selectedMedia, hint: selectedMedia ? (selectedMedia.caption ? selectedMedia.caption.slice(0, 24) + (selectedMedia.caption.length > 24 ? '…' : '') : 'Post selected') : 'Pick below' },
-            { n: 2, href: '#cb-keyword', label: 'Campaign', done: campaignName.trim().length > 0 && keyword.trim().length > 0, hint: campaignName.trim() ? campaignName.trim().slice(0, 18) + (campaignName.trim().length > 18 ? '…' : '') : (keyword.trim() ? `#${keyword.trim().toUpperCase()}` : 'Set below') },
+            { n: 2, href: '#cb-keyword', label: 'Automation', done: campaignName.trim().length > 0 && keyword.trim().length > 0, hint: campaignName.trim() ? campaignName.trim().slice(0, 18) + (campaignName.trim().length > 18 ? '…' : '') : (keyword.trim() ? `#${keyword.trim().toUpperCase()}` : 'Set below') },
             { n: 3, href: '#cb-message', label: 'Message', done: replyMessage.trim().length > 0, hint: `${replyMessage.length}/1000 chars` },
             { n: 4, href: '#cb-growth', label: 'Growth', done: followGateEnabled || leadCaptureEnabled, hint: (followGateEnabled && leadCaptureEnabled) ? 'Follow + Leads' : followGateEnabled ? 'Follow Gate' : leadCaptureEnabled ? 'Lead Capture' : 'Optional' },
           ].map((s, i) => (
@@ -384,13 +401,13 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
 
               {selectedMedia && (
                 <div className="p-3.5 rounded-2xl bg-white border border-emerald-300 shadow-xs flex items-center gap-3">
-                  <div className="w-14 h-14 rounded-xl overflow-hidden bg-surface-100 shrink-0 border border-surface-200">
+                  <div className="w-12 h-16 rounded-xl overflow-hidden bg-surface-100 shrink-0 border border-surface-200">
                     {selectedMediaThumb ? (
                       <Image
                         src={selectedMediaThumb}
                         alt="Selected post"
-                        width={56}
-                        height={56}
+                        width={48}
+                        height={64}
                         unoptimized
                         className="w-full h-full object-cover"
                       />
@@ -418,6 +435,18 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
                         View on Instagram <ExternalLinkIcon className="w-3 h-3" />
                       </a>
                     )}
+                  </div>
+                </div>
+              )}
+
+              {selectedPostExistingCampaign && (
+                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2.5 animate-fade-in mt-3">
+                  <AlertTriangleIcon className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <p className="font-bold">This post already has an automation (&quot;{selectedPostExistingCampaign.name}&quot;)</p>
+                    <p className="text-[11px] text-amber-800 leading-relaxed">
+                      Instagram allows only one automation per post. To set up a new automation for this post, please delete the existing one first from your <Link href="/dashboard" className="text-amber-950 font-bold underline">Dashboard</Link>.
+                    </p>
                   </div>
                 </div>
               )}
@@ -487,11 +516,11 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
               </div>
 
               {isLoadingMedia ? (
-                <div className="grid grid-cols-3 sm:grid-cols-4 gap-3 py-4">
+                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5 sm:gap-3 py-4">
                   {[...Array(8)].map((_, i) => (
                     <div
                       key={i}
-                      className="aspect-square rounded-2xl bg-surface-100 animate-pulse border border-surface-200"
+                      className="aspect-[9/16] rounded-2xl bg-surface-100 animate-pulse border border-surface-200"
                     />
                   ))}
                 </div>
@@ -523,7 +552,7 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
                 </div>
               ) : (
                 <div className="space-y-3">
-                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-3 max-h-72 overflow-y-auto pr-1">
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5 sm:gap-3 max-h-[460px] overflow-y-auto pr-1">
                     {filteredMedia.map((item) => {
                       const isSelected = selectedMedia?.id === item.id;
                       const thumb = item.thumbnail_url || item.media_url;
@@ -535,7 +564,7 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
                           onClick={() => setSelectedMedia(item)}
                           aria-pressed={isSelected}
                           aria-label={item.caption ? `Select post: ${item.caption.slice(0, 60)}` : 'Select post'}
-                          className={`group relative aspect-square rounded-2xl overflow-hidden cursor-pointer border-2 transition-all text-left p-0 focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-500/30 ${
+                          className={`group relative aspect-[9/16] rounded-2xl overflow-hidden cursor-pointer border-2 transition-all text-left p-0 focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-500/30 ${
                             isSelected
                               ? 'border-brand-500 ring-4 ring-brand-500/20 scale-[0.98]'
                               : 'border-surface-200 hover:border-surface-300'
@@ -563,6 +592,12 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
                               <ImageIcon className="w-3 h-3 text-white" />
                             )}
                           </div>
+
+                          {existingCampaignsByPostId[item.id] && (
+                            <div className="absolute bottom-1.5 left-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/85 backdrop-blur-xs text-amber-300 text-[9px] font-bold truncate flex items-center gap-1 shadow-xs z-10">
+                              <span>⚡ Automated</span>
+                            </div>
+                          )}
 
                           {isSelected && (
                             <div className="absolute inset-0 bg-brand-900/30 backdrop-blur-[1px] flex items-center justify-center">
@@ -626,14 +661,14 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
               2
             </span>
             <div>
-              <h2 className="text-base font-bold text-surface-900">Campaign Details & Trigger</h2>
+              <h2 className="text-base font-bold text-surface-900">Automation Details & Trigger</h2>
               <p className="text-xs text-surface-500">Name your automation and pick the keyword that triggers it.</p>
             </div>
           </div>
 
           <div className="space-y-2 pb-2 border-b border-surface-100">
             <label className="block text-xs font-bold text-surface-800">
-              Campaign Name: <span className="text-rose-500">*</span>
+              Automation Name: <span className="text-rose-500">*</span>
             </label>
             <input
               type="text"
@@ -649,48 +684,106 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
             </p>
           </div>
 
-          <div className="space-y-3">
-            <label className="block text-xs font-bold text-surface-800">
-              When a follower comments this keyword: <span className="text-rose-500">*</span>
-            </label>
-            <div className="relative">
-              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-surface-400 font-mono font-bold">
-                #
-              </span>
-              <input
-                type="text"
-                required
-                maxLength={64}
-                value={keyword}
-                onChange={(e) => setKeyword(e.target.value.toUpperCase().replace(/\s+/g, ''))}
-                placeholder="e.g. LINK, GUIDE, PROMO"
-                className="w-full pl-8 pr-4 py-2.5 rounded-xl bg-white border border-surface-200 text-surface-900 text-xs font-mono font-bold uppercase tracking-wider focus:outline-none focus:ring-4 focus:ring-brand-500/10 focus:border-brand-500 transition-all shadow-xs"
-              />
-            </div>
+          {/* Feature Toggle: Send DM on Any Comment */}
+          <div className={`p-4 sm:p-5 rounded-2xl border transition-all ${
+            matchAllComments
+              ? 'bg-violet-50/80 border-violet-300 ring-2 ring-violet-500/20 shadow-xs'
+              : 'bg-surface-50 border-surface-200'
+          }`}>
+            <div className="flex items-start justify-between gap-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-surface-900">
+                    Send DM on Any Comment (No Keyword Required)
+                  </span>
+                  {matchAllComments && (
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider bg-violet-600 text-white px-2 py-0.5 rounded-full shadow-xs">
+                      Active
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-surface-600 leading-relaxed">
+                  Automatically deliver this DM whenever anyone comments on this post, with no specific keyword match required.
+                </p>
+              </div>
 
-            {/* Quick Suggestion Pills */}
-            <div className="flex items-center gap-1.5 flex-wrap pt-1">
-              <span className="text-[11px] font-medium text-surface-400 mr-1">Quick Picks:</span>
-              {SUGGESTED_KEYWORDS.map((sug) => (
-                <button
-                  key={sug}
-                  type="button"
-                  onClick={() => setKeyword(sug)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-mono font-semibold transition-all cursor-pointer ${
-                    keyword === sug
-                      ? 'bg-brand-600 text-white shadow-xs'
-                      : 'bg-surface-100 text-surface-600 hover:bg-surface-200 hover:text-surface-900'
+              {/* Accessible Toggle Button */}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={matchAllComments}
+                onClick={() => setMatchAllComments(!matchAllComments)}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-4 focus:ring-violet-500/20 ${
+                  matchAllComments ? 'bg-violet-600' : 'bg-surface-300'
+                }`}
+              >
+                <span className="sr-only">Send DM on any comment</span>
+                <span
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
+                    matchAllComments ? 'translate-x-5' : 'translate-x-0'
                   }`}
-                >
-                  #{sug}
-                </button>
-              ))}
+                />
+              </button>
             </div>
-
-            <p className="text-[11px] text-surface-500">
-              Drop Autopilot detects this keyword inside any follower comment (e.g. &quot;Send me the link please&quot; triggers <strong className="text-surface-800">{keyword || 'LINK'}</strong>).
-            </p>
           </div>
+
+          {matchAllComments ? (
+            <div className="p-4 rounded-xl bg-violet-100/60 border border-violet-200/90 flex items-start gap-3 animate-fade-in text-xs text-violet-900">
+              <CheckCircle2Icon className="w-4 h-4 text-violet-600 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="font-bold">Trigger keyword matching is disabled for this automation.</p>
+                <p className="text-[11px] text-violet-700 leading-relaxed">
+                  Every comment received on this post will immediately trigger your DM response and lead capture. Followers don&apos;t have to remember or type any specific keyword.
+                </p>
+                <p className="text-[10px] text-violet-600/90 font-medium pt-0.5">
+                  💡 <strong>Engagement Tip:</strong> Because this triggers for any comment (including casual emojis), keep your reply message friendly and conversational.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3 animate-fade-in">
+              <label className="block text-xs font-bold text-surface-800">
+                When a follower comments this keyword: <span className="text-rose-500">*</span>
+              </label>
+              <div className="relative">
+                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-surface-400 font-mono font-bold">
+                  #
+                </span>
+                <input
+                  type="text"
+                  required={!matchAllComments}
+                  maxLength={64}
+                  value={keyword}
+                  onChange={(e) => setKeyword(e.target.value.toUpperCase().replace(/\s+/g, ''))}
+                  placeholder="e.g. LINK, GUIDE, PROMO"
+                  className="w-full pl-8 pr-4 py-2.5 rounded-xl bg-white border border-surface-200 text-surface-900 text-xs font-mono font-bold uppercase tracking-wider focus:outline-none focus:ring-4 focus:ring-brand-500/10 focus:border-brand-500 transition-all shadow-xs"
+                />
+              </div>
+
+              {/* Quick Suggestion Pills */}
+              <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                <span className="text-[11px] font-medium text-surface-400 mr-1">Quick Picks:</span>
+                {SUGGESTED_KEYWORDS.map((sug) => (
+                  <button
+                    key={sug}
+                    type="button"
+                    onClick={() => setKeyword(sug)}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-mono font-semibold transition-all cursor-pointer ${
+                      keyword === sug
+                        ? 'bg-brand-600 text-white shadow-xs'
+                        : 'bg-surface-100 text-surface-600 hover:bg-surface-200 hover:text-surface-900'
+                    }`}
+                  >
+                    #{sug}
+                  </button>
+                ))}
+              </div>
+
+              <p className="text-[11px] text-surface-500">
+                Drop Autopilot detects this keyword inside any follower comment (e.g. &quot;Send me the link please&quot; triggers <strong className="text-surface-800">{keyword || 'LINK'}</strong>).
+              </p>
+            </div>
+          )}
         </div>
 
         {/* Step 3: Reply Message & Link */}
@@ -952,23 +1045,36 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
           >
             Cancel
           </Link>
-          <button
-            type="submit"
-            disabled={isSubmitting}
-            className="w-full sm:w-auto btn-brand py-3 px-6 text-xs sm:text-sm font-bold shadow-brand-md"
-          >
-            {isSubmitting ? (
-              <>
-                <RefreshCwIcon className="w-4 h-4 animate-spin" />
-                <span>Launching Campaign...</span>
-              </>
-            ) : (
-              <>
-                <SendIcon className="w-4 h-4" />
-                <span>Launch Automation</span>
-              </>
-            )}
-          </button>
+          {selectedPostExistingCampaign ? (
+            <div className="w-full sm:w-auto flex flex-col items-center sm:items-end gap-1">
+              <button
+                type="button"
+                disabled
+                className="w-full sm:w-auto btn-secondary py-3 px-6 text-xs sm:text-sm font-bold opacity-75 cursor-not-allowed border-amber-300 text-amber-900 bg-amber-50"
+              >
+                <span>Post Already Has an Automation</span>
+              </button>
+              <span className="text-[10px] text-amber-700">Delete the existing automation first to replace it</span>
+            </div>
+          ) : (
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              className="w-full sm:w-auto btn-brand py-3 px-6 text-xs sm:text-sm font-bold shadow-brand-md"
+            >
+              {isSubmitting ? (
+                <>
+                  <RefreshCwIcon className="w-4 h-4 animate-spin" />
+                  <span>Launching Automation...</span>
+                </>
+              ) : (
+                <>
+                  <SendIcon className="w-4 h-4" />
+                  <span>Launch Automation</span>
+                </>
+              )}
+            </button>
+          )}
         </div>
       </div>
 
@@ -988,6 +1094,7 @@ export default function CampaignBuilder({ initialMedia = [] }: CampaignBuilderPr
           {/* Authentic Instagram Mobile DM Simulator */}
           <InstagramDmMockup
             triggerKeyword={keyword}
+            matchAllComments={matchAllComments}
             replyMessage={replyMessage}
             replyLink={replyLink}
             postThumbnail={selectedMedia?.thumbnail_url || selectedMedia?.media_url}

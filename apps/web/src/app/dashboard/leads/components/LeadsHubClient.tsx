@@ -31,6 +31,7 @@ interface LeadsHubClientProps {
     trigger_keyword: string;
     trigger_post_thumbnail_url: string | null;
     lead_capture_enabled?: boolean | null;
+    match_all_comments?: boolean | null;
   }>;
 }
 
@@ -64,7 +65,9 @@ export default function LeadsHubClient({
       const matchIg = lead.ig_username?.toLowerCase().includes(q);
       const campaignName = lead.campaigns?.name || lead.campaign_name;
       const matchCampaignName = campaignName?.toLowerCase().includes(q);
-      const matchKeyword = lead.campaigns?.trigger_keyword?.toLowerCase().includes(q);
+      const matchKeyword = lead.campaigns?.match_all_comments
+        ? 'any comment'.includes(q)
+        : lead.campaigns?.trigger_keyword?.toLowerCase().includes(q);
 
       return Boolean(matchName || matchEmail || matchPhone || matchIg || matchCampaignName || matchKeyword);
     });
@@ -142,7 +145,7 @@ export default function LeadsHubClient({
             className="btn-brand inline-flex items-center gap-1.5 py-2 px-4 text-xs font-bold shadow-brand-sm"
           >
             <PlusIcon className="w-3.5 h-3.5" />
-            <span>New Campaign</span>
+            <span>New Automation</span>
           </Link>
         </div>
       </div>
@@ -203,11 +206,11 @@ export default function LeadsHubClient({
             <div className="text-2xl font-extrabold text-surface-900 font-mono">
               {activeLeadCampaignsCount}
               <span className="text-sm font-normal text-surface-400 font-sans ml-1">
-                / {campaigns.length} campaigns
+                / {campaigns.length} automations
               </span>
             </div>
             <p className="text-xs text-surface-500 mt-1">
-              Campaigns actively asking for leads
+              Automations actively asking for leads
             </p>
           </div>
         </div>
@@ -234,10 +237,14 @@ export default function LeadsHubClient({
             onChange={(e) => setSelectedCampaign(e.target.value)}
             className="px-3 py-2 bg-surface-50 border border-surface-200 rounded-xl text-xs font-semibold text-surface-700 focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 transition-all cursor-pointer"
           >
-            <option value="all">All Campaigns ({leads.length})</option>
+            <option value="all">All Automations ({leads.length})</option>
             {campaigns.map((camp) => (
               <option key={camp.id} value={camp.id}>
-                {camp.name ? `${camp.name} (#${camp.trigger_keyword})` : `#${camp.trigger_keyword}`}
+                {camp.name
+                  ? `${camp.name} (${camp.match_all_comments ? 'Any Comment' : `#${camp.trigger_keyword}`})`
+                  : camp.match_all_comments
+                  ? 'Any Comment'
+                  : `#${camp.trigger_keyword}`}
               </option>
             ))}
           </select>
@@ -255,7 +262,7 @@ export default function LeadsHubClient({
               No Leads Captured Yet
             </h3>
             <p className="text-xs text-surface-500 leading-relaxed">
-              When you create a campaign, toggle on <strong>Collect Leads in DM</strong>. AutoDM will ask your commenters for their email or phone number in direct Instagram DM before releasing the link.
+              When you create an automation, toggle on <strong>Collect Leads in DM</strong>. AutoDM will ask your commenters for their email or phone number in direct Instagram DM before releasing the link.
             </p>
           </div>
           <div className="pt-2">
@@ -264,7 +271,7 @@ export default function LeadsHubClient({
               className="btn-brand inline-flex items-center gap-1.5 py-2 px-5 text-xs font-bold"
             >
               <PlusIcon className="w-4 h-4" />
-              <span>Create a Lead Campaign</span>
+              <span>Create a Lead Automation</span>
             </Link>
           </div>
         </div>
@@ -293,7 +300,7 @@ export default function LeadsHubClient({
                   <th className="px-6 py-3.5">Lead / Contact</th>
                   <th className="px-6 py-3.5">Email</th>
                   <th className="px-6 py-3.5">Phone</th>
-                  <th className="px-6 py-3.5">Campaign Trigger</th>
+                  <th className="px-6 py-3.5">Automation Trigger</th>
                   <th className="px-6 py-3.5">Captured</th>
                   <th className="px-6 py-3.5 text-right">Action</th>
                 </tr>
@@ -421,9 +428,15 @@ export default function LeadsHubClient({
                                 {lead.campaigns?.name || lead.campaign_name}
                               </div>
                             )}
-                            <span className="badge bg-surface-100 text-surface-700 border border-surface-200 text-[10px] font-mono font-bold">
-                              #{lead.campaigns?.trigger_keyword || 'CAMPAIGN'}
-                            </span>
+                            {lead.campaigns?.match_all_comments ? (
+                              <span className="badge bg-purple-50 text-purple-700 border border-purple-200 text-[10px] font-bold">
+                                💬 Any Comment
+                              </span>
+                            ) : (
+                              <span className="badge bg-surface-100 text-surface-700 border border-surface-200 text-[10px] font-mono font-bold">
+                                #{lead.campaigns?.trigger_keyword || 'AUTOMATION'}
+                              </span>
+                            )}
                           </div>
                         </div>
                       </td>

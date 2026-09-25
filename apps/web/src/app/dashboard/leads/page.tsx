@@ -28,6 +28,7 @@ export default async function LeadsPage() {
     trigger_keyword: c.trigger_keyword,
     trigger_post_thumbnail_url: c.trigger_post_thumbnail_url,
     lead_capture_enabled: Boolean(c.lead_capture_enabled),
+    match_all_comments: Boolean(c.match_all_comments),
   }));
 
   return (

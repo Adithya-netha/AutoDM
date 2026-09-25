@@ -7,6 +7,7 @@ import { revalidatePath } from 'next/cache';
 import { fetchRecentMedia, fetchRecentMediaDeep } from '@/lib/ig-media';
 import { getWebRedis, ensureConnected } from '@/lib/redis';
 import { checkUserActionRateLimit } from '@/lib/rate-limit';
+import { sanitizeUserFacingError } from '@/lib/error-utils';
 
 // Instagram media ids are alphanumeric with dashes/underscores; validating
 // keeps them safe for use inside Redis cache keys and Graph API paths.
@@ -35,27 +36,32 @@ async function invalidateCampaignCache(campaignId: string, mediaId?: string) {
 export async function getRecentMedia(
   limit: number = 24
 ): Promise<{ media?: MediaItem[]; nextCursor?: string; error?: string }> {
-  const cookieStore = await cookies();
-  const supabase = createNextServerClient(cookieStore);
+  try {
+    const cookieStore = await cookies();
+    const supabase = createNextServerClient(cookieStore);
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
 
-  if (!user) {
-    return { error: 'Unauthorized. Please sign in.' };
+    if (!user) {
+      return { error: 'Unauthorized. Please sign in.' };
+    }
+
+    const rateLimit = await checkUserActionRateLimit(user.id, 'ig_media', 30, 60);
+    if (!rateLimit.allowed) {
+      return { error: rateLimit.error };
+    }
+
+    const res = await fetchRecentMedia(user.id, limit);
+    if (res.error) {
+      return { error: sanitizeUserFacingError(res.error, 'Failed to load posts from Instagram.') };
+    }
+    return { media: res.media, nextCursor: res.nextCursor };
+  } catch (err: unknown) {
+    console.error('getRecentMedia exception:', err);
+    return { error: sanitizeUserFacingError(err, 'Failed to load posts from Instagram.') };
   }
-
-  const rateLimit = await checkUserActionRateLimit(user.id, 'ig_media', 30, 60);
-  if (!rateLimit.allowed) {
-    return { error: rateLimit.error };
-  }
-
-  const res = await fetchRecentMedia(user.id, limit);
-  if (res.error) {
-    return { error: res.error };
-  }
-  return { media: res.media, nextCursor: res.nextCursor };
 }
 
 /**
@@ -67,23 +73,32 @@ export async function getRecentMediaPage(
   limit: number = 24,
   cursor?: string
 ): Promise<{ media?: MediaItem[]; nextCursor?: string; error?: string }> {
-  const cookieStore = await cookies();
-  const supabase = createNextServerClient(cookieStore);
+  try {
+    const cookieStore = await cookies();
+    const supabase = createNextServerClient(cookieStore);
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
 
-  if (!user) {
-    return { error: 'Unauthorized. Please sign in.' };
+    if (!user) {
+      return { error: 'Unauthorized. Please sign in.' };
+    }
+
+    const rateLimit = await checkUserActionRateLimit(user.id, 'ig_media', 30, 60);
+    if (!rateLimit.allowed) {
+      return { error: rateLimit.error };
+    }
+
+    const res = await fetchRecentMedia(user.id, limit, cursor || undefined);
+    if (res.error) {
+      return { error: sanitizeUserFacingError(res.error, 'Failed to load posts from Instagram.') };
+    }
+    return res;
+  } catch (err: unknown) {
+    console.error('getRecentMediaPage exception:', err);
+    return { error: sanitizeUserFacingError(err, 'Failed to load posts from Instagram.') };
   }
-
-  const rateLimit = await checkUserActionRateLimit(user.id, 'ig_media', 30, 60);
-  if (!rateLimit.allowed) {
-    return { error: rateLimit.error };
-  }
-
-  return fetchRecentMedia(user.id, limit, cursor || undefined);
 }
 
 /**
@@ -92,80 +107,85 @@ export async function getRecentMediaPage(
  * Checks the Redis-cached media page first, then falls back to a live Graph API fetch.
  */
 export async function resolveInstagramPost(urlOrInput: string): Promise<{ media?: MediaItem; error?: string }> {
-  const input = urlOrInput.trim();
-  if (!input) {
-    return { error: 'Please enter an Instagram post URL or shortcode.' };
-  }
-
-  // Extract shortcode if URL was provided (e.g. instagram.com/p/ABC123xyz or instagram.com/reel/ABC123xyz)
-  const shortcodeMatch = input.match(/(?:p|reel|reels|tv)\/([A-Za-z0-9_-]+)/);
-  const targetShortcode = shortcodeMatch ? shortcodeMatch[1] : input;
-
-  const cookieStore = await cookies();
-  const supabase = createNextServerClient(cookieStore);
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    return { error: 'Unauthorized' };
-  }
-
-  // Deep resolution fans out to several Graph API pages — throttle hardest
-  const rateLimit = await checkUserActionRateLimit(user.id, 'ig_resolve', 10, 60);
-  if (!rateLimit.allowed) {
-    return { error: rateLimit.error };
-  }
-
-  // Cache lookup for previously resolved posts (positive 300s / negative 30s).
-  // M1: key is scoped per user — media belongs to one creator's account.
-  const redis = getWebRedis();
-  const cacheKey = `cache:ig_post:${user.id}:${targetShortcode}`;
-  if (redis) {
-    try {
-      await ensureConnected(redis);
-      const cached = await redis.get(cacheKey);
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        // Negative cache entry — recently searched and not found
-        if (parsed === null) {
-          return {
-            error:
-              'Could not find this post in your recent posts/reels. Make sure it was published on your connected Instagram account.',
-          };
-        }
-        return { media: parsed };
-      }
-    } catch {
-      // Continue to resolve from API
+  try {
+    const input = urlOrInput.trim();
+    if (!input) {
+      return { error: 'Please enter an Instagram post URL or shortcode.' };
     }
-  }
 
-  // Pull a deep window of recent media (cache-first, then live)
-  const mediaResult = await fetchRecentMediaDeep(user.id, 100);
+    // Extract shortcode if URL was provided (e.g. instagram.com/p/ABC123xyz or instagram.com/reel/ABC123xyz)
+    const shortcodeMatch = input.match(/(?:p|reel|reels|tv)\/([A-Za-z0-9_-]+)/);
+    const targetShortcode = shortcodeMatch ? shortcodeMatch[1] : input;
 
-  if (mediaResult.error || !mediaResult.media) {
-    return { error: mediaResult.error || 'Failed to load Instagram media.' };
-  }
+    const cookieStore = await cookies();
+    const supabase = createNextServerClient(cookieStore);
 
-  const match = findMediaMatch(mediaResult.media, input, targetShortcode);
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
 
-  if (match) {
+    if (!user) {
+      return { error: 'Unauthorized' };
+    }
+
+    // Deep resolution fans out to several Graph API pages — throttle hardest
+    const rateLimit = await checkUserActionRateLimit(user.id, 'ig_resolve', 10, 60);
+    if (!rateLimit.allowed) {
+      return { error: rateLimit.error };
+    }
+
+    // Cache lookup for previously resolved posts (positive 300s / negative 30s).
+    // M1: key is scoped per user — media belongs to one creator's account.
+    const redis = getWebRedis();
+    const cacheKey = `cache:ig_post:${user.id}:${targetShortcode}`;
     if (redis) {
-      await redis.set(cacheKey, JSON.stringify(match), 'EX', 300).catch(() => {});
+      try {
+        await ensureConnected(redis);
+        const cached = await redis.get(cacheKey);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          // Negative cache entry — recently searched and not found
+          if (parsed === null) {
+            return {
+              error:
+                'Could not find this post in your recent posts/reels. Make sure it was published on your connected Instagram account.',
+            };
+          }
+          return { media: parsed };
+        }
+      } catch {
+        // Continue to resolve from API
+      }
     }
-    return { media: match };
-  }
 
-  // Negative-cache briefly so rapid retries don't hammer the Graph API
-  if (redis) {
-    await redis.set(cacheKey, JSON.stringify(null), 'EX', 30).catch(() => {});
-  }
+    // Pull a deep window of recent media (cache-first, then live)
+    const mediaResult = await fetchRecentMediaDeep(user.id, 100);
 
-  return {
-    error: 'Could not find this post in your recent posts/reels. Make sure it was published on your connected Instagram account.',
-  };
+    if (mediaResult.error || !mediaResult.media) {
+      return { error: sanitizeUserFacingError(mediaResult.error, 'Failed to load Instagram media.') };
+    }
+
+    const match = findMediaMatch(mediaResult.media, input, targetShortcode);
+
+    if (match) {
+      if (redis) {
+        await redis.set(cacheKey, JSON.stringify(match), 'EX', 300).catch(() => {});
+      }
+      return { media: match };
+    }
+
+    // Negative-cache briefly so rapid retries don't hammer the Graph API
+    if (redis) {
+      await redis.set(cacheKey, JSON.stringify(null), 'EX', 30).catch(() => {});
+    }
+
+    return {
+      error: 'Could not find this post in your recent posts/reels. Make sure it was published on your connected Instagram account.',
+    };
+  } catch (err: unknown) {
+    console.error('resolveInstagramPost exception:', err);
+    return { error: sanitizeUserFacingError(err, 'Failed to resolve Instagram post.') };
+  }
 }
 
 /** Extracts the post/reel shortcode from an Instagram permalink
@@ -194,7 +214,8 @@ function findMediaMatch(mediaList: MediaItem[], rawInput: string, targetShortcod
  * Validates plan limits (e.g. Free tier 1 active campaign max) and inputs.
  */
 export async function createCampaign(input: CreateCampaignInput): Promise<{ success?: boolean; error?: string; campaignId?: string }> {
-  const cookieStore = await cookies();
+  try {
+    const cookieStore = await cookies();
   const supabase = createNextServerClient(cookieStore);
 
   const {
@@ -211,6 +232,7 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
     return { error: 'Campaign name is required (between 2 and 80 characters).' };
   }
 
+  const matchAllComments = Boolean(input.match_all_comments);
   const triggerKeyword = input.trigger_keyword?.trim();
   const replyMessage = input.reply_message?.trim();
   const replyLink = input.reply_link?.trim() || null;
@@ -224,8 +246,10 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
     return { error: 'Invalid post selection. Please pick the post again from your feed.' };
   }
 
-  if (!triggerKeyword || triggerKeyword.length < 2 || triggerKeyword.length > 64) {
-    return { error: 'Trigger keyword must be between 2 and 64 characters.' };
+  if (!matchAllComments) {
+    if (!triggerKeyword || triggerKeyword.length < 2 || triggerKeyword.length > 64) {
+      return { error: 'Trigger keyword must be between 2 and 64 characters.' };
+    }
   }
 
   if (!replyMessage || replyMessage.length === 0 || replyMessage.length > 1000) {
@@ -245,6 +269,20 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
     }
   }
 
+
+  // 1b. Strictly ensure the post does not already have an automation
+  const { data: existingPostCampaign } = await supabase
+    .from('campaigns')
+    .select('name')
+    .eq('user_id', user.id)
+    .eq('trigger_post_id', triggerPostId)
+    .maybeSingle();
+
+  if (existingPostCampaign) {
+    return {
+      error: `This post already has an automation ("${existingPostCampaign.name}"). Each post can only have one automation. Please delete the existing automation first before creating a new one on this post.`,
+    };
+  }
 
   // 2. Fetch user's subscription & active campaigns count for plan cap enforcement
   const subPromise = supabase.from('subscriptions').select('plan, status, max_campaigns, max_sends_per_month, custom_plan_name').eq('user_id', user.id).maybeSingle();
@@ -284,6 +322,7 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
   const leadAskName = Boolean(input.lead_ask_name);
   const leadPromptMessage = input.lead_prompt_message?.trim() || null;
   const leadSuccessMessage = input.lead_success_message?.trim() || null;
+  const resolvedKeyword = matchAllComments ? (triggerKeyword || 'ALL') : triggerKeyword!;
 
   // 3. Atomically insert the campaign via RPC (prevents race condition / TOCTOU bypass)
   const { data: campaignId, error: rpcError } = await supabase.rpc('create_campaign_atomic', {
@@ -293,7 +332,7 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
     p_trigger_post_id: triggerPostId,
     p_trigger_post_permalink: input.trigger_post_permalink || undefined,
     p_trigger_post_thumbnail_url: input.trigger_post_thumbnail_url || undefined,
-    p_trigger_keyword: triggerKeyword,
+    p_trigger_keyword: resolvedKeyword,
     p_reply_message: replyMessage,
     p_reply_link: replyLink || undefined,
     p_follow_gate_enabled: followGateEnabled,
@@ -303,10 +342,16 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
     p_lead_ask_name: leadAskName,
     p_lead_prompt_message: leadPromptMessage || undefined,
     p_lead_success_message: leadSuccessMessage || undefined,
+    p_match_all_comments: matchAllComments,
   });
 
 
   if (rpcError) {
+    if (rpcError.message?.includes('POST_ALREADY_AUTOMATED')) {
+      return {
+        error: 'This post already has an automation. Each post can only have one automation. Please delete the existing automation before creating a new one.',
+      };
+    }
     if (rpcError.message?.includes('DUPLICATE_CAMPAIGN_NAME')) {
       return {
         error: `You already have an automation named "${name}". Please choose a different name.`,
@@ -321,10 +366,13 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
     return { error: 'Failed to create campaign in database. Please try again.' };
   }
 
-  await invalidateCampaignCache(campaignId, triggerPostId);
-  revalidatePath('/dashboard');
-  return { success: true, campaignId };
-
+    await invalidateCampaignCache(campaignId, triggerPostId);
+    revalidatePath('/dashboard');
+    return { success: true, campaignId };
+  } catch (err: unknown) {
+    console.error('createCampaign exception:', err);
+    return { error: sanitizeUserFacingError(err, 'Failed to create automation. Please try again.') };
+  }
 }
 
 /**
@@ -332,110 +380,135 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
  * Current status is read from the database — never trusted from the client.
  */
 export async function toggleCampaignStatus(campaignId: string): Promise<{ success?: boolean; error?: string }> {
-  const cookieStore = await cookies();
-  const supabase = createNextServerClient(cookieStore);
+  try {
+    const cookieStore = await cookies();
+    const supabase = createNextServerClient(cookieStore);
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
 
-  if (!user) {
-    return { error: 'Unauthorized' };
-  }
-
-  const { data: campaign } = await supabase
-    .from('campaigns')
-    .select('status, trigger_post_id')
-    .eq('id', campaignId)
-    .eq('user_id', user.id)
-    .maybeSingle();
-
-  if (!campaign) {
-    return { error: 'Campaign not found.' };
-  }
-
-  const nextStatus = campaign.status === 'active' ? 'paused' : 'active';
-
-  // Enforce plan campaign limits when activating a paused campaign
-  if (nextStatus === 'active') {
-    const [subRes, activeCountRes] = await Promise.all([
-      supabase
-        .from('subscriptions')
-        .select('plan, status, max_campaigns, custom_plan_name')
-        .eq('user_id', user.id)
-        .maybeSingle(),
-      supabase
-        .from('campaigns')
-        .select('*', { count: 'exact', head: true })
-        .eq('user_id', user.id)
-        .eq('status', 'active'),
-    ]);
-
-    const effectivePlan = getEffectivePlan(subRes.data);
-    const activeCount = activeCountRes.count || 0;
-
-    if (effectivePlan.maxCampaigns !== null && activeCount >= effectivePlan.maxCampaigns) {
-      return {
-        error: `You have reached the ${effectivePlan.name} plan limit of ${effectivePlan.maxCampaigns} active campaign${effectivePlan.maxCampaigns === 1 ? '' : 's'}. Pause an existing active campaign or upgrade your plan!`,
-      };
+    if (!user) {
+      return { error: 'Unauthorized' };
     }
-  }
 
-  const { data: updated, error } = await supabase
-    .from('campaigns')
-    .update({ status: nextStatus, updated_at: new Date().toISOString() })
-    .eq('id', campaignId)
-    .eq('user_id', user.id)
-    .select('trigger_post_id')
-    .maybeSingle();
+    const { data: campaign } = await supabase
+      .from('campaigns')
+      .select('status, trigger_post_id, match_all_comments')
+      .eq('id', campaignId)
+      .eq('user_id', user.id)
+      .maybeSingle();
 
-  if (error) {
-    // M2: the DB trigger enforces the active cap even on direct updates —
-    // surface its limit message instead of a generic failure.
-    if (error.message?.includes('PLAN_LIMIT_REACHED')) {
-      return {
-        error: `You have reached your plan's active campaign limit. Pause another campaign or upgrade your plan!`,
-      };
+    if (!campaign) {
+      return { error: 'Automation not found.' };
     }
-    console.error('Failed to toggle campaign status:', error);
-    return { error: 'Failed to update campaign status.' };
-  }
 
-  await invalidateCampaignCache(campaignId, updated?.trigger_post_id);
-  revalidatePath('/dashboard');
-  return { success: true };
+    const nextStatus = campaign.status === 'active' ? 'paused' : 'active';
+
+    // Enforce plan campaign limits and prevent duplicate catch-all automations when activating
+    if (nextStatus === 'active') {
+      if (campaign.match_all_comments) {
+        const { data: existingMatchAll } = await supabase
+          .from('campaigns')
+          .select('id, name')
+          .eq('trigger_post_id', campaign.trigger_post_id)
+          .eq('match_all_comments', true)
+          .eq('status', 'active')
+          .neq('id', campaignId)
+          .maybeSingle();
+
+        if (existingMatchAll) {
+          return {
+            error: `Another active automation on this post ("${existingMatchAll.name || 'Any Comment'}") is already sending DMs for all comments. Please pause it first.`,
+          };
+        }
+      }
+
+      const [subRes, activeCountRes] = await Promise.all([
+        supabase
+          .from('subscriptions')
+          .select('plan, status, max_campaigns, custom_plan_name')
+          .eq('user_id', user.id)
+          .maybeSingle(),
+        supabase
+          .from('campaigns')
+          .select('*', { count: 'exact', head: true })
+          .eq('user_id', user.id)
+          .eq('status', 'active'),
+      ]);
+
+      const effectivePlan = getEffectivePlan(subRes.data);
+      const activeCount = activeCountRes.count || 0;
+
+      if (effectivePlan.maxCampaigns !== null && activeCount >= effectivePlan.maxCampaigns) {
+        return {
+          error: `You have reached the ${effectivePlan.name} plan limit of ${effectivePlan.maxCampaigns} active automation${effectivePlan.maxCampaigns === 1 ? '' : 's'}. Pause an existing active automation or upgrade your plan!`,
+        };
+      }
+    }
+
+    const { data: updated, error } = await supabase
+      .from('campaigns')
+      .update({ status: nextStatus, updated_at: new Date().toISOString() })
+      .eq('id', campaignId)
+      .eq('user_id', user.id)
+      .select('trigger_post_id')
+      .maybeSingle();
+
+    if (error) {
+      if (error.message?.includes('PLAN_LIMIT_REACHED')) {
+        return {
+          error: `You have reached your plan's active automation limit. Pause another automation or upgrade your plan!`,
+        };
+      }
+      console.error('Failed to toggle campaign status:', error);
+      return { error: 'Failed to update automation status.' };
+    }
+
+    await invalidateCampaignCache(campaignId, updated?.trigger_post_id);
+    revalidatePath('/dashboard');
+    return { success: true };
+  } catch (err: unknown) {
+    console.error('toggleCampaignStatus exception:', err);
+    return { error: sanitizeUserFacingError(err, 'Failed to update automation status.') };
+  }
 }
 
 /**
  * Deletes a campaign.
  */
 export async function deleteCampaign(campaignId: string): Promise<{ success?: boolean; error?: string }> {
-  const cookieStore = await cookies();
-  const supabase = createNextServerClient(cookieStore);
+  try {
+    const cookieStore = await cookies();
+    const supabase = createNextServerClient(cookieStore);
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
 
-  if (!user) {
-    return { error: 'Unauthorized' };
+    if (!user) {
+      return { error: 'Unauthorized' };
+    }
+
+    const { data: deleted, error } = await supabase
+      .from('campaigns')
+      .delete()
+      .eq('id', campaignId)
+      .eq('user_id', user.id)
+      .select('trigger_post_id')
+      .maybeSingle();
+
+    if (error) {
+      console.error('Failed to delete campaign:', error);
+      return { error: 'Failed to delete automation.' };
+    }
+
+    await invalidateCampaignCache(campaignId, deleted?.trigger_post_id);
+    revalidatePath('/dashboard');
+    return { success: true };
+  } catch (err: unknown) {
+    console.error('deleteCampaign exception:', err);
+    return { error: sanitizeUserFacingError(err, 'Failed to delete automation.') };
   }
-
-  const { data: deleted, error } = await supabase
-    .from('campaigns')
-    .delete()
-    .eq('id', campaignId)
-    .eq('user_id', user.id)
-    .select('trigger_post_id')
-    .maybeSingle();
-
-  if (error) {
-    console.error('Failed to delete campaign:', error);
-    return { error: 'Failed to delete campaign.' };
-  }
-
-  await invalidateCampaignCache(campaignId, deleted?.trigger_post_id);
-  revalidatePath('/dashboard');
-  return { success: true };
 }
 

@@ -9,26 +9,16 @@ import {
   AlertTriangleIcon,
 } from '@/components/icons';
 import BrandLogo from '@/components/BrandLogo';
+import { sanitizeUserFacingError, isStaleDeploymentError } from '@/lib/error-utils';
 
 function formatResetErrorMessage(err: unknown): string {
-  if (err instanceof Error) {
-    const msg = err.message || '';
-    if (
-      msg.includes('Failed to find Server Action') ||
-      msg.includes('older or newer deployment') ||
-      msg.includes('failed-to-find-server-action')
-    ) {
-      setTimeout(() => {
-        window.location.reload();
-      }, 1200);
-      return 'A new update was deployed. Refreshing the page…';
-    }
-    if (msg.includes('https://nextjs.org') || msg.includes('digest:')) {
-      return 'An unexpected network error occurred. Please try again.';
-    }
-    return msg;
+  if (isStaleDeploymentError(err)) {
+    setTimeout(() => {
+      window.location.reload();
+    }, 1200);
+    return 'A new update was deployed. Refreshing the page…';
   }
-  return 'An unexpected error occurred. Please try again.';
+  return sanitizeUserFacingError(err);
 }
 
 export default function ResetPasswordPage() {
@@ -62,7 +52,7 @@ export default function ResetPasswordPage() {
       const res = await updateUserPassword(password);
       if (res?.error) {
         setStatus('error');
-        setErrorMessage(res.error);
+        setErrorMessage(sanitizeUserFacingError(res.error));
       } else if (res?.success) {
         setStatus('success');
         setSuccessMessage('Password updated successfully! Redirecting to your dashboard…');

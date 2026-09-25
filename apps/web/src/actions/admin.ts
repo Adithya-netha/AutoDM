@@ -5,6 +5,7 @@ import { createServiceClient, createNextServerClient } from '@AutoDM/db';
 import { cookies } from 'next/headers';
 import { revalidatePath } from 'next/cache';
 import { isUserAdmin, invalidatePlanConfigsCache, invalidateSystemSettingsCache } from '@/lib/admin';
+import { sanitizeUserFacingError } from '@/lib/error-utils';
 import type { PlanKey } from '@AutoDM/shared';
 
 async function assertAdminCaller() {
@@ -78,37 +79,43 @@ export async function savePlanConfigAction(
     discount_percent: number;
   }
 ) {
-  await assertAdminCaller();
+  try {
+    await assertAdminCaller();
 
-  const validationError = validatePlanConfigUpdates(updates);
-  if (validationError) {
-    return { success: false, error: validationError };
+    const validationError = validatePlanConfigUpdates(updates);
+    if (validationError) {
+      return { success: false, error: validationError };
+    }
+
+    const supabase = createServiceClient();
+    const { error } = await supabase
+      .from('plan_configs')
+      .update({
+        max_campaigns: updates.max_campaigns,
+        max_sends_per_month: updates.max_sends_per_month,
+        price_inr: updates.price_inr,
+        price_usd: updates.price_usd,
+        discount_percent: updates.discount_percent,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', planId);
+
+    if (error) {
+      console.error('Failed to update plan configs:', error);
+      return { success: false, error: sanitizeUserFacingError(error.message, 'Failed to update plan configuration.') };
+    }
+
+    await invalidatePlanConfigsCache();
+    revalidatePath('/admin');
+    revalidatePath('/admin/plans');
+    revalidatePath('/dashboard');
+    revalidatePath('/');
+
+    return { success: true };
+  } catch (err: unknown) {
+    console.error('savePlanConfigAction exception:', err);
+    return { success: false, error: sanitizeUserFacingError(err, 'Failed to update plan configuration.') };
   }
-
-  const supabase = createServiceClient();
-  const { error } = await supabase
-    .from('plan_configs')
-    .update({
-      max_campaigns: updates.max_campaigns,
-      max_sends_per_month: updates.max_sends_per_month,
-      price_inr: updates.price_inr,
-      price_usd: updates.price_usd,
-      discount_percent: updates.discount_percent,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', planId);
-
-  if (error) {
-    return { success: false, error: error.message };
-  }
-
-  await invalidatePlanConfigsCache();
-  revalidatePath('/admin');
-  revalidatePath('/admin/plans');
-  revalidatePath('/dashboard');
-  revalidatePath('/');
-
-  return { success: true };
 }
 
 export async function saveSystemSettingsAction(updates: {
@@ -116,69 +123,81 @@ export async function saveSystemSettingsAction(updates: {
   commenter_window_seconds: number;
   graph_api_timeout_ms: number;
 }) {
-  await assertAdminCaller();
+  try {
+    await assertAdminCaller();
 
-  const validationError = validateSystemSettingsUpdates(updates);
-  if (validationError) {
-    return { success: false, error: validationError };
+    const validationError = validateSystemSettingsUpdates(updates);
+    if (validationError) {
+      return { success: false, error: validationError };
+    }
+
+    const supabase = createServiceClient();
+
+    const promises = [
+      supabase.from('system_settings').upsert({
+        key: 'throttle_account_per_hour',
+        value: updates.throttle_account_per_hour,
+        updated_at: new Date().toISOString(),
+      }),
+      supabase.from('system_settings').upsert({
+        key: 'commenter_window_seconds',
+        value: updates.commenter_window_seconds,
+        updated_at: new Date().toISOString(),
+      }),
+      supabase.from('system_settings').upsert({
+        key: 'graph_api_timeout_ms',
+        value: updates.graph_api_timeout_ms,
+        updated_at: new Date().toISOString(),
+      }),
+    ];
+
+    const results = await Promise.all(promises);
+    const failed = results.find((r) => r.error);
+    if (failed?.error) {
+      console.error('Failed to save system settings:', failed.error);
+      return { success: false, error: sanitizeUserFacingError(failed.error.message, 'Failed to update system settings.') };
+    }
+
+    await invalidateSystemSettingsCache();
+    revalidatePath('/admin/throttles');
+
+    return { success: true };
+  } catch (err: unknown) {
+    console.error('saveSystemSettingsAction exception:', err);
+    return { success: false, error: sanitizeUserFacingError(err, 'Failed to update system settings.') };
   }
-
-  const supabase = createServiceClient();
-
-  const promises = [
-    supabase.from('system_settings').upsert({
-      key: 'throttle_account_per_hour',
-      value: updates.throttle_account_per_hour,
-      updated_at: new Date().toISOString(),
-    }),
-    supabase.from('system_settings').upsert({
-      key: 'commenter_window_seconds',
-      value: updates.commenter_window_seconds,
-      updated_at: new Date().toISOString(),
-    }),
-    supabase.from('system_settings').upsert({
-      key: 'graph_api_timeout_ms',
-      value: updates.graph_api_timeout_ms,
-      updated_at: new Date().toISOString(),
-    }),
-  ];
-
-  const results = await Promise.all(promises);
-  const failed = results.find((r) => r.error);
-  if (failed?.error) {
-    return { success: false, error: failed.error.message };
-  }
-
-  await invalidateSystemSettingsCache();
-  revalidatePath('/admin/throttles');
-
-  return { success: true };
 }
 
 export async function overrideUserPlanAction(targetUserId: string, plan: PlanKey) {
-  await assertAdminCaller();
+  try {
+    await assertAdminCaller();
 
-  if (!UUID_PATTERN.test(targetUserId)) {
-    return { success: false, error: 'Invalid user ID format.' };
+    if (!UUID_PATTERN.test(targetUserId)) {
+      return { success: false, error: 'Invalid user ID format.' };
+    }
+    if (plan !== 'free' && plan !== 'pro' && plan !== 'max' && plan !== 'enterprise') {
+      return { success: false, error: 'Invalid plan. Must be free, pro, max, or enterprise.' };
+    }
+
+    const supabase = createServiceClient();
+    const { error } = await supabase
+      .from('subscriptions')
+      .upsert({
+        user_id: targetUserId,
+        plan,
+        status: 'active',
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'user_id' });
+
+    if (error) {
+      console.error('Failed to override user plan:', error);
+      return { success: false, error: sanitizeUserFacingError(error.message, 'Failed to update user plan.') };
+    }
+
+    revalidatePath('/admin/users');
+    return { success: true };
+  } catch (err: unknown) {
+    console.error('overrideUserPlanAction exception:', err);
+    return { success: false, error: sanitizeUserFacingError(err, 'Failed to update user plan.') };
   }
-  if (plan !== 'free' && plan !== 'pro' && plan !== 'max' && plan !== 'enterprise') {
-    return { success: false, error: 'Invalid plan. Must be free, pro, max, or enterprise.' };
-  }
-
-  const supabase = createServiceClient();
-  const { error } = await supabase
-    .from('subscriptions')
-    .upsert({
-      user_id: targetUserId,
-      plan,
-      status: 'active',
-      updated_at: new Date().toISOString(),
-    }, { onConflict: 'user_id' });
-
-  if (error) {
-    return { success: false, error: error.message };
-  }
-
-  revalidatePath('/admin/users');
-  return { success: true };
 }

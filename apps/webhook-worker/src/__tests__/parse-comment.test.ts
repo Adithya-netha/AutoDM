@@ -139,6 +139,31 @@ describe("extractCommentsFromPayload", () => {
     const comments = extractCommentsFromPayload(payload);
     expect(comments).toHaveLength(0);
   });
+
+  it("safely ignores self-comments posted by the Instagram account itself", () => {
+    const payload = {
+      object: "instagram",
+      entry: [
+        {
+          id: "IG_BIZ_ACCOUNT_ID",
+          changes: [
+            {
+              field: "comments",
+              value: {
+                id: "SELF_COMMENT_1",
+                text: "Thanks for commenting everyone!",
+                from: { id: "IG_BIZ_ACCOUNT_ID", username: "mybrand" },
+                media: { id: "MEDIA_1" },
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    const comments = extractCommentsFromPayload(payload);
+    expect(comments).toHaveLength(0);
+  });
 });
 
 describe("extractDmInteractionsFromPayload", () => {

@@ -37,7 +37,7 @@ export const COMPARISON_ROWS: CompareRow[] = [
   },
   {
     feature: 'Setup time',
-    drop: { tone: 'yes', text: '~2 minutes' },
+    drop: { tone: 'yes', text: '~1 minute' },
     many: { tone: 'partial', text: '10–30 min (flow builder)' },
     others: { tone: 'partial', text: '15+ min' },
   },
@@ -55,13 +55,13 @@ export const COMPARISON_ROWS: CompareRow[] = [
   },
   {
     feature: 'Auto-renewal / lock-in',
-    drop: { tone: 'yes', text: 'No auto-renewal, cancel anytime' },
+    drop: { tone: 'yes', text: 'No auto-renewal' },
     many: { tone: 'partial', text: 'Auto-renews monthly' },
     others: { tone: 'partial', text: 'Most auto-renew' },
   },
   {
     feature: 'Comment-to-DM focus',
-    drop: { tone: 'yes', text: 'Instagram auto DM (focused)' },
+    drop: { tone: 'yes', text: 'Perfect' },
     many: { tone: 'partial', text: 'Multi-channel (complex)' },
     others: { tone: 'partial', text: 'Varies' },
   },

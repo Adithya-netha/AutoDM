@@ -61,7 +61,7 @@ export default function DashboardNavbar({
                   : 'text-surface-600 hover:text-surface-900 hover:bg-white/50'
               }`}
             >
-              Campaigns
+              Automations
             </Link>
             <Link
               href="/dashboard/leads"
@@ -83,7 +83,7 @@ export default function DashboardNavbar({
               }`}
             >
               <PlusIcon className="w-3.5 h-3.5" />
-              New Campaign
+              New Automation
             </Link>
           </nav>
         </div>
@@ -167,7 +167,7 @@ export default function DashboardNavbar({
               pathname === '/dashboard' ? 'bg-brand-50 text-brand-700' : 'text-surface-700 hover:bg-surface-100'
             }`}
           >
-            Campaigns
+            Automations
           </Link>
           <Link
             href="/dashboard/leads"
@@ -186,7 +186,7 @@ export default function DashboardNavbar({
               pathname === '/dashboard/new' ? 'bg-brand-600 text-white' : 'text-surface-700 hover:bg-surface-100'
             }`}
           >
-            New Campaign
+            New Automation
           </Link>
 
           <div className="pt-3 mt-2 border-t border-surface-100 flex items-center justify-between">

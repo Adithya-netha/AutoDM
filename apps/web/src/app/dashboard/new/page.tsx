@@ -9,6 +9,7 @@ import {
   getDashboardSubscription,
   getDashboardIgAccount,
   getDashboardCampaignCount,
+  getDashboardCampaigns,
 } from '@/lib/dashboard-queries';
 import {
   ArrowRightIcon,
@@ -35,11 +36,12 @@ export default async function NewCampaignPage() {
   const cookieStore = await cookies();
   const regionalPlan = resolveRegionalPricing(reqHeaders, cookieStore);
 
-  const [subscription, igAccount, currentCount, planConfigs] = await Promise.all([
+  const [subscription, igAccount, currentCount, planConfigs, userCampaigns] = await Promise.all([
     getDashboardSubscription(user.id),
     getDashboardIgAccount(user.id),
     getDashboardCampaignCount(user.id),
     getDynamicPlanConfigs(),
+    getDashboardCampaigns(user.id, 200),
   ]);
 
   const isPro = isProActive(subscription);
@@ -63,7 +65,7 @@ export default async function NewCampaignPage() {
         <div className="space-y-2">
           <h1 className="text-xl font-bold text-surface-900">Instagram Account Required</h1>
           <p className="text-xs sm:text-sm text-surface-500 leading-relaxed">
-            Please connect your Instagram Professional (Creator or Business) account before creating DM campaigns.
+            Please connect your Instagram Professional (Creator or Business) account before creating DM automations.
           </p>
         </div>
         <Link
@@ -91,14 +93,14 @@ export default async function NewCampaignPage() {
           <AlertTriangleIcon className="w-8 h-8" />
         </div>
         <div className="space-y-2">
-          <h1 className="text-xl font-bold text-surface-900">Campaign Limit Reached</h1>
+          <h1 className="text-xl font-bold text-surface-900">Automation Limit Reached</h1>
           <p className="text-xs sm:text-sm text-surface-600 leading-relaxed">
-            The <strong>{effectivePlan.name} plan</strong> includes <strong>{effectivePlan.maxCampaigns} campaign{effectivePlan.maxCampaigns === 1 ? '' : 's'}</strong>. You currently have {currentCount} campaign{currentCount === 1 ? '' : 's'}.
+            The <strong>{effectivePlan.name} plan</strong> includes <strong>{effectivePlan.maxCampaigns} automation{effectivePlan.maxCampaigns === 1 ? '' : 's'}</strong>. You currently have {currentCount} automation{currentCount === 1 ? '' : 's'}.
           </p>
           <p className="text-xs text-surface-500">
             {isFree
-              ? "Upgrade to Pro for 12 campaigns and 100,005 monthly DMs, or Max for unlimited automations."
-              : "Upgrade to Max for unlimited campaigns across all your posts, reels, and product drops."}
+              ? "Upgrade to Pro for 12 automations and 100,005 monthly DMs, or Max for unlimited automations."
+              : "Upgrade to Max for unlimited automations across all your posts, reels, and product drops."}
           </p>
         </div>
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 px-4 sm:px-0">
@@ -130,6 +132,11 @@ export default async function NewCampaignPage() {
     log.warn('Server-side media pre-fetch skipped, client will load', { err });
   }
 
+  const existingCampaignsByPostId: Record<string, { id: string; name: string }> = {};
+  for (const c of userCampaigns || []) {
+    existingCampaignsByPostId[c.trigger_post_id] = { id: c.id, name: c.name };
+  }
+
   return (
     <div className="space-y-6 max-w-6xl mx-auto animate-fade-in">
       {/* Breadcrumb & Header */}
@@ -154,7 +161,10 @@ export default async function NewCampaignPage() {
         </div>
       </div>
 
-      <CampaignBuilder initialMedia={initialMedia} />
+      <CampaignBuilder
+        initialMedia={initialMedia}
+        existingCampaignsByPostId={existingCampaignsByPostId}
+      />
     </div>
   );
 }

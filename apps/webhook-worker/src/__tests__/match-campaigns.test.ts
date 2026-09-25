@@ -257,4 +257,84 @@ describe("matchAndEnqueueComments - Ingestion Matching & Deduplication Engine", 
     expect(mockRedis.del).toHaveBeenCalledWith("seen:comment:comm_lock_contention");
     expect(mockSendQueue.add).not.toHaveBeenCalled();
   });
+
+  it("matches any comment when match_all_comments is true even without keyword match", async () => {
+    const comments: ParsedComment[] = [
+      {
+        comment_id: "comm_any_1",
+        media_id: "media_any_post",
+        commenter_ig_scoped_id: "user_777",
+        text: "This is completely random text with no keyword!",
+      },
+    ];
+
+    mockSupabaseCampaigns = [
+      {
+        id: "camp_catchall",
+        trigger_post_id: "media_any_post",
+        trigger_keyword: "ALL",
+        match_all_comments: true,
+        reply_message: "Thanks for commenting!",
+        status: "active",
+        instagram_accounts: { connection_status: "connected" },
+      },
+    ];
+
+    await matchAndEnqueueComments(comments, mockSendQueue, mockRedis, mockEnv);
+
+    expect(mockSendQueue.add).toHaveBeenCalledTimes(1);
+    expect(mockSendQueue.add).toHaveBeenCalledWith(
+      "send-reply",
+      expect.objectContaining({
+        campaign_id: "camp_catchall",
+        comment_id: "comm_any_1",
+      }),
+      expect.any(Object)
+    );
+  });
+
+  it("prioritizes keyword-specific campaign over match_all_comments campaign on the same media", async () => {
+    const comments: ParsedComment[] = [
+      {
+        comment_id: "comm_vip_1",
+        media_id: "media_multi",
+        commenter_ig_scoped_id: "user_888",
+        text: "I want the VIP guide please!",
+      },
+    ];
+
+    // Array has catch-all first, but sorting should evaluate specific keyword campaign first
+    mockSupabaseCampaigns = [
+      {
+        id: "camp_catchall",
+        trigger_post_id: "media_multi",
+        trigger_keyword: "ALL",
+        match_all_comments: true,
+        reply_message: "Generic reply",
+        status: "active",
+        instagram_accounts: { connection_status: "connected" },
+      },
+      {
+        id: "camp_vip",
+        trigger_post_id: "media_multi",
+        trigger_keyword: "VIP",
+        match_all_comments: false,
+        reply_message: "Exclusive VIP reply",
+        status: "active",
+        instagram_accounts: { connection_status: "connected" },
+      },
+    ];
+
+    await matchAndEnqueueComments(comments, mockSendQueue, mockRedis, mockEnv);
+
+    expect(mockSendQueue.add).toHaveBeenCalledTimes(1);
+    expect(mockSendQueue.add).toHaveBeenCalledWith(
+      "send-reply",
+      expect.objectContaining({
+        campaign_id: "camp_vip",
+        comment_id: "comm_vip_1",
+      }),
+      expect.any(Object)
+    );
+  });
 });

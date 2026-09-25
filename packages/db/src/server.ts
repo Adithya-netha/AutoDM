@@ -50,8 +50,11 @@ export function createNextServerClient(
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
   if (!url || !anonKey) {
-    throw new Error(
+    console.error(
       "[AutoDM/db] Missing NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_ANON_KEY",
+    );
+    throw new Error(
+      "Database service is unavailable. Please check server configuration.",
     );
   }
 
@@ -101,8 +104,11 @@ export function createServiceClient() {
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
   if (!url || !serviceKey) {
-    throw new Error(
+    console.error(
       "[AutoDM/db] Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY",
+    );
+    throw new Error(
+      "Database service is unavailable. Please check server configuration.",
     );
   }
 

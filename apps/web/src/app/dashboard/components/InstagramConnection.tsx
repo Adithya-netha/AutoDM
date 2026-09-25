@@ -10,6 +10,7 @@ import {
   Trash2Icon,
   ExternalLinkIcon,
 } from '@/components/icons';
+import { sanitizeUserFacingError } from '@/lib/error-utils';
 
 export type ConnectionStatus = 'connected' | 'needs_reconnect' | 'expired' | 'disconnected';
 
@@ -46,7 +47,7 @@ export default function InstagramConnection({
       await startInstagramConnect();
     } catch (err) {
       setIsConnecting(false);
-      setActionError(err instanceof Error ? err.message : 'Failed to start Instagram connect. Please try again.');
+      setActionError(sanitizeUserFacingError(err, 'Failed to start Instagram connect. Please try again.'));
     }
   };
 
@@ -56,14 +57,14 @@ export default function InstagramConnection({
     try {
       const res = await disconnectInstagramAccount();
       if (res?.error) {
-        setActionError(res.error);
+        setActionError(sanitizeUserFacingError(res.error, 'Failed to disconnect Instagram account.'));
         setIsDisconnecting(false);
       } else {
         setShowConfirmDisconnect(false);
         setIsDisconnecting(false);
       }
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed to disconnect Instagram account. Please try again.');
+      setActionError(sanitizeUserFacingError(err, 'Failed to disconnect Instagram account. Please try again.'));
       setIsDisconnecting(false);
     }
   };
@@ -303,7 +304,7 @@ export default function InstagramConnection({
             <ul className="text-xs text-surface-700 space-y-1.5 list-disc pl-5 bg-surface-50 p-3.5 rounded-xl border border-surface-200/70">
               <li>Unregister Meta Graph API webhook listeners.</li>
               <li>Permanently erase stored access tokens from the database.</li>
-              <li>Remove your active campaigns and associated automation logs.</li>
+              <li>Remove your active automations and associated delivery logs.</li>
               <li>Evict all cached credentials and rate limit buffers.</li>
             </ul>
 

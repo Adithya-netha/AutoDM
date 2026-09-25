@@ -22,7 +22,7 @@ export default function ToastHandler() {
     if (payment === 'success') {
       setToast({
         type: 'success',
-        message: '🎉 Welcome to Drop Autopilot Pro! Unlimited campaigns & DMs unlocked.',
+        message: '🎉 Welcome to Drop Autopilot Pro! Unlimited automations & DMs unlocked.',
       });
     } else if (payment === 'cancelled') {
       setToast({
@@ -37,7 +37,7 @@ export default function ToastHandler() {
     } else if (success === 'campaign_created') {
       setToast({
         type: 'success',
-        message: '🚀 Campaign created successfully and is now active!',
+        message: '🚀 Automation created successfully and is now active!',
       });
     } else if (success === 'instagram_connected') {
       setToast({
@@ -54,7 +54,7 @@ export default function ToastHandler() {
         invalid_state: 'Security state verification failed (expired session). Please click Connect Instagram again.',
         db_save_failed: 'Failed to save account details. Please reconnect.',
         oauth_failed: 'Instagram connection failed. Check Allow access to messages is ON, then try again.',
-        campaign_limit: 'Free tier campaign limit reached. Upgrade to Pro for unlimited campaigns.',
+        campaign_limit: 'Free tier automation limit reached. Upgrade to Pro for unlimited automations.',
         unauthorized: 'Please sign in to continue.',
       };
       setToast({

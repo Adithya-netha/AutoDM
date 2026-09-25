@@ -20,7 +20,8 @@ export async function startInstagramConnect() {
   const appUrl = getStaticAppOrigin();
 
   if (!clientId || !appSecret) {
-    throw new Error('META_APP_ID or META_APP_SECRET is not configured');
+    console.error('META_APP_ID or META_APP_SECRET is not configured on the server');
+    throw new Error('Instagram service is temporarily unavailable. Please try again later.');
   }
 
   // 1. Generate an HMAC-signed state payload bound to user.id and timestamp
@@ -60,21 +61,21 @@ export async function startInstagramConnect() {
 }
 
 export async function disconnectInstagramAccount(): Promise<{ success?: boolean; error?: string }> {
-  const cookieStore = await cookies();
-  const supabase = createNextServerClient(cookieStore);
-
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) {
-    return { error: 'Unauthorized. Please sign in.' };
-  }
-
   try {
+    const cookieStore = await cookies();
+    const supabase = createNextServerClient(cookieStore);
+
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) {
+      return { error: 'Unauthorized. Please sign in.' };
+    }
+
     const { purgeUserDataByUserId } = await import('@/lib/data-deletion');
     const { revalidatePath } = await import('next/cache');
     await purgeUserDataByUserId(user.id);
     revalidatePath('/dashboard');
     return { success: true };
-  } catch (err) {
+  } catch (err: unknown) {
     console.error('Failed to disconnect Instagram account:', err);
     return { error: 'Failed to disconnect account. Please try again.' };
   }

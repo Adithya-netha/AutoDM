@@ -175,6 +175,7 @@ export default async function DashboardPage({
     trigger_post_permalink: c.trigger_post_permalink,
     trigger_post_thumbnail_url: c.trigger_post_thumbnail_url,
     trigger_keyword: c.trigger_keyword,
+    match_all_comments: Boolean(c.match_all_comments),
     reply_message: c.reply_message,
     reply_link: c.reply_link,
     status: c.status,
@@ -234,7 +235,7 @@ export default async function DashboardPage({
                   className="btn-brand px-5 py-2.5 text-xs sm:text-sm font-bold shadow-brand-md"
                 >
                   <PlusIcon className="w-4 h-4" />
-                  <span>New Campaign</span>
+                  <span>New Automation</span>
                 </Link>
               ) : (
                 <UpgradeButton
@@ -247,7 +248,7 @@ export default async function DashboardPage({
                   currency={regionalPlan.currency}
                   symbol={regionalPlan.symbol}
                   amount={pricingBundle.yearly.amount}
-                  label="Upgrade for More Campaigns"
+                  label="Upgrade for More Automations"
                 />
               )}
             </div>
@@ -274,16 +275,16 @@ export default async function DashboardPage({
                 : effectivePlan.id === 'enterprise'
                 ? 'Custom Enterprise Quotas · Active'
                 : isPro
-                ? `${PRO_PRICE_MONTHLY} · 12 Campaigns & 100,005 DMs`
+                ? `${PRO_PRICE_MONTHLY} · 12 Automations & 100,005 DMs`
                 : FREE_PLAN_SUMMARY}
             </p>
           </div>
         </div>
 
-        {/* Card 2: Campaigns */}
+        {/* Card 2: Automations */}
         <div className="glass-card p-6 space-y-4 hover:-translate-y-0.5 transition-all duration-200">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-surface-400 uppercase tracking-wider">Active Campaigns</span>
+            <span className="text-[11px] font-bold text-surface-400 uppercase tracking-wider">Active Automations</span>
             <div className="w-9 h-9 rounded-xl bg-violet-50 flex items-center justify-center text-accent-violet shadow-xs">
               <LayersIcon className="w-4 h-4" />
             </div>
@@ -312,7 +313,7 @@ export default async function DashboardPage({
             </div>
             <p className="text-xs text-surface-500 mt-2">
               {effectivePlan.maxCampaigns === null
-                ? 'Unlimited active campaigns'
+                ? 'Unlimited active automations'
                 : canCreateMore
                 ? `${(effectivePlan.maxCampaigns - campaigns.length).toLocaleString()} slot${effectivePlan.maxCampaigns - campaigns.length === 1 ? '' : 's'} remaining`
                 : `${effectivePlan.name} limit reached`}
@@ -378,7 +379,7 @@ export default async function DashboardPage({
             </div>
             <p className="text-xs text-surface-600 leading-relaxed">
               {isPro
-                ? 'Remove all campaign caps and monthly DM quotas. Automate every single post and reel with Max.'
+                ? 'Remove all automation caps and monthly DM quotas. Automate every single post and reel with Max.'
                 : `Scale your comment sales 24/7 on autopilot starting at just ${pricingBundle.yearly.displayPrice} with annual billing (or ${pricingBundle.monthly.displayPrice} billed monthly).`}
             </p>
           </div>
@@ -407,7 +408,7 @@ export default async function DashboardPage({
         profile={igProfile}
       />
 
-      {/* ── Campaigns List ──────────────────────────────────────── */}
+      {/* ── Automations List ─────────────────────────────────────── */}
       <CampaignList
         initialCampaigns={campaignsWithStats}
         canCreateMore={canCreateMore}

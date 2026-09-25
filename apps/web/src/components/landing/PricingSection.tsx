@@ -85,17 +85,17 @@ export default function PricingSection({
   };
 
   return (
-    <section id="pricing" className="scroll-mt-20 py-16 lg:py-24 bg-white border-y border-surface-200">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
-        <div className="text-center space-y-4 max-w-2xl mx-auto">
+    <section id="pricing" className="scroll-mt-20 py-12 sm:py-16 lg:py-20 bg-white border-y border-surface-200">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 sm:space-y-10">
+        <div className="text-center space-y-3 sm:space-y-4 max-w-2xl mx-auto">
           <p className="eyebrow justify-center">
             <span className="w-6 h-px bg-brand-500" /> Transparent Pricing{' '}
             <span className="w-6 h-px bg-brand-500" />
           </p>
-          <h2 className="font-display text-3xl sm:text-[2.75rem] leading-tight text-surface-900">
+          <h2 className="font-display text-2xl sm:text-3xl lg:text-[2.75rem] leading-tight text-surface-900">
             Start free. Scale when you grow.
           </h2>
-          <p className="text-surface-600">
+          <p className="text-xs sm:text-sm md:text-base text-surface-600">
             Prove it on your posts first. Upgrade to Pro or Max when comment volume turns into real customer sales.
           </p>
 
@@ -103,7 +103,7 @@ export default function PricingSection({
             <button
               type="button"
               onClick={() => setAnnualBilling(false)}
-              className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+              className={`px-3.5 sm:px-4 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                 !annualBilling
                   ? 'bg-white text-surface-900 shadow-card ring-1 ring-surface-900/10'
                   : 'text-surface-500 hover:text-surface-900'
@@ -114,7 +114,7 @@ export default function PricingSection({
             <button
               type="button"
               onClick={() => setAnnualBilling(true)}
-              className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`px-3.5 sm:px-4 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
                 annualBilling
                   ? 'bg-white text-surface-900 shadow-card ring-1 ring-surface-900/10'
                   : 'text-surface-500 hover:text-surface-900'
@@ -129,14 +129,14 @@ export default function PricingSection({
         </div>
 
         {/* 3-Tier Grid */}
-        <div className="grid md:grid-cols-3 gap-5" aria-live="polite">
+        <div className="grid md:grid-cols-3 gap-4 sm:gap-5" aria-live="polite">
           {/* Tier 1: Starter (Free) */}
-          <div className="bg-white rounded-2xl border border-surface-200 p-7 flex flex-col justify-between hover:shadow-md transition-all">
-            <div className="space-y-6">
+          <div className="bg-white rounded-2xl border border-surface-200 p-5 sm:p-7 flex flex-col justify-between hover:shadow-md transition-all">
+            <div className="space-y-5 sm:space-y-6">
               <div>
-                <h3 className="text-sm font-bold uppercase tracking-[0.1em] text-surface-500">Starter</h3>
+                <h3 className="text-xs sm:text-sm font-bold uppercase tracking-[0.1em] text-surface-500">Starter</h3>
                 <div className="mt-2 flex items-baseline gap-2">
-                  <span className="font-display text-4xl text-surface-900">{symbol}0</span>
+                  <span className="font-display text-3xl sm:text-4xl text-surface-900">{symbol}0</span>
                   <span className="text-xs text-surface-500 font-semibold">forever</span>
                 </div>
                 <p className="text-xs text-surface-600 mt-2">Test automations on your best post first.</p>
@@ -161,21 +161,21 @@ export default function PricingSection({
           </div>
 
           {/* Tier 2: Pro */}
-          <div className="rounded-2xl p-6 sm:p-7 flex flex-col justify-between relative overflow-hidden text-white bg-brand-gradient shadow-brand-lg">
+          <div className="rounded-2xl p-5 sm:p-7 flex flex-col justify-between relative overflow-hidden text-white bg-brand-gradient shadow-brand-lg">
             <div className="absolute -top-24 right-0 w-64 h-48 rounded-full bg-white/15 blur-[80px] pointer-events-none" />
             <span className="absolute top-4 right-4 sm:top-5 sm:right-5 text-[10px] font-extrabold tracking-widest bg-emerald-400 text-surface-950 px-2.5 py-1 rounded-full shadow-sm">
               MOST POPULAR
             </span>
-            <div className="space-y-6 relative">
-              <div className="pr-28 sm:pr-32">
+            <div className="space-y-5 sm:space-y-6 relative">
+              <div className="pr-24 sm:pr-32">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="text-sm font-bold uppercase tracking-[0.1em] text-white/90">Pro</h3>
+                  <h3 className="text-xs sm:text-sm font-bold uppercase tracking-[0.1em] text-white/90">Pro</h3>
                   <span className="text-[10px] font-bold bg-white/20 text-white px-2 py-0.5 rounded-full">
                     High Scale
                   </span>
                 </div>
                 <div className="mt-2 flex items-baseline gap-2 flex-wrap">
-                  <span className="font-display text-4xl">
+                  <span className="font-display text-3xl sm:text-4xl">
                     {symbol}
                     {annualBilling ? formatPrice(proMonthlyEq) : formatPrice(proMonthly)}
                   </span>
@@ -185,7 +185,7 @@ export default function PricingSection({
                 </div>
                 <p className="text-xs text-white/85 mt-2">Scale automations across multiple product drops.</p>
               </div>
-              <ul className="space-y-3 text-xs sm:text-sm text-white/85">
+              <ul className="space-y-2.5 sm:space-y-3 text-xs sm:text-sm text-white/85">
                 {[
                   '12 active campaigns',
                   '100,005 combined DMs / month',
@@ -199,10 +199,10 @@ export default function PricingSection({
                 ))}
               </ul>
             </div>
-            <div className="space-y-2 mt-8 relative">
+            <div className="space-y-2 mt-6 sm:mt-8 relative">
               <Link
                 href="/login"
-                className="relative inline-flex items-center justify-center gap-2 w-full py-3 rounded-xl font-bold text-xs text-brand-700 bg-white hover:bg-brand-50 transition-all shadow-md"
+                className="relative inline-flex items-center justify-center gap-2 w-full py-2.5 sm:py-3 rounded-xl font-bold text-xs text-brand-700 bg-white hover:bg-brand-50 transition-all shadow-md"
               >
                 <span>Get Started with Pro</span>
                 <ArrowRightIcon className="w-3.5 h-3.5" />
@@ -214,21 +214,21 @@ export default function PricingSection({
           </div>
 
           {/* Tier 3: Max (Unlimited) */}
-          <div className="bg-surface-900 rounded-2xl border border-surface-800 p-6 sm:p-7 flex flex-col justify-between relative overflow-hidden text-white shadow-xl">
+          <div className="bg-surface-900 rounded-2xl border border-surface-800 p-5 sm:p-7 flex flex-col justify-between relative overflow-hidden text-white shadow-xl">
             <div className="absolute -top-24 right-0 w-64 h-48 rounded-full bg-violet-600/20 blur-[80px] pointer-events-none" />
             <span className="absolute top-4 right-4 sm:top-5 sm:right-5 text-[10px] font-extrabold tracking-widest bg-violet-400 text-surface-950 px-2.5 py-1 rounded-full shadow-sm">
               UNLIMITED
             </span>
-            <div className="space-y-6 relative">
+            <div className="space-y-5 sm:space-y-6 relative">
               <div className="pr-24 sm:pr-28">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="text-sm font-bold uppercase tracking-[0.1em] text-violet-300">Max</h3>
+                  <h3 className="text-xs sm:text-sm font-bold uppercase tracking-[0.1em] text-violet-300">Max</h3>
                   <span className="text-[10px] font-bold bg-violet-500/20 text-violet-200 border border-violet-500/30 px-2 py-0.5 rounded-full">
                     Power Creator
                   </span>
                 </div>
                 <div className="mt-2 flex items-baseline gap-2 flex-wrap">
-                  <span className="font-display text-4xl">
+                  <span className="font-display text-3xl sm:text-4xl">
                     {symbol}
                     {annualBilling ? formatPrice(maxMonthlyEq) : formatPrice(maxMonthly)}
                   </span>
@@ -238,7 +238,7 @@ export default function PricingSection({
                 </div>
                 <p className="text-xs text-surface-400 mt-2">Zero limits. Automate every single post & reel.</p>
               </div>
-              <ul className="space-y-3 text-xs sm:text-sm text-surface-300">
+              <ul className="space-y-2.5 sm:space-y-3 text-xs sm:text-sm text-surface-300">
                 {[
                   'Unlimited active campaigns',
                   'Unlimited combined DMs',
@@ -252,10 +252,10 @@ export default function PricingSection({
                 ))}
               </ul>
             </div>
-            <div className="space-y-2 mt-8 relative">
+            <div className="space-y-2 mt-6 sm:mt-8 relative">
               <Link
                 href="/login"
-                className="relative inline-flex items-center justify-center gap-2 w-full py-3 rounded-xl font-bold text-xs text-surface-900 bg-violet-400 hover:bg-violet-300 transition-all shadow-md"
+                className="relative inline-flex items-center justify-center gap-2 w-full py-2.5 sm:py-3 rounded-xl font-bold text-xs text-surface-900 bg-violet-400 hover:bg-violet-300 transition-all shadow-md"
               >
                 <span>Get Started with Max</span>
                 <ArrowRightIcon className="w-3.5 h-3.5" />
@@ -268,7 +268,7 @@ export default function PricingSection({
         </div>
 
         <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 pt-2 text-[13px] font-semibold text-surface-700">
-          {['Cancel anytime, 1 click', 'No lock-in contracts', 'Meta-compliant by design'].map((g) => (
+          {['Free to start', 'No lock-in contracts', 'Meta-approved'].map((g) => (
             <span key={g} className="inline-flex items-center gap-1.5">
               <CheckCircle2Icon className="w-4 h-4 text-emerald-700" />
               {g}

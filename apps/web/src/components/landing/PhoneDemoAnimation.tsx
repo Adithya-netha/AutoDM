@@ -614,7 +614,7 @@ export default function PhoneDemoAnimation() {
         </div>
         <p className="text-center text-xs text-surface-500 mt-4 flex items-center justify-center gap-1.5">
           <CheckCircle2Icon className="w-3.5 h-3.5 text-emerald-700" />
-          <span>Official Meta Graph API · No password sharing · Loops automatically</span>
+          <span>Official Meta API</span>
         </p>
       </div>
 

@@ -99,7 +99,7 @@ export default function AlternativesPage() {
               { title: 'Per-contact pricing adds up fast', desc: 'ManyChat charges $15–$835+/mo based on active contacts. If your Reel goes viral, your bill spikes. Drop Autopilot uses flat-rate pricing — unlimited contacts at one price.' },
               { title: 'Flow builders are complex', desc: 'ManyChat requires building multi-step automation flows with nodes, conditions, and branches. Drop Autopilot setup is: pick a post → set a keyword → write your DM. Done in 2 minutes.' },
               { title: 'Too many channels, not enough focus', desc: 'ManyChat covers WhatsApp, SMS, Facebook, email, and Instagram. If you only need Instagram auto DM, you\'re paying for features you\'ll never use.' },
-              { title: 'Auto-renewal billing', desc: 'ManyChat auto-renews your subscription every month. Drop Autopilot uses manual payments — no auto-renewal, no surprise charges, cancel anytime.' },
+              { title: 'Auto-renewal billing', desc: 'ManyChat auto-renews your subscription every month. Drop Autopilot uses manual payments — no auto-renewal, no surprise charges.' },
             ].map((item) => (
               <li key={item.title} className="flex items-start gap-2.5">
                 <CheckCircle2Icon className="w-4 h-4 text-brand-600 shrink-0 mt-0.5" />

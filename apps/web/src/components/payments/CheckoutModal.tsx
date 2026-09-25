@@ -173,13 +173,13 @@ export default function CheckoutModal({
 
   const features = isMax
     ? [
-        { title: "Unlimited Campaigns", desc: "run automations on every post & reel" },
+        { title: "Unlimited Automations", desc: "run automations on every post & reel" },
         { title: "Unlimited Automated DMs", desc: "never worry about hitting monthly caps" },
         { title: "Ultra-Fast Meta Delivery", desc: "instant <1.0s private replies" },
         { title: "VIP Support & Deep Analytics", desc: "priority queue & conversion logs" },
       ]
     : [
-        { title: "12 Active Campaigns", desc: "run simultaneous product drops & promos" },
+        { title: "12 Active Automations", desc: "run simultaneous product drops & promos" },
         { title: "100,005 Automated DMs / mo", desc: "scale your comment sales" },
         { title: "Priority Meta Delivery", desc: "fast <1.5s private replies" },
         { title: "Real-Time Conversion Logs", desc: "track delivery and engagement" },
@@ -323,7 +323,7 @@ export default function CheckoutModal({
             </div>
             <div className="text-right">
               <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold bg-brand-100 text-brand-800 border border-brand-200">
-                {isMax ? "Unlimited All" : "12 Campaigns"}
+                {isMax ? "Unlimited All" : "12 Automations"}
               </span>
             </div>
           </div>

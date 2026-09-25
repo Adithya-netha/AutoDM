@@ -92,7 +92,7 @@ export function DashboardSkeleton() {
 /* ── New Automation (/dashboard/new) ───────────────────────────── */
 export function NewCampaignSkeleton() {
   return (
-    <div className="space-y-6 max-w-6xl mx-auto animate-fade-in" aria-label="Loading campaign builder">
+    <div className="space-y-6 max-w-6xl mx-auto animate-fade-in" aria-label="Loading automation builder">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-5 border-b border-surface-200/80">
         <div className="space-y-2">
           <Skeleton className="h-3 w-44 rounded-full" />
@@ -104,9 +104,9 @@ export function NewCampaignSkeleton() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-7 glass-card p-6 space-y-5">
           <Skeleton className="h-4 w-40 rounded-full" />
-          <div className="grid grid-cols-3 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5 sm:gap-3">
             {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
-              <Skeleton key={i} className="aspect-square rounded-2xl" />
+              <Skeleton key={i} className="aspect-[9/16] rounded-2xl" />
             ))}
           </div>
           <Skeleton className="h-10 w-full rounded-xl" />

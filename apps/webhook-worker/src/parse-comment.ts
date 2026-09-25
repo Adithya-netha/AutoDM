@@ -89,6 +89,12 @@ export function extractCommentsFromPayload(payload: unknown): ParsedComment[] {
           ? String(from?.username ?? user?.username)
           : undefined;
 
+      const entryId = toStr((entry as { id?: unknown }).id);
+      // Skip self-comments posted by the account itself (e.g. creator replying to followers or pinned comments)
+      if (entryId && commenterId && commenterId === entryId) {
+        continue;
+      }
+
       if (commentId && text && mediaId) {
         comments.push({
           comment_id: commentId,

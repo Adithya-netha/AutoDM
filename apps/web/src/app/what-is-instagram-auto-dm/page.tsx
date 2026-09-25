@@ -242,7 +242,7 @@ export default function WhatIsAutoMPage() {
                 'Safest — official Meta Graph API, no passwords, no scrapers, no ban risk',
                 'Purpose-built — focused on Instagram comment-to-DM, no bloated multi-channel complexity',
                 'Lead tracking — built-in analytics showing DMs delivered per campaign',
-                'No auto-renewal — manual payments only, cancel anytime with one click',
+                'No auto-renewal — manual payments only',
               ].map((item) => (
                 <li key={item} className="flex items-start gap-2.5">
                   <CheckCircle2Icon className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />

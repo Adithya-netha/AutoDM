@@ -19,6 +19,7 @@ import {
   UsersIcon,
 } from '@/components/icons';
 import { toggleCampaignStatus, deleteCampaign } from '@/actions/campaigns';
+import { sanitizeUserFacingError } from '@/lib/error-utils';
 import InstagramDmMockup from '@/components/InstagramDmMockup';
 
 export interface CampaignWithStats {
@@ -36,6 +37,7 @@ export interface CampaignWithStats {
   updated_at?: string | null;
   leads_count?: number;
   lead_capture_enabled?: boolean;
+  match_all_comments?: boolean;
 }
 
 interface CampaignListProps {
@@ -91,6 +93,7 @@ export default function CampaignList({
         !q ||
         (c.name && c.name.toLowerCase().includes(q)) ||
         c.trigger_keyword.toLowerCase().includes(q) ||
+        (Boolean(c.match_all_comments) && ('any'.includes(q) || 'all'.includes(q) || 'comment'.includes(q))) ||
         c.reply_message.toLowerCase().includes(q);
 
       return matchesStatus && matchesQuery;
@@ -112,7 +115,7 @@ export default function CampaignList({
           setCampaigns((prev) =>
             prev.map((c) => (c.id === campaign.id ? { ...c, status: campaign.status } : c))
           );
-          setActionError(res.error);
+          setActionError(sanitizeUserFacingError(res.error, 'Failed to update automation status.'));
         }
       } finally {
         setTogglingId(null);
@@ -128,7 +131,7 @@ export default function CampaignList({
     startTransition(async () => {
       const res = await deleteCampaign(campaign.id);
       if (res.error) {
-        setActionError(res.error);
+        setActionError(sanitizeUserFacingError(res.error, 'Failed to delete automation.'));
         setDeletingId(null);
       } else {
         setCampaigns((prev) => prev.filter((c) => c.id !== campaign.id));
@@ -160,7 +163,7 @@ export default function CampaignList({
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h2 className="text-lg font-bold text-surface-900 flex items-center gap-2">
-            Your Campaigns
+            Your Automations
             <span className="badge bg-surface-100 text-surface-600 border border-surface-200">
               {campaigns.length} total
             </span>
@@ -196,7 +199,7 @@ export default function CampaignList({
             <SearchIcon className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-surface-400 pointer-events-none" />
             <input
               type="text"
-              placeholder="Search campaigns or keyword…"
+              placeholder="Search automations or keyword…"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full sm:w-64 pl-8 pr-3 py-1.5 rounded-xl bg-white border border-surface-200 text-surface-900 placeholder-surface-400 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 transition-all"
@@ -210,7 +213,7 @@ export default function CampaignList({
               className="btn-brand px-4 py-2 text-xs"
             >
               <PlusIcon className="w-3.5 h-3.5" />
-              New Campaign
+              New Automation
             </Link>
           )}
         </div>
@@ -224,7 +227,7 @@ export default function CampaignList({
           </div>
           <div className="space-y-1.5">
             <h3 className="text-base font-bold text-surface-900">
-              {searchQuery || statusFilter !== 'all' ? 'No Matching Campaigns Found' : 'No Campaigns Yet'}
+              {searchQuery || statusFilter !== 'all' ? 'No Matching Automations Found' : 'No Automations Yet'}
             </h3>
             <p className="text-xs sm:text-sm text-surface-500 max-w-md mx-auto leading-relaxed">
               {searchQuery || statusFilter !== 'all'
@@ -238,7 +241,7 @@ export default function CampaignList({
               className="btn-brand px-6 py-2.5 text-xs sm:text-sm mx-auto shadow-brand-md"
             >
               <PlusIcon className="w-4 h-4" />
-              <span>Create Your First Campaign</span>
+              <span>Create Your First Automation</span>
             </Link>
           ) : (
             <p className="text-xs text-rose-600 font-semibold bg-rose-50 px-4 py-2 rounded-xl border border-rose-200/70 inline-block">
@@ -324,13 +327,20 @@ export default function CampaignList({
                     )}
 
                     <div className="flex-1 min-w-0">
-                      <h3 className="font-bold text-sm text-surface-900 truncate mb-1" title={campaign.name || campaign.trigger_keyword}>
-                        {campaign.name || `Campaign #${campaign.trigger_keyword}`}
+                      <h3 className="font-bold text-sm text-surface-900 truncate mb-1" title={campaign.name || (campaign.match_all_comments ? 'Automation · Any Comment' : campaign.trigger_keyword)}>
+                        {campaign.name || (campaign.match_all_comments ? 'Automation · Any Comment' : `Automation #${campaign.trigger_keyword}`)}
                       </h3>
                       <div className="flex items-center gap-2 flex-wrap">
-                        <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-brand-600 text-white font-mono font-bold text-xs shadow-brand-sm">
-                          <span>#{campaign.trigger_keyword.toUpperCase()}</span>
-                        </div>
+                        {campaign.match_all_comments ? (
+                          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-violet-50 text-violet-700 border border-violet-200 font-bold text-xs shadow-xs">
+                            <span className="w-1.5 h-1.5 rounded-full bg-violet-500 animate-pulse" />
+                            <span>💬 Any Comment</span>
+                          </div>
+                        ) : (
+                          <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-brand-600 text-white font-mono font-bold text-xs shadow-brand-sm">
+                            <span>#{campaign.trigger_keyword.toUpperCase()}</span>
+                          </div>
+                        )}
                         {isSafeWebUrl(campaign.trigger_post_permalink) && (
                           <a
                             href={campaign.trigger_post_permalink as string}
@@ -403,7 +413,7 @@ export default function CampaignList({
                     onClick={() => setConfirmDeleteModal(campaign)}
                     disabled={isPending || isDeleting}
                     className="p-1.5 text-surface-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
-                    title="Delete Campaign"
+                    title="Delete Automation"
                   >
                     {isDeleting ? (
                       <RefreshCwIcon className="w-4 h-4 animate-spin text-rose-500" />
@@ -438,6 +448,7 @@ export default function CampaignList({
 
             <InstagramDmMockup
               triggerKeyword={previewModalCampaign.trigger_keyword}
+              matchAllComments={previewModalCampaign.match_all_comments}
               replyMessage={previewModalCampaign.reply_message}
               replyLink={previewModalCampaign.reply_link}
               postThumbnail={previewModalCampaign.trigger_post_thumbnail_url}
@@ -463,7 +474,7 @@ export default function CampaignList({
             </div>
 
             <div className="space-y-1.5">
-              <h3 className="text-base font-bold text-surface-900">Delete Campaign?</h3>
+              <h3 className="text-base font-bold text-surface-900">Delete Automation?</h3>
               <p className="text-sm text-surface-600 leading-relaxed">
                 Are you sure you want to delete{' '}
                 {confirmDeleteModal.name ? (
@@ -471,7 +482,7 @@ export default function CampaignList({
                 ) : null}
                 (
                 <span className="font-mono font-bold text-brand-600">
-                  #{confirmDeleteModal.trigger_keyword}
+                  {confirmDeleteModal.match_all_comments ? 'Any Comment' : `#${confirmDeleteModal.trigger_keyword}`}
                 </span>
                 )? New comments will no longer trigger DMs.
               </p>
@@ -490,7 +501,7 @@ export default function CampaignList({
                 onClick={() => handleDelete(confirmDeleteModal)}
                 className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold text-white bg-rose-500 hover:bg-rose-600 shadow-sm transition-all cursor-pointer w-full sm:w-auto"
               >
-                Delete Campaign
+                Delete Automation
               </button>
             </div>
           </div>

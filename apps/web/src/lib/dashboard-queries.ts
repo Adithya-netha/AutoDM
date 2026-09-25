@@ -71,7 +71,7 @@ export const getDashboardCampaigns = cache(async (userId: string, limit: number)
   // any provider/internal columns on every dashboard load.
   const { data } = await supabase
     .from('campaigns')
-    .select('id, name, trigger_post_id, trigger_post_permalink, trigger_post_thumbnail_url, trigger_keyword, reply_message, reply_link, status, created_at, updated_at, dms_sent_count, lead_capture_enabled, leads_count')
+    .select('id, name, trigger_post_id, trigger_post_permalink, trigger_post_thumbnail_url, trigger_keyword, match_all_comments, reply_message, reply_link, status, created_at, updated_at, dms_sent_count, lead_capture_enabled, leads_count')
     .eq('user_id', userId)
     .order('created_at', { ascending: false })
     .limit(limit);

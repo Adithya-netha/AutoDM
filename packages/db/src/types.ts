@@ -28,6 +28,7 @@ export type Database = {
           lead_prompt_message: string | null
           lead_success_message: string | null
           leads_count: number
+          match_all_comments: boolean
           name: string
           reply_link: string | null
           reply_message: string
@@ -52,6 +53,7 @@ export type Database = {
           lead_prompt_message?: string | null
           lead_success_message?: string | null
           leads_count?: number
+          match_all_comments?: boolean
           name: string
           reply_link?: string | null
           reply_message: string
@@ -76,6 +78,7 @@ export type Database = {
           lead_prompt_message?: string | null
           lead_success_message?: string | null
           leads_count?: number
+          match_all_comments?: boolean
           name?: string
           reply_link?: string | null
           reply_message?: string
@@ -650,6 +653,7 @@ export type Database = {
           p_lead_capture_field?: string
           p_lead_prompt_message?: string
           p_lead_success_message?: string
+          p_match_all_comments?: boolean
           p_name: string
           p_reply_link?: string
           p_reply_message?: string

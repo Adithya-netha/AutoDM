@@ -187,8 +187,19 @@ export async function matchAndEnqueueComments(
       }
 
       // 2. Match trigger keyword & enqueue
-      for (const campaign of campaigns) {
-        if (commentMatchesKeyword(comment.text, campaign.trigger_keyword)) {
+      // Sort campaigns so keyword-specific automations are evaluated first before catch-all (match_all_comments)
+      const sortedCampaigns = [...campaigns].sort((a, b) => {
+        if (a.match_all_comments && !b.match_all_comments) return 1;
+        if (!a.match_all_comments && b.match_all_comments) return -1;
+        return 0;
+      });
+
+      for (const campaign of sortedCampaigns) {
+        const isMatched =
+          Boolean(campaign.match_all_comments) ||
+          commentMatchesKeyword(comment.text, campaign.trigger_keyword);
+
+        if (isMatched) {
           const message: SendQueueMessage = {
             campaign_id: campaign.id,
             recipient_ig_scoped_id: comment.commenter_ig_scoped_id,

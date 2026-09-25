@@ -62,6 +62,6 @@ export const FAQ_ITEMS: FaqItem[] = [
   {
     question: 'How do I get started with Drop Autopilot?',
     answer:
-      'Getting started takes about 2 minutes: (1) Sign up free at dropautopilot.com, (2) Connect your Instagram via official Meta OAuth (no password needed), (3) Pick a post or Reel, set your trigger keyword and DM message, and you\'re live. Drop Autopilot runs 24/7 in the cloud — DMs send even when your phone is off.',
+      'Getting started takes about 1 minute: (1) Sign up free at dropautopilot.com, (2) Connect your Instagram via official Meta OAuth login, (3) Pick a post or Reel or story, set your trigger keyword or turn off trigger keyword matching for sending dm to any comment, (4) and set the DM message. And you\'re live. Drop Autopilot runs 24/7 in the cloud — DMs send even when your phone is off.',
   },
 ];
