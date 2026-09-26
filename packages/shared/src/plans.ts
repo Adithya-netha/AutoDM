@@ -76,13 +76,13 @@ export function getPlanLimits(planKey: PlanKey, config?: PlanConfigRecord | null
 
   const maxCampaigns =
     typeof process !== "undefined" && process.env?.FREE_PLAN_MAX_CAMPAIGNS
-      ? parseEnvInt(process.env.FREE_PLAN_MAX_CAMPAIGNS, 2)
-      : 2;
+      ? parseEnvInt(process.env.FREE_PLAN_MAX_CAMPAIGNS, 5)
+      : 5;
 
   const maxSendsPerMonth =
     typeof process !== "undefined" && process.env?.FREE_PLAN_MAX_SENDS
-      ? parseEnvInt(process.env.FREE_PLAN_MAX_SENDS, 1005)
-      : 1005;
+      ? parseEnvInt(process.env.FREE_PLAN_MAX_SENDS, 1500)
+      : 1500;
 
   return {
     id: "free",
@@ -211,7 +211,10 @@ export function formatCurrencyAmount(amount: number): string {
 
 /**
  * Resolves localized pricing for a specific plan and billing interval.
- * Uses dynamic configuration when supplied, otherwise falls back to environment or system constants.
+ *
+ * PRIMARY SOURCE OF TRUTH: Database (`plan_configs` table via `config`).
+ * In production, all API routes and pages resolve pricing dynamically from PostgreSQL / Redis.
+ * Legacy `process.env` checks below exist solely as fallback for isolated unit test harnesses.
  */
 export function getLocalizedPlanPrice(
   countryCode?: string | null,
@@ -221,15 +224,16 @@ export function getLocalizedPlanPrice(
 ): LocalizedPlanPrice {
   const isIndia = (countryCode || "").trim().toUpperCase() === "IN";
 
-  // 1. Discount percentage resolution
+  // 1. Discount percentage resolution (Primary: Database config)
   let discountPercent = config?.discount_percent ?? 0;
   if (!config && typeof process !== "undefined") {
+    // Legacy fallback for test runners
     const rawDiscount = process.env?.PRO_YEARLY_DISCOUNT_PERCENT ?? process.env?.NEXT_PUBLIC_PRO_YEARLY_DISCOUNT_PERCENT;
     const parsed = rawDiscount ? Number(rawDiscount) : NaN;
     if (Number.isFinite(parsed)) discountPercent = Math.max(0, Math.min(100, parsed));
   }
 
-  // 2. Monthly Base Price resolution
+  // 2. Monthly Base Price resolution (Primary: Database config)
   let inrMonthly = 0;
   let usdMonthly = 0;
 
@@ -238,6 +242,7 @@ export function getLocalizedPlanPrice(
     usdMonthly = config.price_usd;
     discountPercent = config.discount_percent;
   } else if (typeof process !== "undefined") {
+    // Legacy fallback for test runners
     const rawInr =
       planKey === "max"
         ? (process.env?.MAX_PRICE_INR ?? process.env?.NEXT_PUBLIC_MAX_PRICE_INR)

@@ -8,8 +8,8 @@ describe("Shared Package Tests", () => {
     it("returns free plan defaults when subscription is null or inactive", () => {
       const freePlan = getEffectivePlan(null);
       expect(freePlan.id).toBe("free");
-      expect(freePlan.maxCampaigns).toBe(2);
-      expect(freePlan.maxSendsPerMonth).toBe(1005);
+      expect(freePlan.maxCampaigns).toBe(5);
+      expect(freePlan.maxSendsPerMonth).toBe(1500);
 
       const pastDue = getEffectivePlan({ plan: "pro", status: "past_due" });
       expect(pastDue.id).toBe("free");
@@ -166,6 +166,13 @@ describe("Shared Package Tests", () => {
       expect(commentMatchesKeyword("Please send", "")).toBe(false);
       expect(commentMatchesKeyword("Please send", "   ")).toBe(false);
       expect(commentMatchesKeyword("", "link")).toBe(false);
+    });
+
+    it("matches quick reaction emojis commonly sent to Instagram Stories", () => {
+      expect(commentMatchesKeyword("🔥", "🔥")).toBe(true);
+      expect(commentMatchesKeyword("This is so good 🔥🔥", "🔥")).toBe(true);
+      expect(commentMatchesKeyword("❤️", "❤️")).toBe(true);
+      expect(commentMatchesKeyword("👏", "🔥")).toBe(false);
     });
   });
 

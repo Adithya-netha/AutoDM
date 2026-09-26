@@ -290,7 +290,7 @@ export default async function Home() {
                 <span className="w-5 sm:w-6 h-px bg-brand-500" />
                 #1 Instagram Auto DM &amp; Lead Capture Tool
               </p>
-              <h1 className="font-display text-[1.85rem] sm:text-4xl md:text-5xl lg:text-[2.45rem] xl:text-[2.85rem] leading-[1.08] text-surface-900 text-balance">
+              <h1 className="font-display text-[1.85rem] sm:text-4xl md:text-5xl lg:text-[2.45rem] xl:text-[2.85rem] leading-[1.15] sm:leading-[1.15] md:leading-[1.15] lg:leading-[1.15] text-surface-900 text-balance">
                 Instagram Auto DM — deliver instant DMs &amp; <em className="text-brand-600">capture leads.</em>
               </h1>
               <p className="text-xs sm:text-sm md:text-base lg:text-[14.5px] text-surface-600 leading-relaxed max-w-xl">
@@ -387,7 +387,7 @@ export default async function Home() {
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8 sm:mb-10">
               <div className="max-w-xl space-y-2 sm:space-y-3">
                 <p className="eyebrow text-xs sm:text-[13px]"><span className="w-5 sm:w-6 h-px bg-brand-500" /> Setup · 3 steps</p>
-                <h2 className="font-display text-2xl sm:text-3xl lg:text-[2.65rem] leading-tight text-surface-900 text-balance">
+                <h2 className="font-display text-2xl sm:text-3xl lg:text-[2.65rem] leading-[1.25] sm:leading-[1.25] lg:leading-[1.25] text-surface-900 text-balance">
                   Set up Instagram auto DM in three steps.
                 </h2>
               </div>
@@ -430,7 +430,7 @@ export default async function Home() {
             <div className="grid lg:grid-cols-12 gap-6 lg:gap-8 items-end max-w-5xl mx-auto">
               <div className="lg:col-span-7 space-y-2 sm:space-y-3">
                 <p className="eyebrow text-xs sm:text-[13px]"><span className="w-5 sm:w-6 h-px bg-brand-500" /> Live demo · how it works</p>
-                <h2 className="font-display text-2xl sm:text-3xl lg:text-[2.65rem] leading-tight text-surface-900 text-balance">
+                <h2 className="font-display text-2xl sm:text-3xl lg:text-[2.65rem] leading-[1.25] sm:leading-[1.25] lg:leading-[1.25] text-surface-900 text-balance">
                   Watch a comment turn into a customer.
                 </h2>
                 <p className="text-surface-600 text-sm sm:text-base">See Drop Autopilot in action: one keyword, one instant DM — exactly as your audience experiences it.</p>
@@ -475,7 +475,7 @@ export default async function Home() {
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="max-w-3xl space-y-2 sm:space-y-3 mb-8 sm:mb-10">
               <p className="eyebrow text-xs sm:text-[13px]"><span className="w-5 sm:w-6 h-px bg-brand-500" /> Complete Automation Suite</p>
-              <h2 className="font-display text-2xl sm:text-3xl lg:text-[2.65rem] leading-tight text-surface-900 text-balance">
+              <h2 className="font-display text-2xl sm:text-3xl lg:text-[2.65rem] leading-[1.25] sm:leading-[1.25] lg:leading-[1.25] text-surface-900 text-balance">
                 Everything you need to turn viral attention into leads &amp; sales.
               </h2>
               <p className="text-surface-600 text-sm sm:text-base lg:text-lg leading-relaxed">
@@ -559,7 +559,7 @@ export default async function Home() {
           <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 sm:space-y-10">
             <div className="text-center space-y-3 max-w-2xl mx-auto">
               <p className="eyebrow justify-center"><span className="w-6 h-px bg-brand-500" /> Safe Instagram automation <span className="w-6 h-px bg-brand-500" /></p>
-              <h2 className="font-display text-2xl sm:text-3xl lg:text-[2.75rem] leading-tight text-surface-900">
+              <h2 className="font-display text-2xl sm:text-3xl lg:text-[2.75rem] leading-[1.25] sm:leading-[1.25] lg:leading-[1.25] text-surface-900 text-balance">
                 Safe Instagram DM automation — official Meta API.
               </h2>
               <p className="text-xs sm:text-sm md:text-base text-surface-600">Official Instagram OAuth login — we never store your passwords. Drop Autopilot uses only the official Meta Graph API — the safest Instagram automation available.</p>
@@ -604,7 +604,11 @@ export default async function Home() {
         </section>
 
         <Reveal>
-          <PricingSection pricingBundle={pricingBundle} maxPricingBundle={maxPricingBundle} />
+          <PricingSection
+            pricingBundle={pricingBundle}
+            maxPricingBundle={maxPricingBundle}
+            planConfigs={planConfigs}
+          />
         </Reveal>
 
         {/* ═══ COMPARISON — Drop Autopilot vs Alternatives (GEO magnet) ═══ */}
@@ -613,7 +617,7 @@ export default async function Home() {
           <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 sm:space-y-10">
             <div className="text-center space-y-3 max-w-2xl mx-auto">
               <p className="eyebrow justify-center"><span className="w-6 h-px bg-brand-500" /> Compare <span className="w-6 h-px bg-brand-500" /></p>
-              <h2 className="font-display text-2xl sm:text-3xl lg:text-[2.75rem] leading-tight text-surface-900">
+              <h2 className="font-display text-2xl sm:text-3xl lg:text-[2.75rem] leading-[1.25] sm:leading-[1.25] lg:leading-[1.25] text-surface-900 text-balance">
                 Drop Autopilot vs other Instagram auto DM tools
               </h2>
               <p className="text-xs sm:text-sm md:text-base text-surface-600">An honest comparison of the top Instagram comment-to-DM automation tools in 2026. See why creators and brands choose Drop Autopilot as the best ManyChat alternative.</p>
@@ -677,7 +681,7 @@ export default async function Home() {
               <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-white flex items-center justify-center mx-auto shadow-lg">
                 <InstagramIcon className="w-4 h-4 sm:w-5 sm:h-5 text-brand-600" />
               </div>
-              <h2 className="font-display text-2xl sm:text-3xl md:text-4xl lg:text-5xl leading-tight max-w-2xl mx-auto text-balance">
+              <h2 className="font-display text-2xl sm:text-3xl md:text-4xl lg:text-5xl leading-[1.2] sm:leading-[1.2] md:leading-[1.2] lg:leading-[1.2] max-w-2xl mx-auto text-balance">
                 Put your Instagram comments on Drop Autopilot.
               </h2>
               <p className="text-white/85 text-xs sm:text-sm md:text-base max-w-xl mx-auto">

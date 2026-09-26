@@ -37,6 +37,12 @@
     letter-spacing: -0.02em;
   }
 
+  h1.font-display,
+  h2.font-display,
+  h3.font-display {
+    line-height: 1.25;
+  }
+
   /* Focus rings — 3:1+ against paper */
   *:focus-visible {
     outline: 2px solid #C22665;

@@ -83,6 +83,7 @@ export interface InstagramClient {
     igBusinessAccountId: string,
     options?: { limit?: number; after?: string }
   ): Promise<MediaPage>;
+  getActiveStories(accessToken: string, igBusinessAccountId: string): Promise<MediaItem[]>;
   sendPrivateReply(params: { accessToken: string; commentId: string; message: string }): Promise<SendPrivateReplyResult>;
   sendMessage(params: SendMessageParams): Promise<SendPrivateReplyResult>;
   checkUserFollowsBusiness(accessToken: string, userScopedId: string): Promise<UserFollowsResult>;
@@ -246,6 +247,23 @@ export function createInstagramClient(env: InstagramClientEnv): InstagramClient 
         data: res.data || [],
         paging: res.paging,
       };
+    },
+
+    async getActiveStories(accessToken: string, igBusinessAccountId: string): Promise<MediaItem[]> {
+      try {
+        const res = await fetchApi<{ data?: MediaItem[] }>(
+          `${graphBaseUrl}/${igBusinessAccountId}/stories?fields=id,caption,media_type,media_url,thumbnail_url,permalink,timestamp`,
+          {
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+            },
+          }
+        );
+        return res.data || [];
+      } catch (err) {
+        log.warn("Failed to fetch active stories from Meta Graph API", { err, igBusinessAccountId });
+        return [];
+      }
     },
 
     async checkUserFollowsBusiness(accessToken: string, userScopedId: string): Promise<UserFollowsResult> {

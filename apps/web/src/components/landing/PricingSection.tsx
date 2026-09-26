@@ -4,12 +4,13 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { CheckCircle2Icon, ArrowRightIcon } from '../icons';
 
-import type { LocalizedPricingBundle } from '@AutoDM/shared';
+import type { LocalizedPricingBundle, PlanConfigRecord } from '@AutoDM/shared';
 
 interface PricingSectionProps {
   pricingBundle?: LocalizedPricingBundle;
   maxPricingBundle?: LocalizedPricingBundle;
   discountPercent?: number;
+  planConfigs?: PlanConfigRecord[];
 }
 
 interface PricingApiResponse {
@@ -25,6 +26,7 @@ export default function PricingSection({
   pricingBundle,
   maxPricingBundle,
   discountPercent: fallbackDiscount = 20,
+  planConfigs,
 }: PricingSectionProps) {
   const [annualBilling, setAnnualBilling] = useState(true);
   const [livePro, setLivePro] = useState<LocalizedPricingBundle | undefined>(undefined);
@@ -70,12 +72,12 @@ export default function PricingSection({
   const discountPercent = activePro?.discountPercent ?? fallbackDiscount;
 
   // Pro Pricing
-  const proMonthly = activePro?.monthly.amount ?? 125;
+  const proMonthly = activePro?.monthly.amount ?? 99;
   const proYearly = activePro?.yearly.amount ?? Number((proMonthly * 12 * (1 - discountPercent / 100)).toFixed(2));
   const proMonthlyEq = activePro?.yearly.monthlyEquivalent ?? Number((proMonthly * (1 - discountPercent / 100)).toFixed(2));
 
   // Max Pricing
-  const maxMonthly = activeMax?.monthly.amount ?? 325;
+  const maxMonthly = activeMax?.monthly.amount ?? 199;
   const maxYearly = activeMax?.yearly.amount ?? Number((maxMonthly * 12 * (1 - discountPercent / 100)).toFixed(2));
   const maxMonthlyEq = activeMax?.yearly.monthlyEquivalent ?? Number((maxMonthly * (1 - discountPercent / 100)).toFixed(2));
 
@@ -83,6 +85,40 @@ export default function PricingSection({
     if (Number.isInteger(num)) return num.toString();
     return num.toFixed(2);
   };
+
+  const freeConfig = planConfigs?.find((c) => c.id === 'free');
+  const proConfigRecord = planConfigs?.find((c) => c.id === 'pro');
+  const maxConfigRecord = planConfigs?.find((c) => c.id === 'max');
+
+  const freeCampaignsText =
+    freeConfig?.max_campaigns === null
+      ? 'Unlimited active campaigns'
+      : `${freeConfig?.max_campaigns ?? 5} active campaigns`;
+
+  const freeDmsText =
+    freeConfig?.max_sends_per_month === null
+      ? 'Unlimited combined DMs / month'
+      : `${(freeConfig?.max_sends_per_month ?? 1500).toLocaleString()} combined DMs / month`;
+
+  const proCampaignsText =
+    proConfigRecord?.max_campaigns === null
+      ? 'Unlimited active campaigns'
+      : `${proConfigRecord?.max_campaigns ?? 12} active campaigns`;
+
+  const proDmsText =
+    proConfigRecord?.max_sends_per_month === null
+      ? 'Unlimited combined DMs / month'
+      : `${(proConfigRecord?.max_sends_per_month ?? 100005).toLocaleString()} combined DMs / month`;
+
+  const maxCampaignsText =
+    maxConfigRecord?.max_campaigns === null
+      ? 'Unlimited active campaigns'
+      : `${maxConfigRecord?.max_campaigns ?? 50} active campaigns`;
+
+  const maxDmsText =
+    maxConfigRecord?.max_sends_per_month === null
+      ? 'Unlimited combined DMs'
+      : `${(maxConfigRecord?.max_sends_per_month ?? 500000).toLocaleString()} combined DMs`;
 
   return (
     <section id="pricing" className="scroll-mt-20 py-12 sm:py-16 lg:py-20 bg-white border-y border-surface-200">
@@ -92,7 +128,7 @@ export default function PricingSection({
             <span className="w-6 h-px bg-brand-500" /> Transparent Pricing{' '}
             <span className="w-6 h-px bg-brand-500" />
           </p>
-          <h2 className="font-display text-2xl sm:text-3xl lg:text-[2.75rem] leading-tight text-surface-900">
+          <h2 className="font-display text-2xl sm:text-3xl lg:text-[2.75rem] leading-[1.25] sm:leading-[1.25] lg:leading-[1.25] text-surface-900 text-balance">
             Start free. Scale when you grow.
           </h2>
           <p className="text-xs sm:text-sm md:text-base text-surface-600">
@@ -143,8 +179,8 @@ export default function PricingSection({
               </div>
               <ul className="space-y-3 text-xs sm:text-sm text-surface-700">
                 {[
-                  '2 active campaigns',
-                  '1,005 combined DMs / month',
+                  freeCampaignsText,
+                  freeDmsText,
                   'Official Meta Graph API delivery',
                   'DM preview & live logs',
                 ].map((f) => (
@@ -187,8 +223,8 @@ export default function PricingSection({
               </div>
               <ul className="space-y-2.5 sm:space-y-3 text-xs sm:text-sm text-white/85">
                 {[
-                  '12 active campaigns',
-                  '100,005 combined DMs / month',
+                  proCampaignsText,
+                  proDmsText,
                   'Priority < 1.5s Meta delivery',
                   'Full logs + priority support',
                 ].map((f) => (
@@ -240,8 +276,8 @@ export default function PricingSection({
               </div>
               <ul className="space-y-2.5 sm:space-y-3 text-xs sm:text-sm text-surface-300">
                 {[
-                  'Unlimited active campaigns',
-                  'Unlimited combined DMs',
+                  maxCampaignsText,
+                  maxDmsText,
                   'Ultra-fast < 1.0s Meta delivery',
                   '24/7 VIP support + conversion analytics',
                 ].map((f) => (

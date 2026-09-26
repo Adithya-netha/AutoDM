@@ -18,6 +18,12 @@ import {
   SendIcon,
   CheckCircle2Icon,
 } from '@/components/icons';
+import {
+  DEFAULT_LEAD_PROMPTS,
+  DEFAULT_CAMPAIGN_MESSAGES,
+  SIMULATOR_DEFAULTS,
+  formatNameFollowupPrompt,
+} from '@AutoDM/shared';
 
 interface InstagramDmMockupProps {
   creatorHandle?: string;
@@ -36,9 +42,11 @@ interface InstagramDmMockupProps {
   leadCaptureEnabled?: boolean;
   leadCaptureField?: 'email' | 'phone' | 'both';
   leadAskName?: boolean;
+  namePromptMessage?: string;
   leadPromptMessage?: string;
-  leadSuccessMessage?: string;
+  phonePromptMessage?: string;
   matchAllComments?: boolean;
+  triggerType?: 'post' | 'story' | 'all_stories' | 'story_mention';
 }
 
 type MockupStep = 'gate' | 'lead_name' | 'lead_email' | 'lead_phone' | 'delivery';
@@ -49,14 +57,16 @@ type MockupStep = 'gate' | 'lead_name' | 'lead_email' | 'lead_phone' | 'delivery
  * with interactive simulation for Follow-to-Unlock gates and Lead Capture.
  */
 export default function InstagramDmMockup({
-  creatorHandle = 'alexcreates',
-  creatorName = 'Alex Rivera',
+  creatorHandle = SIMULATOR_DEFAULTS.creatorHandle,
+  creatorName = SIMULATOR_DEFAULTS.creatorName,
   creatorAvatar,
   triggerKeyword = 'LINK',
   matchAllComments = false,
+  triggerType = 'post',
   replyMessage,
   replyLink,
   postThumbnail,
+  postCaption,
   followerComment,
   isTyping = false,
   className = '',
@@ -65,8 +75,9 @@ export default function InstagramDmMockup({
   leadCaptureEnabled = false,
   leadCaptureField = 'email',
   leadAskName = false,
+  namePromptMessage,
   leadPromptMessage,
-  leadSuccessMessage,
+  phonePromptMessage,
 }: InstagramDmMockupProps) {
   const getInitialStep = React.useCallback((): MockupStep => {
     if (followGateEnabled) return 'gate';
@@ -105,10 +116,20 @@ export default function InstagramDmMockup({
   }, [activeStep, simulatedTyping]);
 
   const displayKeyword = (triggerKeyword || 'LINK').toUpperCase().replace('#', '');
+  const isEmojiKeyword = /^\p{Emoji}+$/u.test(triggerKeyword || '');
+  const isStory = triggerType === 'story' || triggerType === 'all_stories';
+  const isStoryMention = triggerType === 'story_mention';
+
   const commentText =
     followerComment ||
-    (matchAllComments
-      ? 'Love this! Could you send me more info please? 🙌'
+    (isStoryMention
+      ? 'Mentioned you in their Story 📸'
+      : matchAllComments
+      ? (isStory ? 'Awesome story! Can I get more details? 🙌' : 'Love this! Could you send me more info please? 🙌')
+      : isEmojiKeyword
+      ? (triggerKeyword || '🔥')
+      : isStory
+      ? `${displayKeyword}`
       : `Can you send me the ${displayKeyword.toLowerCase()} please?`);
 
   const getNextStep = (current: MockupStep): MockupStep => {
@@ -288,12 +309,20 @@ export default function InstagramDmMockup({
         ref={chatScrollRef}
         className="p-3 space-y-3.5 h-[460px] sm:h-[530px] flex flex-col justify-start bg-slate-950/95 overflow-y-auto no-scrollbar scroll-smooth"
       >
-        {/* Post/Reel Comment Context Notice */}
+        {/* Context Notice */}
         <div className="flex items-center justify-center pt-1 shrink-0">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-900/90 border border-slate-800 text-[10px] text-slate-300 shadow-sm max-w-[95%]">
             <InstagramIcon className="w-3 h-3 text-rose-400 shrink-0" />
             <span className="truncate">
-              {matchAllComments ? (
+              {isStoryMention ? (
+                <>Mentioned you in their <strong className="text-fuchsia-300">Story</strong></>
+              ) : isStory ? (
+                matchAllComments ? (
+                  <>Replied to your story (<strong className="text-violet-300">Any Reply</strong>)</>
+                ) : (
+                  <>Replied <strong className="text-rose-300">{isEmojiKeyword ? triggerKeyword : `#${displayKeyword}`}</strong> to your story</>
+                )
+              ) : matchAllComments ? (
                 <>Commented on your post (<strong className="text-violet-300">Any Comment</strong>)</>
               ) : (
                 <>Commented <strong className="text-rose-300">#{displayKeyword}</strong> on your post</>
@@ -302,18 +331,56 @@ export default function InstagramDmMockup({
           </div>
         </div>
 
-        {/* Follower Incoming Comment Bubble */}
+        {/* Follower Incoming Interaction Bubble */}
         <div className="relative shrink-0">
           <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-400 mb-1 uppercase tracking-wider ml-8">
             <InstagramIcon className="w-3 h-3 text-slate-400" />
-            <span>Comment Received</span>
+            <span>{isStoryMention ? 'Story Mention' : isStory ? 'Story Reply' : 'Comment Received'}</span>
           </div>
           <div className="flex items-end justify-start gap-1.5">
             <div className="w-6 h-6 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-[10px] text-slate-300 font-bold shrink-0">
               U
             </div>
-            <div className="max-w-[78%] bg-slate-850 text-slate-200 px-3.5 py-2.5 rounded-2xl rounded-bl-sm text-xs leading-relaxed border border-slate-800 shadow-sm relative">
-              {commentText}
+            <div className="max-w-[80%] bg-slate-850 text-slate-200 p-2.5 rounded-2xl rounded-bl-sm text-xs leading-relaxed border border-slate-800 shadow-sm space-y-2">
+              {isStory && (
+                <div className="flex items-center gap-2 p-1.5 rounded-xl bg-slate-900/90 border border-slate-800">
+                  <div className="w-7 h-10 rounded-md bg-gradient-to-tr from-amber-500 via-rose-500 to-fuchsia-500 p-0.5 shrink-0 overflow-hidden">
+                    {postThumbnail ? (
+                      <div className="w-full h-full rounded-[4px] overflow-hidden bg-slate-950">
+                        <Image
+                          src={postThumbnail}
+                          alt="Story preview"
+                          width={28}
+                          height={40}
+                          unoptimized
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                    ) : (
+                      <div className="w-full h-full rounded-[4px] bg-slate-950 flex items-center justify-center">
+                        <InstagramIcon className="w-3.5 h-3.5 text-rose-400" />
+                      </div>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[9px] font-semibold text-slate-400 flex items-center gap-0.5">
+                      <span>Replied to story</span>
+                      <span className="text-[8px]">↗</span>
+                    </p>
+                    <p className="text-[10px] font-bold text-slate-200 truncate mt-0.5">
+                      {triggerType === 'all_stories' ? 'Active Story' : (postCaption || 'Your Story')}
+                    </p>
+                  </div>
+                </div>
+              )}
+              {isStoryMention && (
+                <div className="p-1.5 rounded-lg bg-slate-900/90 border border-slate-800 text-[10px] text-fuchsia-300 font-medium">
+                  📸 Mentioned you in their Story
+                </div>
+              )}
+              <div className="text-slate-100 font-medium px-0.5">
+                {commentText}
+              </div>
             </div>
           </div>
         </div>
@@ -330,8 +397,7 @@ export default function InstagramDmMockup({
                 <div className="max-w-[85%] space-y-2">
                   <div className="bg-gradient-to-tr from-amber-600 via-rose-600 to-fuchsia-600 text-white p-3.5 rounded-2xl rounded-br-sm text-xs leading-relaxed shadow-lg shadow-rose-600/15">
                     <p className="whitespace-pre-wrap break-words">
-                      {followGateMessage ||
-                        'Hey! Please follow our account first, then tap below to unlock your link 👇'}
+                      {followGateMessage || DEFAULT_CAMPAIGN_MESSAGES.followGatePrompt}
                     </p>
                   </div>
 
@@ -343,7 +409,7 @@ export default function InstagramDmMockup({
                         onClick={advanceStep}
                         className="px-3.5 py-1.5 rounded-full bg-slate-900 border-2 border-rose-500 text-rose-300 font-bold text-xs hover:bg-rose-500 hover:text-white transition-all shadow-md animate-pulse cursor-pointer flex items-center gap-1.5"
                       >
-                        <span>I Followed! 🔓</span>
+                        <span>{DEFAULT_CAMPAIGN_MESSAGES.followGateButton}</span>
                       </button>
                     </div>
                   )}
@@ -356,7 +422,7 @@ export default function InstagramDmMockup({
               <div className="flex items-end justify-end gap-1.5 pt-0.5">
                 <div className="max-w-[78%] bg-rose-600/20 text-rose-300 border border-rose-500/40 px-3 py-1.5 rounded-2xl rounded-br-sm text-xs font-semibold flex items-center gap-1.5">
                   <CheckCircle2Icon className="w-3.5 h-3.5 text-rose-400" />
-                  <span>I Followed! 🔓</span>
+                  <span>{DEFAULT_CAMPAIGN_MESSAGES.followGateButton}</span>
                 </div>
               </div>
             )}
@@ -371,9 +437,7 @@ export default function InstagramDmMockup({
               <div className="space-y-2">
                 <div className="flex items-end justify-end gap-1.5">
                   <div className="max-w-[85%] bg-gradient-to-tr from-cyan-700 to-blue-600 text-white p-3 rounded-2xl rounded-br-sm text-xs shadow-md leading-relaxed">
-                    {followGateEnabled
-                      ? 'Awesome, thanks for following! First, what is your first name?'
-                      : 'Hey! First, what is your first name?'}
+                    {namePromptMessage?.trim() || DEFAULT_LEAD_PROMPTS.name}
                   </div>
                 </div>
 
@@ -384,7 +448,7 @@ export default function InstagramDmMockup({
                   </div>
                   <div className="max-w-[85%] bg-slate-850 text-slate-200 px-3 py-2 rounded-2xl rounded-bl-sm text-xs border border-slate-800 shadow-sm flex items-center gap-2.5">
                     <span className="font-mono text-cyan-300 font-medium text-[11px] select-none">
-                      Alex
+                      {SIMULATOR_DEFAULTS.followerName}
                     </span>
 
                     {/* Blinking send button when on lead_name step */}
@@ -416,9 +480,12 @@ export default function InstagramDmMockup({
                       <div className="max-w-[85%] bg-gradient-to-tr from-cyan-700 via-blue-600 to-indigo-600 text-white p-3.5 rounded-2xl rounded-br-sm text-xs leading-relaxed shadow-lg">
                         <p className="whitespace-pre-wrap break-words">
                           {leadAskName
-                            ? "Thanks Alex! What's your best email address?"
-                            : leadPromptMessage ||
-                              "Hey! What's your best email address so I can send the link?"}
+                            ? formatNameFollowupPrompt(
+                                SIMULATOR_DEFAULTS.followerName,
+                                'email',
+                                leadPromptMessage
+                              )
+                            : leadPromptMessage?.trim() || DEFAULT_LEAD_PROMPTS.email}
                         </p>
                       </div>
                     </div>
@@ -431,7 +498,7 @@ export default function InstagramDmMockup({
                     </div>
                     <div className="max-w-[85%] bg-slate-850 text-slate-200 px-3 py-2 rounded-2xl rounded-bl-sm text-xs border border-slate-800 shadow-sm flex items-center gap-2.5">
                       <span className="font-mono text-emerald-400 font-medium text-[11px] select-none">
-                        alex@example.com
+                        {SIMULATOR_DEFAULTS.followerEmail}
                       </span>
 
                       {/* Blinking send button when on lead_email step */}
@@ -464,11 +531,16 @@ export default function InstagramDmMockup({
                     <div className="max-w-[85%] bg-gradient-to-tr from-cyan-700 via-blue-600 to-indigo-600 text-white p-3.5 rounded-2xl rounded-br-sm text-xs leading-relaxed shadow-lg">
                       <p className="whitespace-pre-wrap break-words">
                         {leadCaptureField === 'both'
-                          ? 'Got it! And what is your phone number (with country code)?'
+                          ? phonePromptMessage?.trim() || DEFAULT_CAMPAIGN_MESSAGES.secondStepPhone
                           : leadAskName
-                          ? "Thanks Alex! What's the best phone number (WhatsApp) to send this to?"
-                          : leadPromptMessage ||
-                            "Awesome! What's the best WhatsApp or phone number to send this to?"}
+                          ? formatNameFollowupPrompt(
+                              SIMULATOR_DEFAULTS.followerName,
+                              'phone',
+                              phonePromptMessage
+                            )
+                          : phonePromptMessage?.trim() ||
+                            leadPromptMessage?.trim() ||
+                            DEFAULT_LEAD_PROMPTS.phone}
                       </p>
                     </div>
                   </div>
@@ -481,7 +553,7 @@ export default function InstagramDmMockup({
                   </div>
                   <div className="max-w-[85%] bg-slate-850 text-slate-200 px-3 py-2 rounded-2xl rounded-bl-sm text-xs border border-slate-800 shadow-sm flex items-center gap-2.5">
                     <span className="font-mono text-emerald-400 font-medium text-[11px] select-none">
-                      +1 (555) 234-5678
+                      {SIMULATOR_DEFAULTS.followerPhone}
                     </span>
 
                     {/* Blinking send button when on lead_phone step */}
@@ -514,13 +586,8 @@ export default function InstagramDmMockup({
               <div className="max-w-[85%] space-y-2">
                 {/* Main Message Gradient Bubble */}
                 <div className="bg-gradient-to-tr from-fuchsia-600 via-rose-600 to-amber-600 text-white p-3.5 rounded-2xl rounded-br-sm text-xs leading-relaxed shadow-lg shadow-rose-600/15">
-                  {leadCaptureEnabled && (
-                    <p className="text-amber-100 font-semibold mb-1.5 text-[11px] pb-1 border-b border-white/20">
-                      {leadSuccessMessage || 'Thanks for sharing! Here is your link:'}
-                    </p>
-                  )}
                   <p className="whitespace-pre-wrap break-words">
-                    {replyMessage || 'Hey! Here is the exclusive link and access you requested 👇'}
+                    {replyMessage || DEFAULT_CAMPAIGN_MESSAGES.replyMessage}
                   </p>
 
                   {/* Rich Link Card Attachment if provided */}

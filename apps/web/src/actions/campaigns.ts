@@ -1,10 +1,10 @@
 'use server';
 
 import { createNextServerClient } from '@AutoDM/db';
-import { getEffectivePlan, type CreateCampaignInput, type MediaItem } from '@AutoDM/shared';
+import { getEffectivePlan, PROMPT_LIMITS, type CreateCampaignInput, type MediaItem } from '@AutoDM/shared';
 import { cookies } from 'next/headers';
 import { revalidatePath } from 'next/cache';
-import { fetchRecentMedia, fetchRecentMediaDeep } from '@/lib/ig-media';
+import { fetchRecentMedia, fetchRecentMediaDeep, fetchActiveStories } from '@/lib/ig-media';
 import { getWebRedis, ensureConnected } from '@/lib/redis';
 import { checkUserActionRateLimit } from '@/lib/rate-limit';
 import { sanitizeUserFacingError } from '@/lib/error-utils';
@@ -13,7 +13,7 @@ import { sanitizeUserFacingError } from '@/lib/error-utils';
 // keeps them safe for use inside Redis cache keys and Graph API paths.
 const IG_MEDIA_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
-async function invalidateCampaignCache(campaignId: string, mediaId?: string) {
+async function invalidateCampaignCache(campaignId: string, mediaId?: string, igBusinessAccountId?: string) {
   try {
     const redis = getWebRedis();
     if (!redis) return;
@@ -21,6 +21,9 @@ async function invalidateCampaignCache(campaignId: string, mediaId?: string) {
     const keys = [`cache:campaign_by_id:${campaignId}`];
     if (mediaId) {
       keys.push(`cache:campaigns:${mediaId}`);
+    }
+    if (igBusinessAccountId) {
+      keys.push(`cache:campaigns:story:${igBusinessAccountId}`);
     }
     await redis.del(...keys);
   } catch (err) {
@@ -98,6 +101,38 @@ export async function getRecentMediaPage(
   } catch (err: unknown) {
     console.error('getRecentMediaPage exception:', err);
     return { error: sanitizeUserFacingError(err, 'Failed to load posts from Instagram.') };
+  }
+}
+
+/**
+ * Loads currently active 24-hour Stories from Instagram for the authenticated user's connected account.
+ */
+export async function getActiveStories(): Promise<{ stories?: MediaItem[]; error?: string }> {
+  try {
+    const cookieStore = await cookies();
+    const supabase = createNextServerClient(cookieStore);
+
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
+      return { error: 'Unauthorized. Please sign in.' };
+    }
+
+    const rateLimit = await checkUserActionRateLimit(user.id, 'ig_media', 30, 60);
+    if (!rateLimit.allowed) {
+      return { error: rateLimit.error };
+    }
+
+    const res = await fetchActiveStories(user.id);
+    if (res.error) {
+      return { error: sanitizeUserFacingError(res.error, 'Failed to load active stories from Instagram.') };
+    }
+    return { stories: res.stories || [] };
+  } catch (err: unknown) {
+    console.error('getActiveStories exception:', err);
+    return { error: sanitizeUserFacingError(err, 'Failed to load active stories from Instagram.') };
   }
 }
 
@@ -236,19 +271,30 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
   const triggerKeyword = input.trigger_keyword?.trim();
   const replyMessage = input.reply_message?.trim();
   const replyLink = input.reply_link?.trim() || null;
-  const triggerPostId = input.trigger_post_id?.trim();
+  const rawTriggerType = input.trigger_type || (input.trigger_post_id === 'ALL_STORIES' ? 'all_stories' : 'post');
+  const triggerType: 'post' | 'story' | 'all_stories' | 'story_mention' =
+    rawTriggerType === 'story' || rawTriggerType === 'all_stories' || rawTriggerType === 'story_mention'
+      ? rawTriggerType
+      : 'post';
+
+  let triggerPostId = input.trigger_post_id?.trim();
+  if (triggerType === 'all_stories') {
+    triggerPostId = 'ALL_STORIES';
+  } else if (triggerType === 'story_mention') {
+    triggerPostId = 'STORY_MENTION';
+  }
 
   if (!triggerPostId) {
-    return { error: 'Please select a post or reel for this campaign.' };
+    return { error: 'Please select a post, reel, or story for this campaign.' };
   }
 
   if (!IG_MEDIA_ID_PATTERN.test(triggerPostId)) {
-    return { error: 'Invalid post selection. Please pick the post again from your feed.' };
+    return { error: 'Invalid post or story selection. Please select again from your feed.' };
   }
 
   if (!matchAllComments) {
-    if (!triggerKeyword || triggerKeyword.length < 2 || triggerKeyword.length > 64) {
-      return { error: 'Trigger keyword must be between 2 and 64 characters.' };
+    if (!triggerKeyword || triggerKeyword.length < 1 || triggerKeyword.length > 64) {
+      return { error: 'Trigger keyword must be between 1 and 64 characters.' };
     }
   }
 
@@ -269,19 +315,66 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
     }
   }
 
+  const resolvedKeyword = matchAllComments ? (triggerKeyword || 'ALL') : triggerKeyword!;
 
-  // 1b. Strictly ensure the post does not already have an automation
-  const { data: existingPostCampaign } = await supabase
-    .from('campaigns')
-    .select('name')
-    .eq('user_id', user.id)
-    .eq('trigger_post_id', triggerPostId)
-    .maybeSingle();
+  // 1b. Check for duplicate automations before database RPC
+  if (triggerType === 'all_stories') {
+    if (matchAllComments) {
+      const { data: existingCatchall } = await supabase
+        .from('campaigns')
+        .select('name')
+        .eq('user_id', user.id)
+        .eq('trigger_post_id', 'ALL_STORIES')
+        .eq('match_all_comments', true)
+        .maybeSingle();
 
-  if (existingPostCampaign) {
-    return {
-      error: `This post already has an automation ("${existingPostCampaign.name}"). Each post can only have one automation. Please delete the existing automation first before creating a new one on this post.`,
-    };
+      if (existingCatchall) {
+        return {
+          error: `You already have an active catch-all Story automation ("${existingCatchall.name}"). Please pause or edit it first.`,
+        };
+      }
+    } else {
+      const { data: existingKeyword } = await supabase
+        .from('campaigns')
+        .select('name')
+        .eq('user_id', user.id)
+        .eq('trigger_post_id', 'ALL_STORIES')
+        .ilike('trigger_keyword', resolvedKeyword)
+        .maybeSingle();
+
+      if (existingKeyword) {
+        return {
+          error: `You already have a Story automation ("${existingKeyword.name}") triggered by "${resolvedKeyword}". Each Story keyword must be unique.`,
+        };
+      }
+    }
+  } else if (triggerType === 'story_mention') {
+    const { data: existingMention } = await supabase
+      .from('campaigns')
+      .select('name')
+      .eq('user_id', user.id)
+      .eq('trigger_type', 'story_mention')
+      .maybeSingle();
+
+    if (existingMention) {
+      return {
+        error: `You already have a Story Mention automation ("${existingMention.name}").`,
+      };
+    }
+  } else {
+    // Specific post or single story
+    const { data: existingPostCampaign } = await supabase
+      .from('campaigns')
+      .select('name')
+      .eq('user_id', user.id)
+      .eq('trigger_post_id', triggerPostId)
+      .maybeSingle();
+
+    if (existingPostCampaign) {
+      return {
+        error: `This ${triggerType === 'story' ? 'story' : 'post'} already has an automation ("${existingPostCampaign.name}"). Each ${triggerType === 'story' ? 'story' : 'post'} can only have one automation. Please delete the existing automation first before creating a new one.`,
+      };
+    }
   }
 
   // 2. Fetch user's subscription & active campaigns count for plan cap enforcement
@@ -289,7 +382,7 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
   const campaignsCountPromise = supabase.from('campaigns').select('id', { count: 'exact', head: true }).eq('user_id', user.id);
   const igAccountPromise = supabase
     .from('instagram_accounts')
-    .select('id, connection_status')
+    .select('id, ig_business_account_id, connection_status')
     .eq('user_id', user.id)
     .eq('connection_status', 'connected')
     .order('connected_at', { ascending: false })
@@ -322,7 +415,37 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
   const leadAskName = Boolean(input.lead_ask_name);
   const leadPromptMessage = input.lead_prompt_message?.trim() || null;
   const leadSuccessMessage = input.lead_success_message?.trim() || null;
-  const resolvedKeyword = matchAllComments ? (triggerKeyword || 'ALL') : triggerKeyword!;
+
+  // Server-side boundary validations to prevent Meta Graph API 1,000-char rejections and DB bloat
+  if (followGateEnabled && followGateMessage && followGateMessage.length > 300) {
+    return { error: 'Follow gate message must be 300 characters or fewer.' };
+  }
+
+  if (leadCaptureEnabled) {
+    if (leadPromptMessage) {
+      if (leadPromptMessage.length > PROMPT_LIMITS.maxSerializedPromptChars) {
+        return { error: `Lead prompt message exceeds maximum length of ${PROMPT_LIMITS.maxSerializedPromptChars} characters.` };
+      }
+      if (leadPromptMessage.startsWith('{') && leadPromptMessage.endsWith('}')) {
+        try {
+          const parsed = JSON.parse(leadPromptMessage);
+          for (const [key, val] of Object.entries(parsed)) {
+            if (typeof val === 'string' && val.length > PROMPT_LIMITS.maxIndividualPromptChars) {
+              return { error: `The ${key} prompt cannot exceed ${PROMPT_LIMITS.maxIndividualPromptChars} characters.` };
+            }
+          }
+        } catch {
+          return { error: 'Invalid lead prompt format.' };
+        }
+      } else if (leadPromptMessage.length > PROMPT_LIMITS.maxIndividualPromptChars) {
+        return { error: `Lead prompt message cannot exceed ${PROMPT_LIMITS.maxIndividualPromptChars} characters.` };
+      }
+    }
+
+    if (leadSuccessMessage && leadSuccessMessage.length > 500) {
+      return { error: 'Lead success message cannot exceed 500 characters.' };
+    }
+  }
 
   // 3. Atomically insert the campaign via RPC (prevents race condition / TOCTOU bypass)
   const { data: campaignId, error: rpcError } = await supabase.rpc('create_campaign_atomic', {
@@ -330,26 +453,41 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
     p_ig_account_id: igAccountRes.data.id,
     p_name: name,
     p_trigger_post_id: triggerPostId,
-    p_trigger_post_permalink: input.trigger_post_permalink || undefined,
-    p_trigger_post_thumbnail_url: input.trigger_post_thumbnail_url || undefined,
+    p_trigger_post_permalink: input.trigger_post_permalink || null,
+    p_trigger_post_thumbnail_url: input.trigger_post_thumbnail_url || null,
     p_trigger_keyword: resolvedKeyword,
     p_reply_message: replyMessage,
-    p_reply_link: replyLink || undefined,
+    p_reply_link: replyLink || null,
     p_follow_gate_enabled: followGateEnabled,
-    p_follow_gate_message: followGateMessage || undefined,
+    p_follow_gate_message: followGateMessage || null,
     p_lead_capture_enabled: leadCaptureEnabled,
     p_lead_capture_field: leadCaptureField,
     p_lead_ask_name: leadAskName,
-    p_lead_prompt_message: leadPromptMessage || undefined,
-    p_lead_success_message: leadSuccessMessage || undefined,
+    p_lead_prompt_message: leadPromptMessage || null,
+    p_lead_success_message: leadSuccessMessage || null,
     p_match_all_comments: matchAllComments,
+    p_trigger_type: triggerType,
   });
-
 
   if (rpcError) {
     if (rpcError.message?.includes('POST_ALREADY_AUTOMATED')) {
       return {
-        error: 'This post already has an automation. Each post can only have one automation. Please delete the existing automation before creating a new one.',
+        error: 'This content already has an automation. Each specific post or story can only have one automation.',
+      };
+    }
+    if (rpcError.message?.includes('DUPLICATE_STORY_CATCHALL')) {
+      return {
+        error: 'You already have an active catch-all Story automation. Please edit or pause it first.',
+      };
+    }
+    if (rpcError.message?.includes('DUPLICATE_STORY_KEYWORD')) {
+      return {
+        error: `You already have an automation for keyword "${resolvedKeyword}" on All Stories.`,
+      };
+    }
+    if (rpcError.message?.includes('DUPLICATE_STORY_MENTION')) {
+      return {
+        error: 'You already have a Story Mention automation. Each account can have one Story Mention automation.',
       };
     }
     if (rpcError.message?.includes('DUPLICATE_CAMPAIGN_NAME')) {
@@ -366,9 +504,9 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
     return { error: 'Failed to create campaign in database. Please try again.' };
   }
 
-    await invalidateCampaignCache(campaignId, triggerPostId);
-    revalidatePath('/dashboard');
-    return { success: true, campaignId };
+  await invalidateCampaignCache(campaignId, triggerPostId, igAccountRes.data.ig_business_account_id);
+  revalidatePath('/dashboard');
+  return { success: true, campaignId };
   } catch (err: unknown) {
     console.error('createCampaign exception:', err);
     return { error: sanitizeUserFacingError(err, 'Failed to create automation. Please try again.') };
@@ -394,7 +532,7 @@ export async function toggleCampaignStatus(campaignId: string): Promise<{ succes
 
     const { data: campaign } = await supabase
       .from('campaigns')
-      .select('status, trigger_post_id, match_all_comments')
+      .select('status, trigger_post_id, trigger_type, match_all_comments, instagram_accounts(ig_business_account_id)')
       .eq('id', campaignId)
       .eq('user_id', user.id)
       .maybeSingle();
@@ -465,7 +603,8 @@ export async function toggleCampaignStatus(campaignId: string): Promise<{ succes
       return { error: 'Failed to update automation status.' };
     }
 
-    await invalidateCampaignCache(campaignId, updated?.trigger_post_id);
+    const igBizId = (campaign as unknown as { instagram_accounts?: { ig_business_account_id?: string } })?.instagram_accounts?.ig_business_account_id;
+    await invalidateCampaignCache(campaignId, updated?.trigger_post_id, igBizId);
     revalidatePath('/dashboard');
     return { success: true };
   } catch (err: unknown) {
@@ -495,7 +634,7 @@ export async function deleteCampaign(campaignId: string): Promise<{ success?: bo
       .delete()
       .eq('id', campaignId)
       .eq('user_id', user.id)
-      .select('trigger_post_id')
+      .select('trigger_post_id, instagram_accounts(ig_business_account_id)')
       .maybeSingle();
 
     if (error) {
@@ -503,7 +642,8 @@ export async function deleteCampaign(campaignId: string): Promise<{ success?: bo
       return { error: 'Failed to delete automation.' };
     }
 
-    await invalidateCampaignCache(campaignId, deleted?.trigger_post_id);
+    const igBizId = (deleted as unknown as { instagram_accounts?: { ig_business_account_id?: string } })?.instagram_accounts?.ig_business_account_id;
+    await invalidateCampaignCache(campaignId, deleted?.trigger_post_id, igBizId);
     revalidatePath('/dashboard');
     return { success: true };
   } catch (err: unknown) {

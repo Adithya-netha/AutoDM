@@ -16,10 +16,17 @@ import {
   ImageIcon,
   SearchIcon,
   LinkIcon,
+  MailIcon,
+  PhoneIcon,
 } from '@/components/icons';
-import { getRecentMedia, getRecentMediaPage, resolveInstagramPost, createCampaign } from '@/actions/campaigns';
+import { getRecentMedia, getRecentMediaPage, getActiveStories, resolveInstagramPost, createCampaign } from '@/actions/campaigns';
 import { sanitizeUserFacingError } from '@/lib/error-utils';
-import type { MediaItem } from '@AutoDM/shared';
+import {
+  type MediaItem,
+  DEFAULT_LEAD_PROMPTS,
+  DEFAULT_CAMPAIGN_MESSAGES,
+  serializeLeadPrompts,
+} from '@AutoDM/shared';
 import InstagramDmMockup from '@/components/InstagramDmMockup';
 
 interface CampaignBuilderProps {
@@ -42,6 +49,17 @@ export default function CampaignBuilder({
   existingCampaignsByPostId = {},
 }: CampaignBuilderProps) {
   const router = useRouter();
+
+  // Content Type: 'post' (Posts & Reels) vs 'story' (Instagram Stories)
+  const [contentType, setContentType] = useState<'post' | 'story'>('post');
+
+  // Story state
+  const [storyMode, setStoryMode] = useState<'all_stories' | 'specific_story'>('all_stories');
+  const [storyList, setStoryList] = useState<MediaItem[]>([]);
+  const [isLoadingStories, setIsLoadingStories] = useState(false);
+  const [selectedStory, setSelectedStory] = useState<MediaItem | null>(null);
+  const [storyError, setStoryError] = useState<string | null>(null);
+  const [hasLoadedStories, setHasLoadedStories] = useState(false);
 
   // Media state
   const [mediaList, setMediaList] = useState<MediaItem[]>(initialMedia);
@@ -67,39 +85,22 @@ export default function CampaignBuilder({
   const [campaignName, setCampaignName] = useState('');
   const [keyword, setKeyword] = useState('LINK');
   const [matchAllComments, setMatchAllComments] = useState(false);
-  const [replyMessage, setReplyMessage] = useState('Hey! Here is the direct link you asked for in the comments 👇');
+  const [replyMessage, setReplyMessage] = useState<string>(
+    DEFAULT_CAMPAIGN_MESSAGES.replyMessage
+  );
   const [replyLink, setReplyLink] = useState('');
 
   // Growth Boosters State
   const [followGateEnabled, setFollowGateEnabled] = useState(false);
-  const [followGateMessage, setFollowGateMessage] = useState(
-    'Hey! Please follow our account first, then tap below to unlock your link 👇'
+  const [followGateMessage, setFollowGateMessage] = useState<string>(
+    DEFAULT_CAMPAIGN_MESSAGES.followGatePrompt
   );
   const [leadCaptureEnabled, setLeadCaptureEnabled] = useState(false);
   const [leadCaptureField, setLeadCaptureField] = useState<'email' | 'phone' | 'both'>('email');
   const [leadAskName, setLeadAskName] = useState(false);
-  const [leadPromptMessage, setLeadPromptMessage] = useState(
-    "Hey! What's your best email address so I can send the link?"
-  );
-  const [leadSuccessMessage, setLeadSuccessMessage] = useState(
-    'Thanks for sharing! Here is your link:'
-  );
-
-  const handleContactModeChange = (mode: 'email' | 'phone' | 'both') => {
-    setLeadCaptureField(mode);
-    const standardPrompts = [
-      "Hey! What's your best email address so I can send the link?",
-      "Awesome! What's the best WhatsApp or phone number to send this to?",
-      "Hey! What's your best email address and phone number so I can send the link?",
-    ];
-    if (!leadPromptMessage.trim() || standardPrompts.includes(leadPromptMessage.trim())) {
-      if (mode === 'phone') {
-        setLeadPromptMessage("Awesome! What's the best WhatsApp or phone number to send this to?");
-      } else {
-        setLeadPromptMessage("Hey! What's your best email address so I can send the link?");
-      }
-    }
-  };
+  const [namePromptMessage, setNamePromptMessage] = useState<string>('');
+  const [emailPromptMessage, setEmailPromptMessage] = useState<string>('');
+  const [phonePromptMessage, setPhonePromptMessage] = useState<string>('');
 
   // Submission State
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -109,6 +110,27 @@ export default function CampaignBuilder({
 
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [hasLoadedRemotely, setHasLoadedRemotely] = useState(false);
+
+  const loadStories = useCallback(async () => {
+    setIsLoadingStories(true);
+    setStoryError(null);
+    try {
+      const res = await getActiveStories();
+      if (res.error) {
+        setStoryError(sanitizeUserFacingError(res.error, 'Failed to load stories from Instagram.'));
+      } else if (res.stories) {
+        setStoryList(res.stories);
+        setHasLoadedStories(true);
+        if (res.stories.length > 0) {
+          setSelectedStory((prev) => prev ?? res.stories![0]);
+        }
+      }
+    } catch (err: unknown) {
+      setStoryError(sanitizeUserFacingError(err, 'Failed to load stories from Instagram.'));
+    } finally {
+      setIsLoadingStories(false);
+    }
+  }, []);
 
   const loadInitialMedia = useCallback(async () => {
     setIsLoadingMedia(true);
@@ -217,9 +239,20 @@ export default function CampaignBuilder({
     e.preventDefault();
     setFormError(null);
 
-    if (!selectedMedia) {
-      setFormError('Please select an Instagram post or reel for this automation.');
-      return;
+    if (contentType === 'post') {
+      if (!selectedMedia) {
+        setFormError('Please select an Instagram post or reel for this automation.');
+        return;
+      }
+      if (selectedPostExistingCampaign) {
+        setFormError(`This post already has an automation ("${selectedPostExistingCampaign.name}"). Each post can only have one automation. Please delete the existing automation first from your dashboard.`);
+        return;
+      }
+    } else {
+      if (storyMode === 'specific_story' && !selectedStory) {
+        setFormError('Please select a live story or choose "All Active & Future Stories".');
+        return;
+      }
     }
 
     const cleanName = campaignName.trim();
@@ -229,7 +262,7 @@ export default function CampaignBuilder({
     }
 
     if (!matchAllComments && !keyword.trim()) {
-      setFormError('Please enter a trigger keyword (e.g. LINK, GUIDE, DISCOUNT).');
+      setFormError('Please enter a trigger keyword or emoji (e.g. LINK, GUIDE, 🔥).');
       return;
     }
 
@@ -245,19 +278,50 @@ export default function CampaignBuilder({
       }
     }
 
-    if (selectedPostExistingCampaign) {
-      setFormError(`This post already has an automation ("${selectedPostExistingCampaign.name}"). Each post can only have one automation. Please delete the existing automation first from your dashboard.`);
-      return;
-    }
-
     setIsSubmitting(true);
+
+    const resolvedPromptMessage = serializeLeadPrompts({
+      leadAskName,
+      namePrompt: namePromptMessage,
+      leadCaptureField,
+      emailPrompt: emailPromptMessage,
+      phonePrompt: phonePromptMessage,
+    });
+
+    const isAllStories = contentType === 'story' && storyMode === 'all_stories';
+    const isSpecificStory = contentType === 'story' && storyMode === 'specific_story';
+
+    const triggerType: 'post' | 'story' | 'all_stories' = isAllStories
+      ? 'all_stories'
+      : isSpecificStory
+      ? 'story'
+      : 'post';
+
+    const triggerPostId = isAllStories
+      ? 'ALL_STORIES'
+      : isSpecificStory
+      ? selectedStory!.id
+      : selectedMedia!.id;
+
+    const triggerPermalink = isAllStories
+      ? undefined
+      : isSpecificStory
+      ? selectedStory?.permalink || undefined
+      : selectedMedia?.permalink || undefined;
+
+    const triggerThumbnailUrl = isAllStories
+      ? undefined
+      : isSpecificStory
+      ? selectedStory?.thumbnail_url || selectedStory?.media_url || undefined
+      : selectedMedia?.thumbnail_url || selectedMedia?.media_url || undefined;
 
     try {
       const result = await createCampaign({
         name: campaignName.trim(),
-        trigger_post_id: selectedMedia.id,
-        trigger_post_permalink: selectedMedia.permalink || undefined,
-        trigger_post_thumbnail_url: selectedMedia.thumbnail_url || selectedMedia.media_url || undefined,
+        trigger_type: triggerType,
+        trigger_post_id: triggerPostId,
+        trigger_post_permalink: triggerPermalink,
+        trigger_post_thumbnail_url: triggerThumbnailUrl,
         trigger_keyword: matchAllComments ? 'ALL' : keyword.trim().toUpperCase(),
         match_all_comments: matchAllComments,
         reply_message: replyMessage.trim(),
@@ -267,8 +331,7 @@ export default function CampaignBuilder({
         lead_capture_enabled: leadCaptureEnabled,
         lead_capture_field: leadCaptureEnabled ? leadCaptureField : undefined,
         lead_ask_name: leadCaptureEnabled ? leadAskName : undefined,
-        lead_prompt_message: leadCaptureEnabled ? leadPromptMessage.trim() : undefined,
-        lead_success_message: leadCaptureEnabled ? leadSuccessMessage.trim() : undefined,
+        lead_prompt_message: leadCaptureEnabled ? resolvedPromptMessage : undefined,
       });
 
       if (result.error) {
@@ -283,7 +346,9 @@ export default function CampaignBuilder({
     }
   };
 
-  const SUGGESTED_KEYWORDS = ['LINK', 'GUIDE', 'DISCOUNT', 'VIP', 'PROMO', 'FREE'];
+  const SUGGESTED_KEYWORDS = contentType === 'story'
+    ? ['LINK', '🔥', '❤️', 'GUIDE', 'VIP', 'FREE']
+    : ['LINK', 'GUIDE', 'DISCOUNT', 'VIP', 'PROMO', 'FREE'];
   const selectedMediaThumb = selectedMedia?.thumbnail_url || selectedMedia?.media_url;
 
   return (
@@ -300,7 +365,21 @@ export default function CampaignBuilder({
         {/* Progress stepper — live summary of the four steps */}
         <div className="glass-card px-5 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center gap-3">
           {[
-            { n: 1, href: '#cb-post', label: 'Post', done: !!selectedMedia, hint: selectedMedia ? (selectedMedia.caption ? selectedMedia.caption.slice(0, 24) + (selectedMedia.caption.length > 24 ? '…' : '') : 'Post selected') : 'Pick below' },
+            {
+              n: 1,
+              href: '#cb-post',
+              label: contentType === 'story' ? 'Story' : 'Post',
+              done: contentType === 'story'
+                ? (storyMode === 'all_stories' || !!selectedStory)
+                : !!selectedMedia,
+              hint: contentType === 'story'
+                ? (storyMode === 'all_stories'
+                    ? 'All Active Stories'
+                    : (selectedStory?.caption ? selectedStory.caption.slice(0, 20) + '…' : 'Story selected'))
+                : selectedMedia
+                ? (selectedMedia.caption ? selectedMedia.caption.slice(0, 24) + (selectedMedia.caption.length > 24 ? '…' : '') : 'Post selected')
+                : 'Pick below',
+            },
             { n: 2, href: '#cb-keyword', label: 'Automation', done: campaignName.trim().length > 0 && keyword.trim().length > 0, hint: campaignName.trim() ? campaignName.trim().slice(0, 18) + (campaignName.trim().length > 18 ? '…' : '') : (keyword.trim() ? `#${keyword.trim().toUpperCase()}` : 'Set below') },
             { n: 3, href: '#cb-message', label: 'Message', done: replyMessage.trim().length > 0, hint: `${replyMessage.length}/1000 chars` },
             { n: 4, href: '#cb-growth', label: 'Growth', done: followGateEnabled || leadCaptureEnabled, hint: (followGateEnabled && leadCaptureEnabled) ? 'Follow + Leads' : followGateEnabled ? 'Follow Gate' : leadCaptureEnabled ? 'Lead Capture' : 'Optional' },
@@ -330,40 +409,277 @@ export default function CampaignBuilder({
                 1
               </span>
               <div>
-                <h2 className="text-base font-bold text-surface-900">Select Post or Reel</h2>
-                <p className="text-xs text-surface-500">Pick the content that will trigger automated DMs.</p>
+                <h2 className="text-base font-bold text-surface-900">
+                  {contentType === 'story' ? 'Select Story Trigger' : 'Select Post or Reel'}
+                </h2>
+                <p className="text-xs text-surface-500">
+                  {contentType === 'story'
+                    ? 'Automate replies across all active stories or choose a live story.'
+                    : 'Pick the content that will trigger automated DMs.'}
+                </p>
               </div>
             </div>
 
-            {/* Mode Switcher Tabs */}
-            <div className="flex items-center p-1 rounded-xl bg-surface-100 border border-surface-200 text-xs font-bold self-start sm:self-auto">
-              <button
-                type="button"
-                onClick={() => setPickerMode('grid')}
-                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                  pickerMode === 'grid'
-                    ? 'bg-white text-surface-900 shadow-xs'
-                    : 'text-surface-600 hover:text-surface-900'
-                }`}
-              >
-                Feed Grid
-              </button>
-              <button
-                type="button"
-                onClick={() => setPickerMode('paste_url')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                  pickerMode === 'paste_url'
-                    ? 'bg-white text-surface-900 shadow-xs'
-                    : 'text-surface-600 hover:text-surface-900'
-                }`}
-              >
-                <LinkIcon className="w-3 h-3" />
-                <span>Paste Link</span>
-              </button>
-            </div>
+            {/* Mode Switcher Tabs for Posts/Reels */}
+            {contentType === 'post' && (
+              <div className="flex items-center p-1 rounded-xl bg-surface-100 border border-surface-200 text-xs font-bold self-start sm:self-auto">
+                <button
+                  type="button"
+                  onClick={() => setPickerMode('grid')}
+                  className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                    pickerMode === 'grid'
+                      ? 'bg-white text-surface-900 shadow-xs'
+                      : 'text-surface-600 hover:text-surface-900'
+                  }`}
+                >
+                  Feed Grid
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPickerMode('paste_url')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                    pickerMode === 'paste_url'
+                      ? 'bg-white text-surface-900 shadow-xs'
+                      : 'text-surface-600 hover:text-surface-900'
+                  }`}
+                >
+                  <LinkIcon className="w-3 h-3" />
+                  <span>Paste Link</span>
+                </button>
+              </div>
+            )}
           </div>
 
-          {pickerMode === 'paste_url' ? (
+          {/* Segmented Switcher: Posts & Reels vs Instagram Stories */}
+          <div className="grid grid-cols-2 p-1 rounded-2xl bg-surface-100 border border-surface-200">
+            <button
+              type="button"
+              onClick={() => setContentType('post')}
+              className={`flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                contentType === 'post'
+                  ? 'bg-white text-surface-900 shadow-xs border border-surface-200/80'
+                  : 'text-surface-600 hover:text-surface-900'
+              }`}
+            >
+              <VideoIcon className="w-3.5 h-3.5 text-brand-600" />
+              <span>Posts & Reels</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setContentType('story');
+                if (!hasLoadedStories) {
+                  loadStories();
+                }
+              }}
+              className={`flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                contentType === 'story'
+                  ? 'bg-white text-surface-900 shadow-xs border border-surface-200/80'
+                  : 'text-surface-600 hover:text-surface-900'
+              }`}
+            >
+              <div className="w-3.5 h-3.5 rounded-full bg-gradient-to-tr from-amber-500 via-rose-500 to-fuchsia-600 p-[1.5px] flex items-center justify-center">
+                <div className="w-full h-full bg-white rounded-full flex items-center justify-center">
+                  <InstagramIcon className="w-2 h-2 text-rose-500" />
+                </div>
+              </div>
+              <span>Instagram Stories</span>
+              <span className="badge bg-rose-50 text-rose-700 border border-rose-200 text-[9px] font-extrabold uppercase tracking-wider py-0 px-1 ml-0.5">
+                New
+              </span>
+            </button>
+          </div>
+
+          {contentType === 'story' ? (
+            <div className="space-y-4 animate-fade-in">
+              {/* Option A: All Active Stories (Recommended) */}
+              <div
+                onClick={() => setStoryMode('all_stories')}
+                className={`p-4 sm:p-5 rounded-2xl border-2 transition-all cursor-pointer relative ${
+                  storyMode === 'all_stories'
+                    ? 'bg-gradient-to-br from-rose-50/70 via-fuchsia-50/40 to-white border-rose-400 shadow-sm ring-4 ring-rose-500/10'
+                    : 'bg-white border-surface-200 hover:border-surface-300'
+                }`}
+              >
+                <div className="flex items-start gap-3.5">
+                  <div className="pt-0.5">
+                    <input
+                      type="radio"
+                      name="storyMode"
+                      checked={storyMode === 'all_stories'}
+                      onChange={() => setStoryMode('all_stories')}
+                      className="w-4 h-4 text-rose-600 border-surface-300 focus:ring-rose-500 cursor-pointer"
+                    />
+                  </div>
+                  <div className="flex-1 space-y-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <div className="w-6 h-6 rounded-lg bg-gradient-to-tr from-amber-500 via-rose-500 to-fuchsia-600 p-0.5 flex items-center justify-center text-white shadow-xs">
+                        <SparklesIcon className="w-3.5 h-3.5" />
+                      </div>
+                      <h3 className="text-sm font-bold text-surface-900">
+                        All Active &amp; Future Stories
+                      </h3>
+                      <span className="badge bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-extrabold">
+                        Recommended
+                      </span>
+                    </div>
+
+                    <p className="text-xs text-surface-600 leading-relaxed">
+                      Automatically sends your DM when a follower replies or reacts to <strong>ANY story</strong> you publish on your profile, including your Story Highlights.
+                    </p>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-[11px] text-surface-600 font-medium">
+                      <div className="flex items-center gap-1.5">
+                        <CheckCircle2Icon className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>Zero maintenance</span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <CheckCircle2Icon className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>Works on Highlights</span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <CheckCircle2Icon className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>Quick Emojis (🔥/❤️)</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Option B: Specific 24h Live Story */}
+              <div
+                onClick={() => {
+                  setStoryMode('specific_story');
+                  if (!hasLoadedStories) loadStories();
+                }}
+                className={`p-4 sm:p-5 rounded-2xl border-2 transition-all cursor-pointer ${
+                  storyMode === 'specific_story'
+                    ? 'bg-gradient-to-br from-purple-50/70 to-white border-purple-400 shadow-sm ring-4 ring-purple-500/10'
+                    : 'bg-white border-surface-200 hover:border-surface-300'
+                }`}
+              >
+                <div className="flex items-start gap-3.5">
+                  <div className="pt-0.5">
+                    <input
+                      type="radio"
+                      name="storyMode"
+                      checked={storyMode === 'specific_story'}
+                      onChange={() => {
+                        setStoryMode('specific_story');
+                        if (!hasLoadedStories) loadStories();
+                      }}
+                      className="w-4 h-4 text-purple-600 border-surface-300 focus:ring-purple-500 cursor-pointer"
+                    />
+                  </div>
+                  <div className="flex-1 space-y-1">
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-sm font-bold text-surface-900">
+                        Specific 24-Hour Live Story
+                      </h3>
+                    </div>
+                    <p className="text-xs text-surface-600 leading-relaxed">
+                      Only trigger automations when someone replies to one specific story currently active on your profile.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Live Stories Grid when Option B selected */}
+                {storyMode === 'specific_story' && (
+                  <div className="mt-4 pt-4 border-t border-surface-200/80 space-y-3 animate-fade-in" onClick={(e) => e.stopPropagation()}>
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-surface-800">
+                        Choose Active Story ({storyList.length} currently live)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={loadStories}
+                        disabled={isLoadingStories}
+                        className="inline-flex items-center gap-1 text-xs text-brand-600 hover:text-brand-700 font-semibold cursor-pointer"
+                      >
+                        <RefreshCwIcon className={`w-3 h-3 ${isLoadingStories ? 'animate-spin' : ''}`} />
+                        <span>Refresh Stories</span>
+                      </button>
+                    </div>
+
+                    {isLoadingStories ? (
+                      <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5 py-2">
+                        {[...Array(4)].map((_, i) => (
+                          <div
+                            key={i}
+                            className="aspect-[9/16] rounded-xl bg-surface-100 animate-pulse border border-surface-200"
+                          />
+                        ))}
+                      </div>
+                    ) : storyError ? (
+                      <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
+                        {storyError}
+                      </div>
+                    ) : storyList.length === 0 ? (
+                      <div className="p-5 text-center rounded-xl bg-surface-50 border border-surface-200 text-xs text-surface-600 space-y-2">
+                        <p className="font-semibold text-surface-800">No active stories found right now.</p>
+                        <p className="text-[11px] text-surface-500">
+                          Instagram stories expire after 24 hours. Select <strong>All Active &amp; Future Stories</strong> above so your automation runs whenever you post!
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setStoryMode('all_stories')}
+                          className="btn-brand px-3.5 py-1.5 text-xs font-bold mt-2"
+                        >
+                          Use All Active Stories Instead
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5 max-h-[360px] overflow-y-auto pr-1">
+                        {storyList.map((story) => {
+                          const isSelected = selectedStory?.id === story.id;
+                          const thumb = story.thumbnail_url || story.media_url;
+
+                          return (
+                            <button
+                              key={story.id}
+                              type="button"
+                              onClick={() => setSelectedStory(story)}
+                              className={`group relative aspect-[9/16] rounded-xl overflow-hidden border-2 transition-all cursor-pointer text-left ${
+                                isSelected
+                                  ? 'border-purple-600 ring-4 ring-purple-600/20 shadow-md'
+                                  : 'border-surface-200 hover:border-purple-300'
+                              }`}
+                            >
+                              {thumb ? (
+                                <Image
+                                  src={thumb}
+                                  alt="Live story"
+                                  fill
+                                  unoptimized
+                                  className="object-cover group-hover:scale-105 transition-transform duration-300"
+                                />
+                              ) : (
+                                <div className="w-full h-full bg-surface-100 flex items-center justify-center text-surface-400">
+                                  <InstagramIcon className="w-6 h-6 text-rose-400" />
+                                </div>
+                              )}
+
+                              {isSelected && (
+                                <div className="absolute top-2 right-2 w-5 h-5 rounded-full bg-purple-600 text-white flex items-center justify-center shadow-xs">
+                                  <CheckCircle2Icon className="w-3.5 h-3.5" />
+                                </div>
+                              )}
+
+                              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent p-2 text-white">
+                                <p className="text-[10px] font-bold truncate">
+                                  {story.caption || 'Active Story'}
+                                </p>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : pickerMode === 'paste_url' ? (
             /* Mode: Paste Post Link */
             <div className="p-4 rounded-2xl bg-surface-50/80 border border-surface-200/80 space-y-4">
               <div>
@@ -676,15 +992,17 @@ export default function CampaignBuilder({
               maxLength={80}
               value={campaignName}
               onChange={(e) => setCampaignName(e.target.value)}
-              placeholder="e.g. Summer Ebook Launch, Creator Kit Giveaway"
+              placeholder={contentType === 'story' ? "e.g. Story Ebook Lead Magnet, Story Flash Sale" : "e.g. Summer Ebook Launch, Creator Kit Giveaway"}
               className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-surface-200 text-surface-900 text-xs font-semibold focus:outline-none focus:ring-4 focus:ring-brand-500/10 focus:border-brand-500 transition-all shadow-xs"
             />
             <p className="text-[11px] text-surface-500">
-              Must be unique. Helps you distinguish leads and analytics even if you reuse keywords across multiple reels.
+              {contentType === 'story'
+                ? 'Must be unique. Helps you distinguish leads and analytics across your story campaigns.'
+                : 'Must be unique. Helps you distinguish leads and analytics even if you reuse keywords across multiple reels.'}
             </p>
           </div>
 
-          {/* Feature Toggle: Send DM on Any Comment */}
+          {/* Feature Toggle: Send DM on Any Comment / Story Reply */}
           <div className={`p-4 sm:p-5 rounded-2xl border transition-all ${
             matchAllComments
               ? 'bg-violet-50/80 border-violet-300 ring-2 ring-violet-500/20 shadow-xs'
@@ -694,7 +1012,9 @@ export default function CampaignBuilder({
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-bold text-surface-900">
-                    Send DM on Any Comment (No Keyword Required)
+                    {contentType === 'story'
+                      ? 'Send DM on Any Story Reply (No Keyword Required)'
+                      : 'Send DM on Any Comment (No Keyword Required)'}
                   </span>
                   {matchAllComments && (
                     <span className="text-[10px] font-extrabold uppercase tracking-wider bg-violet-600 text-white px-2 py-0.5 rounded-full shadow-xs">
@@ -703,7 +1023,9 @@ export default function CampaignBuilder({
                   )}
                 </div>
                 <p className="text-[11px] text-surface-600 leading-relaxed">
-                  Automatically deliver this DM whenever anyone comments on this post, with no specific keyword match required.
+                  {contentType === 'story'
+                    ? 'Automatically deliver this DM whenever anyone replies to your story, with no specific keyword match required.'
+                    : 'Automatically deliver this DM whenever anyone comments on this post, with no specific keyword match required.'}
                 </p>
               </div>
 
@@ -717,7 +1039,7 @@ export default function CampaignBuilder({
                   matchAllComments ? 'bg-violet-600' : 'bg-surface-300'
                 }`}
               >
-                <span className="sr-only">Send DM on any comment</span>
+                <span className="sr-only">Send DM on any comment or story reply</span>
                 <span
                   className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
                     matchAllComments ? 'translate-x-5' : 'translate-x-0'
@@ -731,19 +1053,27 @@ export default function CampaignBuilder({
             <div className="p-4 rounded-xl bg-violet-100/60 border border-violet-200/90 flex items-start gap-3 animate-fade-in text-xs text-violet-900">
               <CheckCircle2Icon className="w-4 h-4 text-violet-600 shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <p className="font-bold">Trigger keyword matching is disabled for this automation.</p>
+                <p className="font-bold">
+                  {contentType === 'story'
+                    ? 'Trigger keyword matching is disabled for this story automation.'
+                    : 'Trigger keyword matching is disabled for this automation.'}
+                </p>
                 <p className="text-[11px] text-violet-700 leading-relaxed">
-                  Every comment received on this post will immediately trigger your DM response and lead capture. Followers don&apos;t have to remember or type any specific keyword.
+                  {contentType === 'story'
+                    ? "Every reply or reaction received on your story will immediately trigger your DM response and lead capture. Followers don't have to remember or type any specific keyword."
+                    : "Every comment received on this post will immediately trigger your DM response and lead capture. Followers don't have to remember or type any specific keyword."}
                 </p>
                 <p className="text-[10px] text-violet-600/90 font-medium pt-0.5">
-                  💡 <strong>Engagement Tip:</strong> Because this triggers for any comment (including casual emojis), keep your reply message friendly and conversational.
+                  💡 <strong>Engagement Tip:</strong> Because this triggers for any {contentType === 'story' ? 'story reply' : 'comment'} (including casual emojis), keep your reply message friendly and conversational.
                 </p>
               </div>
             </div>
           ) : (
             <div className="space-y-3 animate-fade-in">
               <label className="block text-xs font-bold text-surface-800">
-                When a follower comments this keyword: <span className="text-rose-500">*</span>
+                {contentType === 'story'
+                  ? 'When a follower replies with this keyword or emoji:'
+                  : 'When a follower comments this keyword:'} <span className="text-rose-500">*</span>
               </label>
               <div className="relative">
                 <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-surface-400 font-mono font-bold">
@@ -755,7 +1085,7 @@ export default function CampaignBuilder({
                   maxLength={64}
                   value={keyword}
                   onChange={(e) => setKeyword(e.target.value.toUpperCase().replace(/\s+/g, ''))}
-                  placeholder="e.g. LINK, GUIDE, PROMO"
+                  placeholder={contentType === 'story' ? "e.g. LINK, 🔥, VIP" : "e.g. LINK, GUIDE, PROMO"}
                   className="w-full pl-8 pr-4 py-2.5 rounded-xl bg-white border border-surface-200 text-surface-900 text-xs font-mono font-bold uppercase tracking-wider focus:outline-none focus:ring-4 focus:ring-brand-500/10 focus:border-brand-500 transition-all shadow-xs"
                 />
               </div>
@@ -780,7 +1110,9 @@ export default function CampaignBuilder({
               </div>
 
               <p className="text-[11px] text-surface-500">
-                Drop Autopilot detects this keyword inside any follower comment (e.g. &quot;Send me the link please&quot; triggers <strong className="text-surface-800">{keyword || 'LINK'}</strong>).
+                {contentType === 'story'
+                  ? 'Drop Autopilot triggers whenever a follower replies with this keyword or sends a quick reaction emoji (e.g. 🔥 or "Send me the link" triggers your DM).'
+                  : 'Drop Autopilot detects this keyword inside any follower comment (e.g. "Send me the link please" triggers your DM).'}
               </p>
             </div>
           )}
@@ -814,7 +1146,7 @@ export default function CampaignBuilder({
                 maxLength={1000}
                 value={replyMessage}
                 onChange={(e) => setReplyMessage(e.target.value)}
-                placeholder="Hey! Thanks for your comment. Here is the link you requested 👇"
+                placeholder={DEFAULT_CAMPAIGN_MESSAGES.replyMessage}
                 className="w-full p-3.5 rounded-xl bg-white border border-surface-200 text-surface-900 placeholder-surface-400 text-xs leading-relaxed focus:outline-none focus:ring-4 focus:ring-brand-500/10 focus:border-brand-500 transition-all resize-y shadow-xs"
               />
             </div>
@@ -902,11 +1234,11 @@ export default function CampaignBuilder({
                     maxLength={300}
                     value={followGateMessage}
                     onChange={(e) => setFollowGateMessage(e.target.value)}
-                    placeholder="Hey! Please follow our account first, then tap below to unlock your link 👇"
+                    placeholder={DEFAULT_CAMPAIGN_MESSAGES.followGatePrompt}
                     className="w-full p-3 rounded-xl bg-white border border-amber-200 text-surface-900 text-xs leading-relaxed focus:outline-none focus:ring-4 focus:ring-amber-500/10 focus:border-amber-500 transition-all shadow-xs"
                   />
                   <p className="text-[11px] text-surface-500">
-                    Includes a one-tap interactive button <span className="font-semibold text-amber-700">[ I Followed! 🔓 ]</span> in the follower&apos;s DM.
+                    Includes a one-tap interactive button <span className="font-semibold text-amber-700">[ {DEFAULT_CAMPAIGN_MESSAGES.followGateButton} ]</span> in the follower&apos;s DM.
                   </p>
                 </div>
               )}
@@ -947,88 +1279,144 @@ export default function CampaignBuilder({
 
               {leadCaptureEnabled && (
                 <div className="mt-4 pt-4 border-t border-rose-200/80 space-y-4 animate-fade-in">
-                  {/* Field Selector */}
-                  <div>
-                    <label className="block text-xs font-bold text-surface-800 mb-1.5">
-                      Contact Info to Collect:
+                  {/* Contact Channels 3-Option Selector */}
+                  <div className="space-y-2">
+                    <label className="block text-xs font-bold text-surface-800">
+                      Contact Info to Collect: <span className="text-rose-500">*</span>
                     </label>
-                    <div className="grid grid-cols-3 gap-2">
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       {[
                         { id: 'email', label: 'Email Only' },
-                        { id: 'phone', label: 'Phone Only' },
-                        { id: 'both', label: 'Email + Phone' },
+                        { id: 'phone', label: 'Phone Number' },
+                        { id: 'both', label: 'Phone Number + Email' },
                       ].map((mode) => (
                         <button
                           key={mode.id}
                           type="button"
-                          onClick={() => handleContactModeChange(mode.id as 'email' | 'phone' | 'both')}
-                          className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer text-center ${
+                          onClick={() => setLeadCaptureField(mode.id as 'email' | 'phone' | 'both')}
+                          className={`py-2.5 px-3 rounded-xl border text-xs font-semibold transition-all cursor-pointer text-center ${
                             leadCaptureField === mode.id
                               ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
-                              : 'bg-white text-surface-700 border-surface-200 hover:bg-surface-50'
+                              : 'bg-white text-surface-700 border-surface-200 hover:border-surface-300 hover:bg-surface-50/80'
                           }`}
                         >
                           {mode.label}
                         </button>
                       ))}
                     </div>
-                  </div>
 
-                  {/* Ask for Name Option */}
-                  <label className="flex items-center gap-2.5 cursor-pointer text-xs font-semibold text-surface-800">
-                    <input
-                      type="checkbox"
-                      checked={leadAskName}
-                      onChange={(e) => setLeadAskName(e.target.checked)}
-                      className="w-4 h-4 rounded border-surface-300 text-brand-600 focus:ring-brand-500"
-                    />
-                    <span>Ask for their first name before contact info</span>
-                  </label>
-
-                  {/* Prompt Customization */}
-                  <div>
-                    <label className="block text-xs font-bold text-surface-800 mb-1">
-                      {leadCaptureField === 'phone'
-                        ? 'Phone Question Prompt:'
-                        : leadCaptureField === 'both'
-                        ? 'Email Question Prompt (1st step):'
-                        : 'Lead Question Prompt:'}
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={250}
-                      value={leadPromptMessage}
-                      onChange={(e) => setLeadPromptMessage(e.target.value)}
-                      placeholder={
-                        leadCaptureField === 'phone'
-                          ? "Awesome! What's the best WhatsApp or phone number to send this to?"
-                          : "Hey! What's your best email address so I can send the link?"
-                      }
-                      className="w-full px-3.5 py-2 rounded-xl bg-white border border-rose-200 text-surface-900 text-xs focus:outline-none focus:ring-4 focus:ring-rose-500/10 focus:border-rose-500 transition-all shadow-xs"
-                    />
                     {leadCaptureField === 'both' && (
-                      <p className="text-[11px] text-surface-500 mt-1">
-                        First asks for their email, then automatically asks for their WhatsApp/phone before delivering the resource.
+                      <p className="text-[11px] text-rose-700 bg-rose-50/80 border border-rose-200/90 rounded-xl px-3 py-1.5 font-medium animate-fade-in">
+                        ✨ <strong>Two-Step Lead Capture:</strong> AutoDM will first ask for their email, then automatically follow up for their phone number.
                       </p>
                     )}
                   </div>
 
-                  {/* Success Message Customization */}
-                  <div>
-                    <label className="block text-xs font-bold text-surface-800 mb-1">
-                      Success Confirmation Message:
+                  {/* Ask for Name Option */}
+                  <div className={`p-3.5 rounded-xl border transition-all ${
+                    leadAskName
+                      ? 'bg-rose-50/50 border-rose-300 shadow-xs'
+                      : 'bg-white border-surface-200/90'
+                  }`}>
+                    <label className="flex items-center gap-2.5 cursor-pointer text-xs font-semibold text-surface-800 select-none">
+                      <input
+                        type="checkbox"
+                        checked={leadAskName}
+                        onChange={(e) => setLeadAskName(e.target.checked)}
+                        className="w-4 h-4 rounded border-surface-300 text-rose-600 focus:ring-rose-500"
+                      />
+                      <span>Ask for their first name before contact info</span>
                     </label>
-                    <input
-                      type="text"
-                      maxLength={250}
-                      value={leadSuccessMessage}
-                      onChange={(e) => setLeadSuccessMessage(e.target.value)}
-                      placeholder="Thanks for sharing! Here is your link:"
-                      className="w-full px-3.5 py-2 rounded-xl bg-white border border-rose-200 text-surface-900 text-xs focus:outline-none focus:ring-4 focus:ring-rose-500/10 focus:border-rose-500 transition-all shadow-xs"
-                    />
-                    <p className="text-[11px] text-surface-500 mt-1">
-                      Delivered immediately before your resource link as a confirmation receipt.
-                    </p>
+
+                    {leadAskName && (
+                      <div className="mt-3 pt-3 border-t border-rose-200/70 space-y-2 animate-fade-in">
+                        <div className="flex items-center justify-between">
+                          <label className="block text-xs font-bold text-surface-800">
+                            Name Question Prompt: <span className="text-rose-500">*</span>
+                          </label>
+                          <span className="text-[10px] text-surface-400 font-mono">
+                            {namePromptMessage.length} / 250
+                          </span>
+                        </div>
+                        <input
+                          type="text"
+                          maxLength={250}
+                          value={namePromptMessage}
+                          onChange={(e) => setNamePromptMessage(e.target.value)}
+                          placeholder={DEFAULT_LEAD_PROMPTS.name}
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-rose-200 text-surface-900 text-xs focus:outline-none focus:ring-4 focus:ring-rose-500/10 focus:border-rose-500 transition-all shadow-xs"
+                        />
+                        <p className="text-[11px] text-surface-500">
+                          AutoDM asks this first in DM, saves their name, and personalizes subsequent messages.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Contextual Prompt Customization Boxes */}
+                  <div className="space-y-3 pt-1">
+                    {/* 1. Email Question Prompt (if email or both) */}
+                    {(leadCaptureField === 'email' || leadCaptureField === 'both') && (
+                      <div className="p-3.5 rounded-xl bg-white border border-surface-200/90 space-y-2 animate-fade-in shadow-xs">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <div className="w-6 h-6 rounded-lg bg-rose-100 text-rose-700 flex items-center justify-center">
+                              <MailIcon className="w-3.5 h-3.5" />
+                            </div>
+                            <label className="block text-xs font-bold text-surface-800">
+                              {leadCaptureField === 'both' ? 'Step 1: Email Question Prompt' : 'Email Question Prompt'}: <span className="text-rose-500">*</span>
+                            </label>
+                          </div>
+                          <span className="text-[10px] text-surface-400 font-mono">
+                            {emailPromptMessage.length} / 250
+                          </span>
+                        </div>
+                        <input
+                          type="text"
+                          maxLength={250}
+                          value={emailPromptMessage}
+                          onChange={(e) => setEmailPromptMessage(e.target.value)}
+                          placeholder={DEFAULT_LEAD_PROMPTS.email}
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-surface-50 border border-surface-200 text-surface-900 text-xs focus:bg-white focus:outline-none focus:ring-4 focus:ring-rose-500/10 focus:border-rose-500 transition-all shadow-xs"
+                        />
+                        <p className="text-[11px] text-surface-500">
+                          AutoDM sends this question in DM to collect the follower&apos;s email address.
+                        </p>
+                      </div>
+                    )}
+
+                    {/* 2. Phone Question Prompt (if phone or both) */}
+                    {(leadCaptureField === 'phone' || leadCaptureField === 'both') && (
+                      <div className="p-3.5 rounded-xl bg-white border border-surface-200/90 space-y-2 animate-fade-in shadow-xs">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <div className="w-6 h-6 rounded-lg bg-surface-100 text-surface-700 flex items-center justify-center">
+                              <PhoneIcon className="w-3.5 h-3.5" />
+                            </div>
+                            <label className="block text-xs font-bold text-surface-800">
+                              {leadCaptureField === 'both' ? 'Step 2: Phone Question Prompt' : 'Phone Question Prompt'}: <span className="text-rose-500">*</span>
+                            </label>
+                          </div>
+                          <span className="text-[10px] text-surface-400 font-mono">
+                            {phonePromptMessage.length} / 250
+                          </span>
+                        </div>
+                        <input
+                          type="text"
+                          maxLength={250}
+                          value={phonePromptMessage}
+                          onChange={(e) => setPhonePromptMessage(e.target.value)}
+                          placeholder={leadCaptureField === 'both' ? DEFAULT_CAMPAIGN_MESSAGES.secondStepPhone : DEFAULT_LEAD_PROMPTS.phone}
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-surface-50 border border-surface-200 text-surface-900 text-xs focus:bg-white focus:outline-none focus:ring-4 focus:ring-rose-500/10 focus:border-rose-500 transition-all shadow-xs"
+                        />
+                        <p className="text-[11px] text-surface-500">
+                          {leadCaptureField === 'both'
+                            ? 'After the follower sends their email, AutoDM sends this follow-up question to collect their phone number.'
+                            : 'AutoDM sends this question in DM to collect the follower&apos;s phone number.'}
+                        </p>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -1093,18 +1481,31 @@ export default function CampaignBuilder({
 
           {/* Authentic Instagram Mobile DM Simulator */}
           <InstagramDmMockup
+            triggerType={contentType === 'story' ? (storyMode === 'all_stories' ? 'all_stories' : 'story') : 'post'}
             triggerKeyword={keyword}
             matchAllComments={matchAllComments}
             replyMessage={replyMessage}
             replyLink={replyLink}
-            postThumbnail={selectedMedia?.thumbnail_url || selectedMedia?.media_url}
+            postThumbnail={
+              contentType === 'story'
+                ? (storyMode === 'specific_story'
+                    ? (selectedStory?.thumbnail_url || selectedStory?.media_url)
+                    : null)
+                : (selectedMedia?.thumbnail_url || selectedMedia?.media_url)
+            }
+            postCaption={
+              contentType === 'story'
+                ? (storyMode === 'all_stories' ? 'Active Story' : (selectedStory?.caption || 'Story Reply'))
+                : selectedMedia?.caption
+            }
             followGateEnabled={followGateEnabled}
             followGateMessage={followGateMessage}
             leadCaptureEnabled={leadCaptureEnabled}
             leadCaptureField={leadCaptureField}
             leadAskName={leadAskName}
-            leadPromptMessage={leadPromptMessage}
-            leadSuccessMessage={leadSuccessMessage}
+            namePromptMessage={namePromptMessage}
+            leadPromptMessage={emailPromptMessage}
+            phonePromptMessage={phonePromptMessage}
           />
         </div>
       </div>

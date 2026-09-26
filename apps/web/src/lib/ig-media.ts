@@ -236,3 +236,46 @@ export async function fetchRecentMediaDeep(
 
   return { media: collected };
 }
+
+/**
+ * Loads currently active 24-hour Stories from Instagram for the connected account.
+ * Stories are cached in Redis with a short 60s TTL to prevent staleness.
+ */
+export async function fetchActiveStories(
+  userId: string
+): Promise<{ stories?: MediaItem[]; error?: string }> {
+  const context = await getIgAccountContext(userId);
+  if (!context || !context.accessToken) {
+    return { error: 'Instagram account not connected or access token expired.' };
+  }
+
+  const redis = getWebRedis();
+  const cacheKey = `cache:ig_stories:${context.igBusinessAccountId}`;
+
+  if (redis) {
+    try {
+      await ensureConnected(redis);
+      const cached = await redis.get(cacheKey);
+      if (cached) {
+        return { stories: JSON.parse(cached) as MediaItem[] };
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  try {
+    const igClient = getInstagramClient();
+    const stories = await igClient.getActiveStories(context.accessToken, context.igBusinessAccountId);
+
+    if (redis && stories.length > 0) {
+      await redis.set(cacheKey, JSON.stringify(stories), 'EX', 60).catch(() => {});
+    }
+
+    return { stories };
+  } catch (err) {
+    log.error('Failed to fetch active Instagram stories from Graph API', { err });
+    return { error: err instanceof Error ? err.message : 'Failed to fetch active Instagram stories.' };
+  }
+}
+

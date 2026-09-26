@@ -618,6 +618,34 @@ describe("processMessage - Meta Rate Limiting & Error Handling", () => {
       })
     );
   });
+
+  it("dispatches direct DM via sendMessage for story triggers without comment_id", async () => {
+    mockJob.data = {
+      type: "comment_trigger",
+      trigger_type: "story",
+      campaign_id: "camp_1",
+      recipient_ig_scoped_id: "user_1",
+      media_id: "ALL_STORIES",
+      story_id: "story_123",
+      comment_text: "🔥",
+      enqueued_at: new Date().toISOString(),
+    };
+
+    await runProcess();
+
+    // Verify mockSendMessage called with recipient { id: "user_1" }
+    expect(mockSendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipient: { id: "user_1" },
+        message: "Hi there!",
+      })
+    );
+    // Verify private reply by comment was NOT called
+    expect(mockSendPrivateReply).not.toHaveBeenCalled();
+
+    // Verify campaign stats updated
+    expect(mockRedis.incr).toHaveBeenCalledWith("stats:campaign_dms:camp_1");
+  });
 });
 
 

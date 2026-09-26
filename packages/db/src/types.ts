@@ -37,6 +37,7 @@ export type Database = {
           trigger_post_id: string
           trigger_post_permalink: string | null
           trigger_post_thumbnail_url: string | null
+          trigger_type: 'post' | 'story' | 'all_stories' | 'story_mention'
           updated_at: string
           user_id: string
         }
@@ -62,6 +63,7 @@ export type Database = {
           trigger_post_id: string
           trigger_post_permalink?: string | null
           trigger_post_thumbnail_url?: string | null
+          trigger_type?: 'post' | 'story' | 'all_stories' | 'story_mention'
           updated_at?: string
           user_id: string
         }
@@ -87,6 +89,7 @@ export type Database = {
           trigger_post_id?: string
           trigger_post_permalink?: string | null
           trigger_post_thumbnail_url?: string | null
+          trigger_type?: 'post' | 'story' | 'all_stories' | 'story_mention'
           updated_at?: string
           user_id?: string
         }
@@ -645,22 +648,23 @@ export type Database = {
       }
       create_campaign_atomic: {
         Args: {
-          p_follow_gate_enabled?: boolean
-          p_follow_gate_message?: string
+          p_follow_gate_enabled?: boolean | null
+          p_follow_gate_message?: string | null
           p_ig_account_id: string
-          p_lead_ask_name?: boolean
-          p_lead_capture_enabled?: boolean
-          p_lead_capture_field?: string
-          p_lead_prompt_message?: string
-          p_lead_success_message?: string
-          p_match_all_comments?: boolean
+          p_lead_ask_name?: boolean | null
+          p_lead_capture_enabled?: boolean | null
+          p_lead_capture_field?: string | null
+          p_lead_prompt_message?: string | null
+          p_lead_success_message?: string | null
+          p_match_all_comments?: boolean | null
           p_name: string
-          p_reply_link?: string
-          p_reply_message?: string
-          p_trigger_keyword?: string
+          p_reply_link?: string | null
+          p_reply_message?: string | null
+          p_trigger_keyword?: string | null
           p_trigger_post_id: string
-          p_trigger_post_permalink?: string
-          p_trigger_post_thumbnail_url?: string
+          p_trigger_post_permalink?: string | null
+          p_trigger_post_thumbnail_url?: string | null
+          p_trigger_type?: string | null
           p_user_id: string
         }
         Returns: string

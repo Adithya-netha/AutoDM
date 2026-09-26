@@ -57,17 +57,23 @@ export interface LeadCaptureData {
 //     Consumer loads campaign from DB on each dequeue.
 // ============================================================
 
+export type TriggerType = "post" | "story" | "all_stories" | "story_mention";
+
 export interface SendQueueMessage {
   /** Discriminator between comment triggers and ongoing DM interactions */
   type?: "comment_trigger" | "dm_interaction";
+  /** Trigger type (post comment vs story reply vs story mention) */
+  trigger_type?: TriggerType;
   /** Campaign that matched */
   campaign_id: string;
   /** Instagram-scoped user id of the commenter/interactor (recipient) */
   recipient_ig_scoped_id: string;
   /** Meta comment id — primary idempotency key for comment private replies */
   comment_id?: string;
-  /** Media / post id the comment was on (debug + safety re-check) */
+  /** Media / post / story id the interaction was on (debug + safety re-check) */
   media_id?: string;
+  /** Story id if triggered by a story reply */
+  story_id?: string;
   /** Raw comment text or incoming DM text */
   comment_text?: string;
   /** Quick reply payload if this is a button click (e.g. CHECK_FOLLOW) */
@@ -85,6 +91,7 @@ export interface SendQueueMessage {
  *  authenticated user — never accepted from the client. */
 export interface CreateCampaignInput {
   name: string;
+  trigger_type?: TriggerType;
   trigger_post_id: string;
   trigger_post_permalink?: string;
   trigger_post_thumbnail_url?: string;

@@ -146,8 +146,18 @@ export function extractDmInteractionsFromPayload(payload: unknown): ParsedDmInte
         // Skip echo messages (messages sent by the business account itself)
         if (message && Boolean(message.is_echo)) continue;
 
+        // Skip story replies and mentions — they are handled exclusively by extractStoryInteractionsFromPayload
+        const hasStoryReply = Boolean(isRecord(message?.reply_to) && isRecord((message?.reply_to as Record<string, unknown>).story));
+        const attachments = Array.isArray(message?.attachments)
+          ? (message?.attachments as Record<string, unknown>[])
+          : undefined;
+        const hasStoryMention = Boolean(
+          attachments?.some((att) => att && (att.type === "story_mention" || att.type === "mention"))
+        );
+        if (hasStoryReply || hasStoryMention) continue;
+
         const senderId = toStr(sender?.id);
-        const recipientId = toStr(recipient?.id);
+        const recipientId = toStr(recipient?.id) || toStr((entry as Record<string, unknown>).id);
         const text = toStr(message?.text);
         const quickReply = isRecord(message?.quick_reply) ? (message.quick_reply as { payload?: unknown }) : undefined;
         const quickReplyPayload = toStr(quickReply?.payload || postback?.payload);
@@ -170,4 +180,86 @@ export function extractDmInteractionsFromPayload(payload: unknown): ParsedDmInte
 
   return interactions;
 }
+
+export interface ParsedStoryInteraction {
+  sender_ig_scoped_id: string;
+  recipient_ig_business_id: string;
+  story_id?: string;
+  story_url?: string;
+  text?: string;
+  is_story_mention?: boolean;
+  message_id: string;
+  timestamp: number;
+}
+
+/**
+ * Safely extracts Instagram Story replies and Story mentions from the Meta webhook payload.
+ * Triggers when a follower:
+ * 1. Replies to an active story (with text, keyword, or quick emoji reaction 🔥/❤️)
+ * 2. Tags the creator's account in their own Story (story_mention)
+ */
+export function extractStoryInteractionsFromPayload(payload: unknown): ParsedStoryInteraction[] {
+  const storyInteractions: ParsedStoryInteraction[] = [];
+
+  if (!isRecord(payload) || !Array.isArray((payload as WebhookPayload).entry)) {
+    return storyInteractions;
+  }
+
+  for (const entry of (payload as { entry: unknown[] }).entry) {
+    if (!isRecord(entry)) continue;
+
+    if (Array.isArray(entry.messaging)) {
+      for (const msg of entry.messaging) {
+        if (!isRecord(msg)) continue;
+
+        const sender = isRecord(msg.sender) ? (msg.sender as { id?: unknown }) : undefined;
+        const recipient = isRecord(msg.recipient) ? (msg.recipient as { id?: unknown }) : undefined;
+        const message = isRecord(msg.message) ? (msg.message as Record<string, unknown>) : undefined;
+
+        // Skip echo messages sent by the business account itself
+        if (message && Boolean(message.is_echo)) continue;
+
+        const senderId = toStr(sender?.id);
+        const recipientId = toStr(recipient?.id) || toStr((entry as Record<string, unknown>).id);
+
+        // Account cannot send a DM to itself
+        if (senderId && recipientId && senderId === recipientId) continue;
+
+        const text = toStr(message?.text);
+        const messageId = toStr(message?.mid || `msg_${Date.now()}`);
+        const timestamp = typeof msg.timestamp === "number" ? msg.timestamp : Date.now();
+
+        // 1. Check for Story Reply (message replying to a story)
+        const replyTo = isRecord(message?.reply_to) ? (message?.reply_to as Record<string, unknown>) : undefined;
+        const story = isRecord(replyTo?.story) ? (replyTo?.story as Record<string, unknown>) : undefined;
+        const storyId = toStr(story?.id);
+        const storyUrl = toStr(story?.url);
+
+        // 2. Check for Story Mention (user tagged creator in their story)
+        const attachments = Array.isArray(message?.attachments)
+          ? (message?.attachments as Record<string, unknown>[])
+          : undefined;
+        const isStoryMention = Boolean(
+          attachments?.some((att) => att && (att.type === "story_mention" || att.type === "mention"))
+        );
+
+        if (senderId && recipientId && (Boolean(story) || Boolean(storyId) || isStoryMention)) {
+          storyInteractions.push({
+            sender_ig_scoped_id: senderId,
+            recipient_ig_business_id: recipientId,
+            story_id: storyId || undefined,
+            story_url: storyUrl || undefined,
+            text: text || undefined,
+            is_story_mention: isStoryMention,
+            message_id: messageId,
+            timestamp,
+          });
+        }
+      }
+    }
+  }
+
+  return storyInteractions;
+}
+
 

@@ -11,12 +11,24 @@ interface PlanEditorClientProps {
   initialConfigs: PlanConfigRecord[];
 }
 
+interface EditablePlanConfig {
+  id: PlanKey;
+  name: string;
+  max_campaigns: number | string | null;
+  max_sends_per_month: number | string | null;
+  price_inr: number | string;
+  price_usd: number | string;
+  discount_percent: number | string;
+  features?: string[] | null;
+  is_active?: boolean;
+}
+
 export default function PlanEditorClient({ initialConfigs }: PlanEditorClientProps) {
-  const [configs, setConfigs] = useState<PlanConfigRecord[]>(initialConfigs);
+  const [configs, setConfigs] = useState<EditablePlanConfig[]>(initialConfigs);
   const [savingKey, setSavingKey] = useState<PlanKey | null>(null);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  const handleUpdate = (planKey: PlanKey, field: keyof PlanConfigRecord, value: unknown) => {
+  const handleUpdate = (planKey: PlanKey, field: keyof EditablePlanConfig, value: unknown) => {
     setConfigs((prev) =>
       prev.map((c) => (c.id === planKey ? { ...c, [field]: value } : c))
     );
@@ -30,21 +42,95 @@ export default function PlanEditorClient({ initialConfigs }: PlanEditorClientPro
     setMessage(null);
 
     try {
-      const res = await savePlanConfigAction(planKey, {
-        max_campaigns: target.max_campaigns,
-        max_sends_per_month: target.max_sends_per_month,
-        price_inr: target.price_inr,
-        price_usd: target.price_usd,
-        discount_percent: target.discount_percent,
-      });
+      const maxCampaigns =
+        target.max_campaigns === null || target.max_campaigns === ''
+          ? null
+          : Math.max(1, parseInt(String(target.max_campaigns), 10) || 1);
 
-      if (res.success) {
+      const maxSends =
+        target.max_sends_per_month === null || target.max_sends_per_month === ''
+          ? null
+          : Math.max(1, parseInt(String(target.max_sends_per_month), 10) || 1);
+
+      const priceInr =
+        target.price_inr === '' || target.price_inr === null || target.price_inr === undefined
+          ? 0
+          : Math.max(0, parseInt(String(target.price_inr), 10) || 0);
+
+      const priceUsd =
+        target.price_usd === '' || target.price_usd === null || target.price_usd === undefined
+          ? 0
+          : Math.max(0, parseFloat(String(target.price_usd)) || 0);
+
+      const discountPercent =
+        target.discount_percent === '' || target.discount_percent === null || target.discount_percent === undefined
+          ? 20
+          : Math.max(0, Math.min(80, parseInt(String(target.discount_percent), 10) || 0));
+
+      const payload = {
+        max_campaigns: maxCampaigns,
+        max_sends_per_month: maxSends,
+        price_inr: priceInr,
+        price_usd: priceUsd,
+        discount_percent: discountPercent,
+      };
+
+      let success = false;
+      let errorMsg: string | null = null;
+
+      try {
+        const res = await savePlanConfigAction(planKey, payload);
+        if (res.success) {
+          success = true;
+        } else {
+          errorMsg = res.error || 'Failed to update plan.';
+        }
+      } catch (actionErr: unknown) {
+        // Fallback to REST API route if Server Action has a build-hash mismatch or network error
+        try {
+          const apiRes = await fetch('/api/admin/plans', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ planId: planKey, updates: payload }),
+          });
+          const apiData = await apiRes.json();
+          if (apiData.success) {
+            success = true;
+          } else {
+            errorMsg = apiData.error || 'Failed to update plan.';
+          }
+        } catch {
+          const rawErr = actionErr instanceof Error ? actionErr.message : String(actionErr);
+          if (rawErr.includes('was not found on the server') || rawErr.includes('failed-to-find-server-action')) {
+            errorMsg = 'App was updated in the background. Please refresh this page (F5) to complete saving.';
+          } else {
+            errorMsg = rawErr;
+          }
+        }
+      }
+
+      if (success) {
+        // Sync local state with parsed values
+        setConfigs((prev) =>
+          prev.map((c) =>
+            c.id === planKey
+              ? {
+                  ...c,
+                  max_campaigns: maxCampaigns,
+                  max_sends_per_month: maxSends,
+                  price_inr: priceInr,
+                  price_usd: priceUsd,
+                  discount_percent: discountPercent,
+                }
+              : c
+          )
+        );
         setMessage({
           type: 'success',
           text: `Plan "${target.name}" updated successfully! Changes are live across the entire system.`,
         });
       } else {
-        setMessage({ type: 'error', text: res.error || 'Failed to update plan.' });
+        setMessage({ type: 'error', text: errorMsg || 'Failed to update plan.' });
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to save changes.';
@@ -68,7 +154,23 @@ export default function PlanEditorClient({ initialConfigs }: PlanEditorClientPro
         {configs.map((plan) => {
           const isSaving = savingKey === plan.id;
           const isMax = plan.id === 'max';
+          const isPro = plan.id === 'pro';
           const isFree = plan.id === 'free';
+
+          const accentColorClass = isMax
+            ? 'text-violet-700'
+            : isPro
+              ? 'text-brand-600'
+              : 'text-surface-600';
+
+          const badgeClass = isMax
+            ? 'bg-violet-50 border-violet-200 text-violet-800'
+            : isPro
+              ? 'bg-brand-50 border-brand-200 text-brand-800'
+              : 'bg-surface-100 border-surface-200 text-surface-700';
+
+          const defaultCampaigns = isFree ? 5 : isPro ? 12 : 50;
+          const defaultSends = isFree ? 1500 : isPro ? 100000 : 500000;
 
           return (
             <div
@@ -76,7 +178,7 @@ export default function PlanEditorClient({ initialConfigs }: PlanEditorClientPro
               className={`glass-card p-6 flex flex-col justify-between transition-all ${
                 isMax
                   ? 'border-violet-200'
-                  : plan.id === 'pro'
+                  : isPro
                     ? 'border-brand-200'
                     : ''
               }`}
@@ -89,7 +191,7 @@ export default function PlanEditorClient({ initialConfigs }: PlanEditorClientPro
                       className={`w-8 h-8 rounded-lg flex items-center justify-center font-extrabold text-xs text-white ${
                         isMax
                           ? 'bg-violet-700'
-                          : plan.id === 'pro'
+                          : isPro
                             ? 'bg-brand-600'
                             : 'bg-surface-500'
                       }`}
@@ -114,18 +216,22 @@ export default function PlanEditorClient({ initialConfigs }: PlanEditorClientPro
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
                       <label className="font-bold text-surface-700">Max Automations (Campaigns)</label>
-                      {isMax && (
-                        <button
-                          type="button"
-                          onClick={() => handleUpdate(plan.id, 'max_campaigns', plan.max_campaigns === null ? 50 : null)}
-                          className="text-[10px] font-bold text-violet-700 hover:underline"
-                        >
-                          {plan.max_campaigns === null ? 'Switch to Number' : 'Set Unlimited'}
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleUpdate(
+                            plan.id,
+                            'max_campaigns',
+                            plan.max_campaigns === null ? defaultCampaigns : null
+                          )
+                        }
+                        className={`text-[10px] font-bold hover:underline cursor-pointer ${accentColorClass}`}
+                      >
+                        {plan.max_campaigns === null ? 'Switch to Number' : 'Set Unlimited'}
+                      </button>
                     </div>
                     {plan.max_campaigns === null ? (
-                      <div className="p-2.5 rounded-xl bg-violet-50 border border-violet-200 text-violet-800 font-bold text-center">
+                      <div className={`p-2.5 rounded-xl border font-bold text-center ${badgeClass}`}>
                         ∞ Unlimited Automations
                       </div>
                     ) : (
@@ -133,7 +239,8 @@ export default function PlanEditorClient({ initialConfigs }: PlanEditorClientPro
                         type="number"
                         min="1"
                         value={plan.max_campaigns}
-                        onChange={(e) => handleUpdate(plan.id, 'max_campaigns', parseInt(e.target.value, 10) || 1)}
+                        onChange={(e) => handleUpdate(plan.id, 'max_campaigns', e.target.value)}
+                        placeholder={`e.g. ${defaultCampaigns}`}
                         className="input-field text-xs font-mono font-bold"
                       />
                     )}
@@ -143,18 +250,22 @@ export default function PlanEditorClient({ initialConfigs }: PlanEditorClientPro
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
                       <label className="font-bold text-surface-700">Combined Monthly DMs</label>
-                      {isMax && (
-                        <button
-                          type="button"
-                          onClick={() => handleUpdate(plan.id, 'max_sends_per_month', plan.max_sends_per_month === null ? 500000 : null)}
-                          className="text-[10px] font-bold text-violet-700 hover:underline"
-                        >
-                          {plan.max_sends_per_month === null ? 'Switch to Number' : 'Set Unlimited'}
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleUpdate(
+                            plan.id,
+                            'max_sends_per_month',
+                            plan.max_sends_per_month === null ? defaultSends : null
+                          )
+                        }
+                        className={`text-[10px] font-bold hover:underline cursor-pointer ${accentColorClass}`}
+                      >
+                        {plan.max_sends_per_month === null ? 'Switch to Number' : 'Set Unlimited'}
+                      </button>
                     </div>
                     {plan.max_sends_per_month === null ? (
-                      <div className="p-2.5 rounded-xl bg-violet-50 border border-violet-200 text-violet-800 font-bold text-center">
+                      <div className={`p-2.5 rounded-xl border font-bold text-center ${badgeClass}`}>
                         ∞ Unlimited Monthly DMs
                       </div>
                     ) : (
@@ -163,7 +274,8 @@ export default function PlanEditorClient({ initialConfigs }: PlanEditorClientPro
                         min="1"
                         step="100"
                         value={plan.max_sends_per_month}
-                        onChange={(e) => handleUpdate(plan.id, 'max_sends_per_month', parseInt(e.target.value, 10) || 1)}
+                        onChange={(e) => handleUpdate(plan.id, 'max_sends_per_month', e.target.value)}
+                        placeholder={`e.g. ${defaultSends}`}
                         className="input-field text-xs font-mono font-bold"
                       />
                     )}
@@ -171,60 +283,67 @@ export default function PlanEditorClient({ initialConfigs }: PlanEditorClientPro
 
                   {/* Monthly Price (INR) */}
                   <div>
-                    <label className="block font-bold text-surface-700 mb-1.5">Monthly Price (INR ₹)</label>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="font-bold text-surface-700">Monthly Price (INR ₹)</label>
+                      {isFree && (
+                        <span className="text-[10px] font-normal text-surface-400">Default: ₹0 for Free</span>
+                      )}
+                    </div>
                     <div className="relative">
                       <span className="absolute left-3 top-2.5 text-surface-400 font-bold">₹</span>
                       <input
                         type="number"
                         min="0"
-                        disabled={isFree}
                         value={plan.price_inr}
-                        onChange={(e) => handleUpdate(plan.id, 'price_inr', Math.max(0, parseInt(e.target.value, 10) || 0))}
-                        className={`input-field pl-7 text-xs font-mono font-bold ${
-                          isFree ? 'bg-surface-50 opacity-60 cursor-not-allowed' : ''
-                        }`}
+                        onChange={(e) => handleUpdate(plan.id, 'price_inr', e.target.value)}
+                        className="input-field pl-7 text-xs font-mono font-bold"
                       />
                     </div>
                   </div>
 
                   {/* Monthly Price (USD $) */}
                   <div>
-                    <label className="block font-bold text-surface-700 mb-1.5">Monthly Price (USD $)</label>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block font-bold text-surface-700">Monthly Price (USD $)</label>
+                      {isFree && (
+                        <span className="text-[10px] font-normal text-surface-400">Default: $0 for Free</span>
+                      )}
+                    </div>
                     <div className="relative">
                       <span className="absolute left-3 top-2.5 text-surface-400 font-bold">$</span>
                       <input
                         type="number"
                         min="0"
                         step="0.5"
-                        disabled={isFree}
                         value={plan.price_usd}
-                        onChange={(e) => handleUpdate(plan.id, 'price_usd', Math.max(0, parseFloat(e.target.value) || 0))}
-                        className={`input-field pl-7 text-xs font-mono font-bold ${
-                          isFree ? 'bg-surface-50 opacity-60 cursor-not-allowed' : ''
-                        }`}
+                        onChange={(e) => handleUpdate(plan.id, 'price_usd', e.target.value)}
+                        className="input-field pl-7 text-xs font-mono font-bold"
                       />
                     </div>
                   </div>
 
                   {/* Annual Discount % */}
-                  {!isFree && (
-                    <div>
-                      <label className="block font-bold text-surface-700 mb-1.5">
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block font-bold text-surface-700">
                         Annual Billing Discount (%)
                       </label>
-                      <div className="relative">
-                        <input
-                          type="number"
-                          min="0"
-                          max="80"
-                          value={plan.discount_percent}
-                          onChange={(e) => handleUpdate(plan.id, 'discount_percent', Math.max(0, Math.min(80, parseInt(e.target.value, 10) || 0)))}
-                          className="input-field text-xs font-mono font-bold pr-7"
-                        />
-                        <span className="absolute right-3 top-2.5 text-surface-400 font-bold">%</span>
-                      </div>
+                      {isFree && (
+                        <span className="text-[10px] font-normal text-surface-400">0% for Free</span>
+                      )}
                     </div>
-                  )}
+                    <div className="relative">
+                      <input
+                        type="number"
+                        min="0"
+                        max="80"
+                        value={plan.discount_percent}
+                        onChange={(e) => handleUpdate(plan.id, 'discount_percent', e.target.value)}
+                        className="input-field text-xs font-mono font-bold pr-7"
+                      />
+                      <span className="absolute right-3 top-2.5 text-surface-400 font-bold">%</span>
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -234,10 +353,10 @@ export default function PlanEditorClient({ initialConfigs }: PlanEditorClientPro
                   type="button"
                   onClick={() => handleSave(plan.id)}
                   disabled={isSaving}
-                  className={`w-full py-2.5 rounded-xl font-bold text-xs transition-all shadow-sm flex items-center justify-center gap-2 ${
+                  className={`w-full py-2.5 rounded-xl font-bold text-xs transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer ${
                     isMax
                       ? 'bg-violet-700 hover:bg-violet-800 text-white'
-                      : plan.id === 'pro'
+                      : isPro
                         ? 'btn-brand'
                         : 'btn-secondary'
                   } disabled:opacity-50`}

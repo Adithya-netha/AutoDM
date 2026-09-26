@@ -1,7 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { type Database, type Tables } from "@AutoDM/db";
-import { commentMatchesKeyword, createLogger, type SendQueueMessage } from "@AutoDM/shared";
-import type { ParsedComment, ParsedDmInteraction } from "./parse-comment";
+import { commentMatchesKeyword, createLogger, type SendQueueMessage, type TriggerType } from "@AutoDM/shared";
+import type { ParsedComment, ParsedDmInteraction, ParsedStoryInteraction } from "./parse-comment";
 import type { Queue } from "bullmq";
 import type Redis from "ioredis";
 
@@ -330,6 +330,173 @@ export async function handleAndEnqueueInteractions(
         senderId: interaction.sender_ig_scoped_id,
         messageId: interaction.message_id,
       });
+    }
+  }
+}
+
+/**
+ * Loads active global story campaigns (all_stories, story_mention) for an Instagram business account.
+ * Uses Redis Cache-Aside (120s TTL) with singleflight mutex.
+ */
+async function loadStoryCampaignsForAccount(
+  supabase: Supabase,
+  redis: Redis,
+  igBusinessAccountId: string
+): Promise<ActiveCampaign[] | null> {
+  const cacheKey = `cache:campaigns:story:${igBusinessAccountId}`;
+
+  const cached = await readCachedCampaigns(redis, cacheKey);
+  if (cached !== null) {
+    return cached;
+  }
+
+  const lockKey = `lock:campaigns:story:${igBusinessAccountId}`;
+  const acquired = await redis.set(lockKey, "1", "EX", 5, "NX");
+
+  if (!acquired) {
+    for (let attempt = 0; attempt < CACHE_WAIT_ATTEMPTS; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, CACHE_WAIT_MS));
+      const retry = await readCachedCampaigns(redis, cacheKey);
+      if (retry !== null) {
+        return retry;
+      }
+    }
+    return null;
+  }
+
+  try {
+    const { data, error: campaignsError } = await supabase
+      .from("campaigns")
+      .select("*, instagram_accounts!inner(connection_status, ig_business_account_id)")
+      .in("trigger_type", ["all_stories", "story_mention"])
+      .eq("status", "active")
+      .eq("instagram_accounts.connection_status", "connected")
+      .eq("instagram_accounts.ig_business_account_id", igBusinessAccountId);
+
+    if (campaignsError) {
+      log.error("Failed to query story campaigns from Postgres", {
+        err: campaignsError,
+        igBusinessAccountId,
+      });
+      return [];
+    }
+
+    const campaigns: ActiveCampaign[] = (data || []).map((row) => ({
+      ...row,
+      instagram_accounts: { connection_status: row.instagram_accounts.connection_status },
+    }));
+
+    await redis.set(cacheKey, JSON.stringify(campaigns), "EX", 120);
+    return campaigns;
+  } finally {
+    await redis.del(lockKey).catch(() => {});
+  }
+}
+
+/**
+ * Matches incoming Instagram Story replies and Story mentions against active campaigns
+ * and enqueues send jobs to BullMQ SEND_QUEUE.
+ */
+export async function matchAndEnqueueStoryInteractions(
+  interactions: ParsedStoryInteraction[],
+  sendQueue: Queue<SendQueueMessage>,
+  redis: Redis,
+  env: NodeJS.ProcessEnv
+): Promise<void> {
+  if (interactions.length === 0) return;
+
+  const supabase = getSupabase(env);
+
+  for (const interaction of interactions) {
+    const recipientBusinessId = interaction.recipient_ig_business_id;
+    let targetCampaign: ActiveCampaign | null = null;
+
+    // 1. If specific story ID exists, check for specific story campaign first
+    if (interaction.story_id) {
+      const specificCampaigns = await loadCampaignsForMedia(supabase, redis, interaction.story_id);
+      if (specificCampaigns && specificCampaigns.length > 0) {
+        const text = interaction.text || "";
+        targetCampaign =
+          specificCampaigns.find((c) => commentMatchesKeyword(text, c.trigger_keyword)) ||
+          specificCampaigns.find((c) => Boolean(c.match_all_comments)) ||
+          null;
+      }
+    }
+
+    // 2. If no specific story campaign matched, check global story campaigns for account
+    if (!targetCampaign && recipientBusinessId) {
+      const globalCampaigns = await loadStoryCampaignsForAccount(supabase, redis, recipientBusinessId);
+      if (globalCampaigns && globalCampaigns.length > 0) {
+        if (interaction.is_story_mention) {
+          targetCampaign = globalCampaigns.find((c) => c.trigger_type === "story_mention") || null;
+        } else {
+          const text = interaction.text || "";
+          targetCampaign =
+            globalCampaigns.find(
+              (c) => c.trigger_type === "all_stories" && commentMatchesKeyword(text, c.trigger_keyword)
+            ) ||
+            globalCampaigns.find(
+              (c) => c.trigger_type === "all_stories" && Boolean(c.match_all_comments)
+            ) ||
+            null;
+        }
+      }
+    }
+
+    if (!targetCampaign) {
+      log.info("Story interaction ignored — no matching campaign", {
+        storyId: interaction.story_id,
+        isMention: interaction.is_story_mention,
+        senderId: interaction.sender_ig_scoped_id,
+        text: interaction.text,
+      });
+      continue;
+    }
+
+    // 3. 24-hour Recipient Anti-Spam Cooldown
+    const cooldownKey = `cooldown:story:${targetCampaign.id}:${interaction.sender_ig_scoped_id}`;
+    const acquired = await redis.set(cooldownKey, interaction.message_id, "EX", 86400, "NX");
+    if (!acquired) {
+      log.info("Story interaction skipped — 24h recipient cooldown active", {
+        campaignId: targetCampaign.id,
+        recipient: interaction.sender_ig_scoped_id,
+      });
+      continue;
+    }
+
+    try {
+      const queueMessage: SendQueueMessage = {
+        type: "comment_trigger",
+        trigger_type: (targetCampaign.trigger_type as TriggerType) || "story",
+        campaign_id: targetCampaign.id,
+        recipient_ig_scoped_id: interaction.sender_ig_scoped_id,
+        media_id: interaction.story_id || "ALL_STORIES",
+        story_id: interaction.story_id,
+        comment_text: interaction.text || (interaction.is_story_mention ? "STORY_MENTION" : ""),
+        enqueued_at: new Date().toISOString(),
+      };
+
+      await sendQueue.add("send-story-dm", queueMessage, {
+        jobId: `story-${interaction.message_id}`,
+        removeOnComplete: 500,
+        removeOnFail: 1000,
+        attempts: SEND_JOB_MAX_ATTEMPTS,
+        backoff: { type: "exponential", delay: 10000 },
+      });
+
+      log.info("Story interaction matched and enqueued", {
+        campaignId: targetCampaign.id,
+        triggerType: targetCampaign.trigger_type,
+        senderId: interaction.sender_ig_scoped_id,
+        messageId: interaction.message_id,
+      });
+    } catch (err) {
+      log.error("Failed to enqueue story send job", {
+        err,
+        campaignId: targetCampaign.id,
+        messageId: interaction.message_id,
+      });
+      await redis.del(cooldownKey).catch(() => {});
     }
   }
 }

@@ -171,6 +171,7 @@ export default async function DashboardPage({
   const campaignsWithStats: CampaignWithStats[] = campaigns.map((c) => ({
     id: c.id,
     name: c.name,
+    trigger_type: (c as { trigger_type?: 'post' | 'story' | 'all_stories' | 'story_mention' }).trigger_type,
     trigger_post_id: c.trigger_post_id,
     trigger_post_permalink: c.trigger_post_permalink,
     trigger_post_thumbnail_url: c.trigger_post_thumbnail_url,

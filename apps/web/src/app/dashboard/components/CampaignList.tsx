@@ -25,6 +25,7 @@ import InstagramDmMockup from '@/components/InstagramDmMockup';
 export interface CampaignWithStats {
   id: string;
   name: string;
+  trigger_type?: 'post' | 'story' | 'all_stories' | 'story_mention';
   trigger_post_id: string;
   trigger_post_permalink: string | null;
   trigger_post_thumbnail_url: string | null;
@@ -308,17 +309,29 @@ export default function CampaignList({
 
                   {/* Thumbnail + Keyword */}
                   <div className="flex gap-3 items-start">
-                    {campaign.trigger_post_thumbnail_url ? (
-                      <div className="w-14 h-14 rounded-xl overflow-hidden bg-surface-100 shrink-0 border border-surface-200 shadow-xs">
+                    {campaign.trigger_type === 'all_stories' || campaign.trigger_post_id === 'ALL_STORIES' ? (
+                      <div className="w-14 h-14 rounded-xl bg-gradient-to-tr from-amber-500 via-rose-500 to-fuchsia-600 shrink-0 p-0.5 shadow-sm flex items-center justify-center">
+                        <div className="w-full h-full rounded-[10px] bg-white flex flex-col items-center justify-center text-rose-600">
+                          <InstagramIcon className="w-5 h-5 text-rose-500" />
+                          <span className="text-[9px] font-extrabold uppercase tracking-tight text-surface-700 mt-0.5">Stories</span>
+                        </div>
+                      </div>
+                    ) : campaign.trigger_post_thumbnail_url ? (
+                      <div className="w-14 h-14 rounded-xl overflow-hidden bg-surface-100 shrink-0 border border-surface-200 shadow-xs relative">
                         <Image
                           src={campaign.trigger_post_thumbnail_url}
-                          alt="Post thumbnail"
+                          alt="Content thumbnail"
                           width={56}
                           height={56}
                           unoptimized
                           className="w-full h-full object-cover"
                           onError={(e) => { (e.target as HTMLElement).style.display = 'none'; }}
                         />
+                        {campaign.trigger_type === 'story' && (
+                          <div className="absolute bottom-0 inset-x-0 bg-black/70 text-[8px] text-white font-extrabold text-center py-0.5 uppercase tracking-wider">
+                            Story
+                          </div>
+                        )}
                       </div>
                     ) : (
                       <div className="w-14 h-14 rounded-xl bg-surface-100 shrink-0 border border-surface-200 flex items-center justify-center text-surface-400 shadow-xs">
@@ -327,6 +340,19 @@ export default function CampaignList({
                     )}
 
                     <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5 mb-1 flex-wrap">
+                        {campaign.trigger_type === 'all_stories' || campaign.trigger_post_id === 'ALL_STORIES' ? (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200/80 text-[10px] font-extrabold uppercase tracking-wider">
+                            <SparklesIcon className="w-2.5 h-2.5 text-rose-500" />
+                            All Stories
+                          </span>
+                        ) : campaign.trigger_type === 'story' ? (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-purple-50 text-purple-700 border border-purple-200/80 text-[10px] font-extrabold uppercase tracking-wider">
+                            Live Story
+                          </span>
+                        ) : null}
+                      </div>
+
                       <h3 className="font-bold text-sm text-surface-900 truncate mb-1" title={campaign.name || (campaign.match_all_comments ? 'Automation · Any Comment' : campaign.trigger_keyword)}>
                         {campaign.name || (campaign.match_all_comments ? 'Automation · Any Comment' : `Automation #${campaign.trigger_keyword}`)}
                       </h3>
@@ -334,21 +360,21 @@ export default function CampaignList({
                         {campaign.match_all_comments ? (
                           <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-violet-50 text-violet-700 border border-violet-200 font-bold text-xs shadow-xs">
                             <span className="w-1.5 h-1.5 rounded-full bg-violet-500 animate-pulse" />
-                            <span>💬 Any Comment</span>
+                            <span>💬 {campaign.trigger_type === 'all_stories' ? 'Any Story Reply' : 'Any Comment'}</span>
                           </div>
                         ) : (
                           <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-brand-600 text-white font-mono font-bold text-xs shadow-brand-sm">
                             <span>#{campaign.trigger_keyword.toUpperCase()}</span>
                           </div>
                         )}
-                        {isSafeWebUrl(campaign.trigger_post_permalink) && (
+                        {campaign.trigger_post_id !== 'ALL_STORIES' && isSafeWebUrl(campaign.trigger_post_permalink) && (
                           <a
                             href={campaign.trigger_post_permalink as string}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 text-[11px] text-surface-500 hover:text-brand-600 transition-colors"
                           >
-                            <span>View post</span>
+                            <span>{campaign.trigger_type === 'story' ? 'View story' : 'View post'}</span>
                             <ExternalLinkIcon className="w-3 h-3" />
                           </a>
                         )}
@@ -447,6 +473,7 @@ export default function CampaignList({
             </div>
 
             <InstagramDmMockup
+              triggerType={previewModalCampaign.trigger_type || (previewModalCampaign.trigger_post_id === 'ALL_STORIES' ? 'all_stories' : 'post')}
               triggerKeyword={previewModalCampaign.trigger_keyword}
               matchAllComments={previewModalCampaign.match_all_comments}
               replyMessage={previewModalCampaign.reply_message}
@@ -482,9 +509,13 @@ export default function CampaignList({
                 ) : null}
                 (
                 <span className="font-mono font-bold text-brand-600">
-                  {confirmDeleteModal.match_all_comments ? 'Any Comment' : `#${confirmDeleteModal.trigger_keyword}`}
+                  {confirmDeleteModal.match_all_comments
+                    ? confirmDeleteModal.trigger_type === 'all_stories'
+                      ? 'Any Story Reply'
+                      : 'Any Comment'
+                    : `#${confirmDeleteModal.trigger_keyword}`}
                 </span>
-                )? New comments will no longer trigger DMs.
+                )? New comments or story replies will no longer trigger DMs.
               </p>
             </div>
 

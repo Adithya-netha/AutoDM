@@ -8,8 +8,8 @@ import IORedis from "ioredis";
 import { createLogger, type PaymentQueueMessage } from "@AutoDM/shared";
 import { verifyMetaSignature } from "./verify-signature";
 import { verifyCashfreeSignature } from "./verify-cashfree-signature";
-import { extractCommentsFromPayload, extractDmInteractionsFromPayload } from "./parse-comment";
-import { matchAndEnqueueComments, handleAndEnqueueInteractions } from "./match-campaigns";
+import { extractCommentsFromPayload, extractDmInteractionsFromPayload, extractStoryInteractionsFromPayload } from "./parse-comment";
+import { matchAndEnqueueComments, handleAndEnqueueInteractions, matchAndEnqueueStoryInteractions } from "./match-campaigns";
 
 dotenv.config();
 
@@ -148,19 +148,19 @@ app.post("/api/webhooks/meta", async (req: RequestWithRawBody, res: Response) =>
     const isValid = await verifyMetaSignature(new Uint8Array(rawBody), signatureHeader, appSecret);
 
     if (!isValid) {
-      // Not from Meta (or tampered) — reject loudly instead of acking.
-      // Genuine Meta deliveries always carry a valid signature.
+      log.warn("Meta webhook rejected — invalid signature header");
       return res.status(401).send("Invalid signature");
     }
     const payload = req.body;
 
-    // Extract comments and DM interactions (follow gate button clicks, email/phone replies)
+    // Extract comments, DM interactions, and Story interactions
     const comments = extractCommentsFromPayload(payload);
     const dmInteractions = extractDmInteractionsFromPayload(payload);
-    log.debug("Webhook payload accepted", {
+    const storyInteractions = extractStoryInteractionsFromPayload(payload);
+    log.info("Meta webhook payload accepted", {
       commentCount: comments.length,
       interactionCount: dmInteractions.length,
-      payload: (comments.length > 0 || dmInteractions.length > 0) ? JSON.stringify(payload) : undefined,
+      storyCount: storyInteractions.length,
     });
 
     // Process comments in the background with immediate non-blocking backpressure.
@@ -189,6 +189,14 @@ app.post("/api/webhooks/meta", async (req: RequestWithRawBody, res: Response) =>
       handleAndEnqueueInteractions(dmInteractions, sendQueue, redis, process.env)
         .catch((err) => {
           log.error("Background interaction handling failed", { err, count: dmInteractions.length });
+        });
+    }
+
+    // Process Story interactions (Story replies & Story mentions)
+    if (storyInteractions.length > 0) {
+      matchAndEnqueueStoryInteractions(storyInteractions, sendQueue, redis, process.env)
+        .catch((err) => {
+          log.error("Background story matching failed", { err, count: storyInteractions.length });
         });
     }
 

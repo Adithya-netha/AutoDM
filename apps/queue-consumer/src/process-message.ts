@@ -6,6 +6,9 @@ import {
   createLogger,
   createInstagramClient,
   type InstagramClient,
+  parseLeadPrompts,
+  DEFAULT_CAMPAIGN_MESSAGES,
+  formatNameFollowupPrompt,
 } from "@AutoDM/shared";
 import type { createThrottles } from "./throttle";
 import { type Job, DelayedError } from "bullmq";
@@ -56,6 +59,7 @@ function getIgClient(env: NodeJS.ProcessEnv): InstagramClient {
   }
   return cachedIgClient;
 }
+
 
 /**
  * Memory-bounded LRU cache with TTL expiration.
@@ -250,7 +254,7 @@ export async function processMessage(
   }
 
   // 5. Redis rate limits (commenter cooldown is only checked on initial comment triggers, not ongoing DM chat)
-  const isDmInteraction = payload.type === "dm_interaction" || !payload.comment_id;
+  const isDmInteraction = payload.type === "dm_interaction";
 
   if (!isDmInteraction && payload.comment_id) {
     const commenterCheck = await throttles.checkCommenterLimit(campaign.id, payload.recipient_ig_scoped_id);
@@ -329,8 +333,9 @@ export async function processMessage(
     return;
   }
 
-  // Comment Trigger: Check Follow Gate & Lead Capture
-  const commentId = payload.comment_id!;
+  // Interaction Trigger: Check Follow Gate & Lead Capture
+  const commentId = payload.comment_id;
+  const recipientTarget = commentId ? { comment_id: commentId } : { id: payload.recipient_ig_scoped_id };
   let fetchedName: string | undefined;
   let fetchedUsername: string | undefined;
 
@@ -368,13 +373,13 @@ export async function processMessage(
       const sendResult = await sendIgMessage(
         igClient,
         accessToken,
-        { comment_id: commentId },
+        recipientTarget,
         gateMsg
       );
 
       if (sendResult.ok) {
         await persistSession(redis, supabase, session);
-        log.info("Follow gate sent to commenter", { commentId, campaignId: campaign.id });
+        log.info("Follow gate sent to commenter", { commentId, recipient: payload.recipient_ig_scoped_id, campaignId: campaign.id });
         return;
       } else {
         await handleSendError(sendResult, job, payload, campaign, igAccountMeta, preIncremented, monthKey, redis, supabase, throttles);
@@ -395,15 +400,16 @@ export async function processMessage(
       }
     }
 
+    const { namePrompt, emailPrompt, phonePrompt } = parseLeadPrompts(campaign.lead_prompt_message);
     let initialStep: string = "lead_email_pending";
-    let promptMsg: string = campaign.lead_prompt_message || "Hey! What's your email address so I can send you the link?";
+    let promptMsg: string = emailPrompt;
 
     if (campaign.lead_ask_name) {
       initialStep = "lead_name_pending";
-      promptMsg = "Hey! Before I send your link, what's your first name?";
+      promptMsg = namePrompt;
     } else if (campaign.lead_capture_field === "phone") {
       initialStep = "lead_phone_pending";
-      promptMsg = campaign.lead_prompt_message || "Hey! What's the best phone number (WhatsApp) to send your link to?";
+      promptMsg = phonePrompt;
     }
 
     const expiresAt = new Date(Date.now() + 86400 * 1000).toISOString();
@@ -424,13 +430,13 @@ export async function processMessage(
     const sendResult = await sendIgMessage(
       igClient,
       accessToken,
-      { comment_id: commentId },
+      recipientTarget,
       promptMsg
     );
 
     if (sendResult.ok) {
       await persistSession(redis, supabase, session);
-      log.info("Lead capture prompt sent to commenter", { commentId, campaignId: campaign.id, step: initialStep });
+      log.info("Lead capture prompt sent to commenter", { commentId, recipient: payload.recipient_ig_scoped_id, campaignId: campaign.id, step: initialStep });
       return;
     } else {
       await handleSendError(sendResult, job, payload, campaign, igAccountMeta, preIncremented, monthKey, redis, supabase, throttles);
@@ -443,11 +449,17 @@ export async function processMessage(
     ? `${campaign.reply_message}\n${campaign.reply_link}`
     : campaign.reply_message;
 
-  const result = await igClient.sendPrivateReply({
-    accessToken,
-    commentId: payload.comment_id!,
-    message: replyText,
-  });
+  const result = commentId
+    ? await igClient.sendPrivateReply({
+        accessToken,
+        commentId,
+        message: replyText,
+      })
+    : await igClient.sendMessage({
+        accessToken,
+        recipient: { id: payload.recipient_ig_scoped_id },
+        message: replyText,
+      });
 
   if (result.ok) {
     await recordSuccessfulDelivery(redis, campaign, preIncremented, monthKey, startOfMonth);
@@ -489,6 +501,9 @@ async function handleDmInteraction(ctx: InteractionContext): Promise<void> {
   }
 
   const recipientId = payload.recipient_ig_scoped_id;
+  const leadPrompts = campaign.lead_capture_enabled
+    ? parseLeadPrompts(campaign.lead_prompt_message)
+    : null;
 
   // Helper to deliver final asset
   const deliverAsset = async (extraPrefix?: string) => {
@@ -525,13 +540,12 @@ async function handleDmInteraction(ctx: InteractionContext): Promise<void> {
     if (fetchedUsername && !session.collected_data.ig_username) session.collected_data.ig_username = fetchedUsername;
 
     if (follows) {
-      // Follow verified!
-      if (campaign.lead_capture_enabled) {
-        if (campaign.lead_ask_name && !session.collected_data.first_name) {
+      if (campaign.lead_capture_enabled && leadPrompts) {
+        if (campaign.lead_ask_name) {
           session.current_step = "lead_name_pending";
           session.retry_count = 0;
           await persistSession(redis, supabase, session);
-          await sendIgMessage(igClient, accessToken, { id: recipientId }, "Awesome, thanks for following! First, what is your first name?");
+          await sendIgMessage(igClient, accessToken, { id: recipientId }, leadPrompts.namePrompt);
           return;
         } else if (campaign.lead_capture_field === "phone") {
           session.current_step = "lead_phone_pending";
@@ -541,7 +555,7 @@ async function handleDmInteraction(ctx: InteractionContext): Promise<void> {
             igClient,
             accessToken,
             { id: recipientId },
-            campaign.lead_prompt_message || "Awesome, thanks for following! What's the best phone number (WhatsApp) to send this to?"
+            leadPrompts.phonePrompt
           );
           return;
         } else {
@@ -552,7 +566,7 @@ async function handleDmInteraction(ctx: InteractionContext): Promise<void> {
             igClient,
             accessToken,
             { id: recipientId },
-            campaign.lead_prompt_message || "Awesome, thanks for following! What's your best email address?"
+            leadPrompts.emailPrompt
           );
           return;
         }
@@ -564,7 +578,7 @@ async function handleDmInteraction(ctx: InteractionContext): Promise<void> {
       // Not following yet
       if (session.retry_count >= 2) {
         // Enforce 3-attempt loop protection: send fallback delivery
-        await deliverAsset("We couldn't verify your follow just yet, but here's your link anyway:");
+        await deliverAsset(DEFAULT_CAMPAIGN_MESSAGES.followGateFallbackDelivery);
         return;
       }
 
@@ -574,8 +588,8 @@ async function handleDmInteraction(ctx: InteractionContext): Promise<void> {
         igClient,
         accessToken,
         { id: recipientId },
-        "We couldn't verify your follow yet! Please make sure you hit Follow on our profile, then tap below:",
-        [{ title: "I Followed! 🔓", payload: "CHECK_FOLLOW" }]
+        DEFAULT_CAMPAIGN_MESSAGES.followGateRetry,
+        [{ title: DEFAULT_CAMPAIGN_MESSAGES.followGateButton, payload: "CHECK_FOLLOW" }]
       );
       return;
     }
@@ -585,27 +599,30 @@ async function handleDmInteraction(ctx: InteractionContext): Promise<void> {
   if (session.current_step === "lead_name_pending") {
     const rawName = (payload.comment_text || "").trim().slice(0, 50);
     session.collected_data.first_name = rawName || "there";
+    const firstName = String(session.collected_data.first_name || "there");
 
     if (campaign.lead_capture_field === "phone") {
       session.current_step = "lead_phone_pending";
       session.retry_count = 0;
       await persistSession(redis, supabase, session);
+      const msg = formatNameFollowupPrompt(firstName, "phone", leadPrompts?.phonePrompt);
       await sendIgMessage(
         igClient,
         accessToken,
         { id: recipientId },
-        `Thanks ${session.collected_data.first_name}! What's the best phone number (WhatsApp) to send this to?`
+        msg
       );
       return;
     } else {
       session.current_step = "lead_email_pending";
       session.retry_count = 0;
       await persistSession(redis, supabase, session);
+      const msg = formatNameFollowupPrompt(firstName, "email", leadPrompts?.emailPrompt);
       await sendIgMessage(
         igClient,
         accessToken,
         { id: recipientId },
-        `Thanks ${session.collected_data.first_name}! What's your best email address?`
+        msg
       );
       return;
     }
@@ -627,7 +644,7 @@ async function handleDmInteraction(ctx: InteractionContext): Promise<void> {
         igClient,
         accessToken,
         { id: recipientId },
-        "Oops, that doesn't look like a valid email. Please reply with your email address (e.g. name@example.com):"
+        DEFAULT_CAMPAIGN_MESSAGES.invalidEmail
       );
       return;
     }
@@ -642,14 +659,14 @@ async function handleDmInteraction(ctx: InteractionContext): Promise<void> {
         igClient,
         accessToken,
         { id: recipientId },
-        "Got it! And what is your phone number (with country code)?"
+        leadPrompts?.phonePrompt || DEFAULT_CAMPAIGN_MESSAGES.secondStepPhone
       );
       return;
     }
 
     // Lead collection complete!
     await saveCollectedLead(supabase, redis, campaign, recipientId, session.collected_data);
-    await deliverAsset(campaign.lead_success_message || undefined);
+    await deliverAsset();
     return;
   }
 
@@ -670,7 +687,7 @@ async function handleDmInteraction(ctx: InteractionContext): Promise<void> {
         igClient,
         accessToken,
         { id: recipientId },
-        "Please reply with a valid phone number (e.g. +1234567890):"
+        DEFAULT_CAMPAIGN_MESSAGES.invalidPhone
       );
       return;
     }
@@ -685,14 +702,14 @@ async function handleDmInteraction(ctx: InteractionContext): Promise<void> {
         igClient,
         accessToken,
         { id: recipientId },
-        "Got it! And what is your best email address?"
+        leadPrompts?.emailPrompt || DEFAULT_CAMPAIGN_MESSAGES.secondStepEmail
       );
       return;
     }
 
     // Lead collection complete!
     await saveCollectedLead(supabase, redis, campaign, recipientId, session.collected_data);
-    await deliverAsset(campaign.lead_success_message || undefined);
+    await deliverAsset();
     return;
   }
 }

@@ -42,17 +42,17 @@ export const FAQ_ITEMS: FaqItem[] = [
   {
     question: 'How much does Instagram auto DM cost with Drop Autopilot?',
     answer:
-      'Drop Autopilot offers the most affordable Instagram auto DM pricing. The free Starter plan includes 1 active campaign and 1,000 DMs per month — forever, no credit card required. The Pro plan (coming soon) unlocks unlimited campaigns and unlimited DMs at a flat monthly rate with no per-contact fees, no auto-renewal, and no lock-in contracts.',
+      'Drop Autopilot offers transparent, affordable pricing with flat rates and zero per-contact fees. We offer a 100% free plan with 5 active automations and 1,500 DMs per month — forever, with no credit card required. For our upgraded plans and full tier breakdowns, please check the Pricing section on this page for the exact cost of Drop Autopilot.',
   },
   {
     question: 'What happens when I reach the Free plan limit?',
     answer:
-      'The Free plan covers 1 active campaign and 1,000 DMs per month. If you reach the limit, DMs simply pause until the next month or until you upgrade to Pro for unlimited campaigns and sends. Your campaign data and settings are always preserved.',
+      'If you reach the limit, DMs simply pause until the next month or until you upgrade to Pro for unlimited campaigns and sends. Your campaign data and settings are always preserved.',
   },
   {
     question: 'Does Drop Autopilot work with Instagram Reels, Stories, and Posts?',
     answer:
-      'Drop Autopilot works with Instagram Reels and feed posts — the two content types where comment-to-DM automation is most effective for lead generation and engagement. Story replies are supported through Instagram\'s native messaging. All automation runs 24/7 in the cloud.',
+      'Yes! Drop Autopilot works seamlessly across Instagram Reels, feed posts, and Stories. You can automate replies to comments on your posts and reels, or trigger instant DM delivery whenever followers reply to your Stories (including quick emoji reactions like 🔥 and ❤️). All automation runs 24/7 in the cloud through the official Meta Graph API.',
   },
   {
     question: 'Is Instagram DM automation safe and legal in 2026?',
