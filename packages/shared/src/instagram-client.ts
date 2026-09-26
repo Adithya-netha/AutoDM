@@ -294,19 +294,18 @@ export function createInstagramClient(env: InstagramClientEnv): InstagramClient 
     },
 
     async sendMessage({ accessToken, recipient, message, quickReplies }): Promise<SendPrivateReplyResult> {
-      try {
-        const messageBody: Record<string, unknown> = {
-          text: message
-        };
-        const isCommentReply = "comment_id" in recipient;
-        if (!isCommentReply && quickReplies && quickReplies.length > 0) {
-          messageBody.quick_replies = quickReplies.map(qr => ({
-            content_type: qr.content_type || "text",
-            title: qr.title.slice(0, 20), // Meta limit: 20 characters
-            payload: qr.payload
-          }));
-        }
+      const messageBody: Record<string, unknown> = {
+        text: message
+      };
+      if (quickReplies && quickReplies.length > 0) {
+        messageBody.quick_replies = quickReplies.map(qr => ({
+          content_type: qr.content_type || "text",
+          title: qr.title.slice(0, 20), // Meta limit: 20 characters
+          payload: qr.payload
+        }));
+      }
 
+      try {
         const res = await fetchApi<{ recipient_id?: string; message_id?: string; id?: string }>(
           `${graphBaseUrl}/me/messages`,
           {
@@ -337,6 +336,31 @@ export function createInstagramClient(env: InstagramClientEnv): InstagramClient 
         // If Meta says the comment already has a reply, treat as idempotent success
         if (errorMsg?.includes('already has a reply') || code === -1) {
           return { ok: true, id: 'already_replied' };
+        }
+
+        // Defensive fallback: If Meta rejects quick_replies on a specific comment recipient, retry with plain text
+        if (messageBody.quick_replies && (errorMsg?.includes('quick_replies') || errorMsg?.includes('quick reply') || errorMsg?.includes('not supported') || errorMsg?.includes('(#100)'))) {
+          log.warn("Meta rejected quick_replies on recipient — retrying text-only delivery", { errorMsg, recipient });
+          try {
+            const fallbackBody: Record<string, unknown> = { text: message };
+            const retryRes = await fetchApi<{ recipient_id?: string; message_id?: string; id?: string }>(
+              `${graphBaseUrl}/me/messages`,
+              {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Authorization': `Bearer ${accessToken}`
+                },
+                body: JSON.stringify({
+                  recipient,
+                  message: fallbackBody
+                })
+              }
+            );
+            return { ok: true, id: retryRes.message_id || retryRes.id };
+          } catch (retryError) {
+            log.error("Text-only fallback delivery also failed", { err: retryError });
+          }
         }
 
         return { ok: false, error: errorMsg, code };

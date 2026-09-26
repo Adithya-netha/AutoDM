@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { processMessage, clearTokenMemoryCache } from "../process-message";
+import { DEFAULT_CAMPAIGN_MESSAGES } from "@AutoDM/shared";
 import { DelayedError } from "bullmq";
 
 const mockSendPrivateReply = vi.fn().mockResolvedValue({ ok: true, id: "msg_123" });
@@ -524,6 +525,12 @@ describe("processMessage - Meta Rate Limiting & Error Handling", () => {
       expect.objectContaining({
         recipient: { comment_id: "comment_1" },
         message: "Please follow us first!",
+        quickReplies: [
+          expect.objectContaining({
+            title: DEFAULT_CAMPAIGN_MESSAGES.followGateButton,
+            payload: "CHECK_FOLLOW",
+          }),
+        ],
       })
     );
 

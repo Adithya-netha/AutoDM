@@ -368,13 +368,21 @@ export async function processMessage(
 
       const gateMsg =
         campaign.follow_gate_message ||
-        "Hey! 👋 Please follow our account first, then reply 'DONE' or message here to unlock your link! 🔓";
+        DEFAULT_CAMPAIGN_MESSAGES.followGatePrompt;
+
+      const followGateButtons = [
+        {
+          title: DEFAULT_CAMPAIGN_MESSAGES.followGateButton,
+          payload: "CHECK_FOLLOW",
+        },
+      ];
 
       const sendResult = await sendIgMessage(
         igClient,
         accessToken,
         recipientTarget,
-        gateMsg
+        gateMsg,
+        followGateButtons
       );
 
       if (sendResult.ok) {
