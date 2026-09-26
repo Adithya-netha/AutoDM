@@ -58,11 +58,19 @@ export interface QuickReplyOption {
   payload: string;
 }
 
+export interface MessageButton {
+  type: "postback" | "web_url";
+  title: string;
+  payload?: string;
+  url?: string;
+}
+
 export interface SendMessageParams {
   accessToken: string;
   recipient: { comment_id: string } | { id: string };
   message: string;
   quickReplies?: QuickReplyOption[];
+  buttons?: MessageButton[];
 }
 
 export interface UserFollowsResult {
@@ -293,16 +301,46 @@ export function createInstagramClient(env: InstagramClientEnv): InstagramClient 
       }
     },
 
-    async sendMessage({ accessToken, recipient, message, quickReplies }): Promise<SendPrivateReplyResult> {
-      const messageBody: Record<string, unknown> = {
-        text: message
-      };
-      if (quickReplies && quickReplies.length > 0) {
-        messageBody.quick_replies = quickReplies.map(qr => ({
-          content_type: qr.content_type || "text",
-          title: qr.title.slice(0, 20), // Meta limit: 20 characters
-          payload: qr.payload
-        }));
+    async sendMessage({ accessToken, recipient, message, quickReplies, buttons }): Promise<SendPrivateReplyResult> {
+      let messageBody: Record<string, unknown>;
+
+      const safeText = String(message || "").slice(0, 640);
+
+      if (buttons && buttons.length > 0) {
+        messageBody = {
+          attachment: {
+            type: "template",
+            payload: {
+              template_type: "button",
+              text: safeText,
+              buttons: buttons.slice(0, 3).map(btn => {
+                if (btn.type === "web_url") {
+                  return {
+                    type: "web_url",
+                    title: (btn.title || "").slice(0, 20),
+                    url: btn.url || ""
+                  };
+                }
+                return {
+                  type: "postback",
+                  title: (btn.title || "").slice(0, 20),
+                  payload: (btn.payload || "").slice(0, 1000)
+                };
+              })
+            }
+          }
+        };
+      } else {
+        messageBody = {
+          text: message
+        };
+        if (quickReplies && quickReplies.length > 0) {
+          messageBody.quick_replies = quickReplies.map(qr => ({
+            content_type: qr.content_type || "text",
+            title: (qr.title || "").slice(0, 20), // Meta limit: 20 characters
+            payload: qr.payload || ""
+          }));
+        }
       }
 
       try {
@@ -338,7 +376,81 @@ export function createInstagramClient(env: InstagramClientEnv): InstagramClient 
           return { ok: true, id: 'already_replied' };
         }
 
-        // Defensive fallback: If Meta rejects quick_replies on a specific comment recipient, retry with plain text
+        // Fast-path: Never burn retries on invalid tokens or rate-limiting headers
+        const isAuthOrRateLimitError =
+          code === 190 ||
+          code === 4 ||
+          code === 32 ||
+          code === 613 ||
+          rawMessage.includes("APP_LIMIT_90") ||
+          rawMessage.includes("PAGE_LIMIT_90") ||
+          errorMsg?.includes("OAuthException") ||
+          errorMsg?.includes("access token");
+
+        if (isAuthOrRateLimitError) {
+          return { ok: false, error: errorMsg, code };
+        }
+
+        // Defensive fallback 1: If Meta rejects button template attachment, retry with quick-replies (or text-only)
+        if (messageBody.attachment) {
+          log.warn("Meta rejected button template on recipient — retrying with quick_replies or text-only delivery", { errorMsg, recipient });
+          try {
+            const fallbackBody: Record<string, unknown> = { text: message };
+            if (quickReplies && quickReplies.length > 0) {
+              fallbackBody.quick_replies = quickReplies.map(qr => ({
+                content_type: qr.content_type || "text",
+                title: (qr.title || "").slice(0, 20),
+                payload: qr.payload || ""
+              }));
+            }
+            const retryRes = await fetchApi<{ recipient_id?: string; message_id?: string; id?: string }>(
+              `${graphBaseUrl}/me/messages`,
+              {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Authorization': `Bearer ${accessToken}`
+                },
+                body: JSON.stringify({
+                  recipient,
+                  message: fallbackBody
+                })
+              }
+            );
+            return { ok: true, id: retryRes.message_id || retryRes.id };
+          } catch (retryError) {
+            const retryRaw = retryError instanceof Error ? retryError.message : String(retryError);
+            if (retryRaw.includes('already has a reply')) {
+              return { ok: true, id: 'already_replied' };
+            }
+            log.warn("Quick-replies fallback also rejected — attempting plain text delivery", { err: retryError });
+            try {
+              const plainTextRes = await fetchApi<{ recipient_id?: string; message_id?: string; id?: string }>(
+                `${graphBaseUrl}/me/messages`,
+                {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${accessToken}`
+                  },
+                  body: JSON.stringify({
+                    recipient,
+                    message: { text: message }
+                  })
+                }
+              );
+              return { ok: true, id: plainTextRes.message_id || plainTextRes.id };
+            } catch (finalErr) {
+              const finalRaw = finalErr instanceof Error ? finalErr.message : String(finalErr);
+              if (finalRaw.includes('already has a reply')) {
+                return { ok: true, id: 'already_replied' };
+              }
+              log.error("All fallback delivery attempts failed", { err: finalErr });
+            }
+          }
+        }
+
+        // Defensive fallback 2: If Meta rejects quick_replies on a specific comment recipient, retry with plain text
         if (messageBody.quick_replies && (errorMsg?.includes('quick_replies') || errorMsg?.includes('quick reply') || errorMsg?.includes('not supported') || errorMsg?.includes('(#100)'))) {
           log.warn("Meta rejected quick_replies on recipient — retrying text-only delivery", { errorMsg, recipient });
           try {
@@ -359,6 +471,10 @@ export function createInstagramClient(env: InstagramClientEnv): InstagramClient 
             );
             return { ok: true, id: retryRes.message_id || retryRes.id };
           } catch (retryError) {
+            const retryRaw = retryError instanceof Error ? retryError.message : String(retryError);
+            if (retryRaw.includes('already has a reply')) {
+              return { ok: true, id: 'already_replied' };
+            }
             log.error("Text-only fallback delivery also failed", { err: retryError });
           }
         }

@@ -6,6 +6,7 @@ import {
   createLogger,
   createInstagramClient,
   type InstagramClient,
+  type MessageButton,
   parseLeadPrompts,
   DEFAULT_CAMPAIGN_MESSAGES,
   formatNameFollowupPrompt,
@@ -370,7 +371,14 @@ export async function processMessage(
         campaign.follow_gate_message ||
         DEFAULT_CAMPAIGN_MESSAGES.followGatePrompt;
 
-      const followGateButtons = [
+      const followGateButtons: MessageButton[] = [
+        {
+          type: "postback",
+          title: DEFAULT_CAMPAIGN_MESSAGES.followGateButton,
+          payload: "CHECK_FOLLOW",
+        },
+      ];
+      const followGateQuickReplies = [
         {
           title: DEFAULT_CAMPAIGN_MESSAGES.followGateButton,
           payload: "CHECK_FOLLOW",
@@ -382,6 +390,7 @@ export async function processMessage(
         accessToken,
         recipientTarget,
         gateMsg,
+        followGateQuickReplies,
         followGateButtons
       );
 
@@ -597,7 +606,8 @@ async function handleDmInteraction(ctx: InteractionContext): Promise<void> {
         accessToken,
         { id: recipientId },
         DEFAULT_CAMPAIGN_MESSAGES.followGateRetry,
-        [{ title: DEFAULT_CAMPAIGN_MESSAGES.followGateButton, payload: "CHECK_FOLLOW" }]
+        [{ title: DEFAULT_CAMPAIGN_MESSAGES.followGateButton, payload: "CHECK_FOLLOW" }],
+        [{ type: "postback", title: DEFAULT_CAMPAIGN_MESSAGES.followGateButton, payload: "CHECK_FOLLOW" }]
       );
       return;
     }
@@ -750,7 +760,8 @@ async function sendIgMessage(
   accessToken: string,
   recipient: { comment_id?: string; id?: string },
   text: string,
-  quickReplies?: Array<{ title: string; payload: string }>
+  quickReplies?: Array<{ title: string; payload: string }>,
+  buttons?: MessageButton[]
 ): Promise<SendResult> {
   if (typeof igClient.sendMessage === "function") {
     return igClient.sendMessage({
@@ -758,6 +769,7 @@ async function sendIgMessage(
       recipient: recipient.comment_id ? { comment_id: recipient.comment_id } : { id: recipient.id! },
       message: text,
       quickReplies,
+      buttons,
     });
   }
   if (recipient.comment_id) {
@@ -1017,6 +1029,23 @@ async function handleSendError(
 
     await invalidateAccountCache(redis, igAccountMeta.id);
     await logFailed(supabase, payload, "meta_hard_error", campaign.user_id);
+    return;
+  }
+
+  const isUnrecoverableRecipientError =
+    typeof result.error === "string" &&
+    (result.error.includes("must be a valid ID string") ||
+      result.error.includes("does not exist, cannot be loaded") ||
+      result.error.includes("already has a reply") ||
+      result.error.includes("cannot send messages to this user"));
+
+  if (isUnrecoverableRecipientError) {
+    log.warn("Unrecoverable recipient error — dropping job without retrying", {
+      err: result.error,
+      commentId: payload.comment_id,
+      code: result.code,
+    });
+    await logFailed(supabase, payload, "meta_unrecoverable_recipient", campaign.user_id);
     return;
   } else {
     log.warn("Soft Meta error — will retry with delay", {

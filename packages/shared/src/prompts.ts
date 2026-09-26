@@ -18,9 +18,9 @@ export const DEFAULT_LEAD_PROMPTS = {
 
 export const DEFAULT_CAMPAIGN_MESSAGES = {
   replyMessage: "Hey! Here's the link you requested 👇",
-  followGatePrompt: "Hey! Please follow our account first, then tap below to unlock your link 👇",
+  followGatePrompt: "Hey! Please follow our account first, then tap below (or reply 'DONE') to unlock your link 👇",
   followGateButton: "I Followed! 🔓",
-  followGateRetry: "We couldn't verify your follow yet! Please make sure you hit Follow on our profile, then tap below:",
+  followGateRetry: "We couldn't verify your follow yet! Please make sure you hit Follow on our profile, then tap below (or reply 'DONE'):",
   followGateFallbackDelivery: "We couldn't verify your follow just yet, but here's your link anyway:",
 
   // Sequential chained prompts

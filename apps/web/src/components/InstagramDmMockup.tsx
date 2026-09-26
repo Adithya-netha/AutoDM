@@ -394,25 +394,25 @@ export default function InstagramDmMockup({
                 <span>Follow Gate Prompt</span>
               </div>
               <div className="flex items-end justify-end gap-1.5">
-                <div className="max-w-[85%] space-y-2">
-                  <div className="bg-gradient-to-tr from-amber-600 via-rose-600 to-fuchsia-600 text-white p-3.5 rounded-2xl rounded-br-sm text-xs leading-relaxed shadow-lg shadow-rose-600/15">
-                    <p className="whitespace-pre-wrap break-words">
+                <div className="max-w-[85%]">
+                  <div className="bg-gradient-to-tr from-amber-600 via-rose-600 to-fuchsia-600 text-white rounded-2xl rounded-br-sm text-xs leading-relaxed shadow-lg shadow-rose-600/15 overflow-hidden">
+                    <p className="p-3.5 whitespace-pre-wrap break-words">
                       {followGateMessage || DEFAULT_CAMPAIGN_MESSAGES.followGatePrompt}
                     </p>
-                  </div>
 
-                  {/* Interactive Button if on Gate Step */}
-                  {activeStep === 'gate' && (
-                    <div className="flex justify-end pt-1">
-                      <button
-                        type="button"
-                        onClick={advanceStep}
-                        className="px-3.5 py-1.5 rounded-full bg-slate-900 border-2 border-rose-500 text-rose-300 font-bold text-xs hover:bg-rose-500 hover:text-white transition-all shadow-md animate-pulse cursor-pointer flex items-center gap-1.5"
-                      >
-                        <span>{DEFAULT_CAMPAIGN_MESSAGES.followGateButton}</span>
-                      </button>
-                    </div>
-                  )}
+                    {/* Interactive Attached Button if on Gate Step */}
+                    {activeStep === 'gate' && (
+                      <div className="border-t border-white/20 bg-black/20">
+                        <button
+                          type="button"
+                          onClick={advanceStep}
+                          className="w-full py-2.5 px-3 text-center font-bold text-xs text-white hover:bg-white/10 active:bg-white/20 transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                        >
+                          <span className="drop-shadow-sm">{DEFAULT_CAMPAIGN_MESSAGES.followGateButton}</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>

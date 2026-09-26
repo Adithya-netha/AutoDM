@@ -531,6 +531,13 @@ describe("processMessage - Meta Rate Limiting & Error Handling", () => {
             payload: "CHECK_FOLLOW",
           }),
         ],
+        buttons: [
+          expect.objectContaining({
+            type: "postback",
+            title: DEFAULT_CAMPAIGN_MESSAGES.followGateButton,
+            payload: "CHECK_FOLLOW",
+          }),
+        ],
       })
     );
 
