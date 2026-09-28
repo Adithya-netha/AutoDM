@@ -10,6 +10,9 @@ export interface PlanLimits {
   name: string;
   maxCampaigns: number | null; // null indicates unlimited
   maxSendsPerMonth: number | null; // null indicates unlimited
+  maxIgAccounts: number | null; // null indicates unlimited
+  hasBranding: boolean;
+  brandingText: string;
 }
 
 export interface PlanConfigRecord {
@@ -17,6 +20,9 @@ export interface PlanConfigRecord {
   name: string;
   max_campaigns: number | null;
   max_sends_per_month: number | null;
+  max_ig_accounts?: number | null;
+  has_branding?: boolean;
+  branding_text?: string | null;
   price_inr: number;
   price_usd: number;
   discount_percent: number;
@@ -38,11 +44,17 @@ function parseEnvInt(val: string | undefined, fallback: number): number {
  */
 export function getPlanLimits(planKey: PlanKey, config?: PlanConfigRecord | null): PlanLimits {
   if (config && config.id === planKey) {
+    const defaultIgAccounts = planKey === "enterprise" ? null : planKey === "max" ? 10 : planKey === "pro" ? 3 : 1;
+    const defaultHasBranding = planKey !== "max" && planKey !== "enterprise";
+    const defaultBrandingText = defaultHasBranding ? "⚡ Sent via Drop Autopilot" : "";
     return {
       id: planKey,
       name: config.name,
       maxCampaigns: config.max_campaigns,
       maxSendsPerMonth: config.max_sends_per_month,
+      maxIgAccounts: config.max_ig_accounts !== undefined ? config.max_ig_accounts : defaultIgAccounts,
+      hasBranding: config.has_branding !== undefined ? Boolean(config.has_branding) : defaultHasBranding,
+      brandingText: config.branding_text !== undefined && config.branding_text !== null ? config.branding_text : defaultBrandingText,
     };
   }
 
@@ -52,6 +64,9 @@ export function getPlanLimits(planKey: PlanKey, config?: PlanConfigRecord | null
       name: planKey === "max" ? "Max" : "Enterprise",
       maxCampaigns: null, // Unlimited
       maxSendsPerMonth: null, // Unlimited
+      maxIgAccounts: planKey === "enterprise" ? null : 10,
+      hasBranding: false,
+      brandingText: "",
     };
   }
 
@@ -66,11 +81,19 @@ export function getPlanLimits(planKey: PlanKey, config?: PlanConfigRecord | null
         ? parseEnvInt(process.env.PRO_PLAN_MAX_SENDS, 100005)
         : 100005;
 
+    const maxIgAccounts =
+      typeof process !== "undefined" && process.env?.PRO_PLAN_MAX_IG_ACCOUNTS
+        ? parseEnvInt(process.env.PRO_PLAN_MAX_IG_ACCOUNTS, 3)
+        : 3;
+
     return {
       id: "pro",
       name: "Pro",
       maxCampaigns,
       maxSendsPerMonth,
+      maxIgAccounts,
+      hasBranding: true,
+      brandingText: "⚡ Sent via Drop Autopilot",
     };
   }
 
@@ -89,6 +112,9 @@ export function getPlanLimits(planKey: PlanKey, config?: PlanConfigRecord | null
     name: "Free",
     maxCampaigns,
     maxSendsPerMonth,
+    maxIgAccounts: 1,
+    hasBranding: true,
+    brandingText: "⚡ Sent via Drop Autopilot",
   };
 }
 
@@ -137,6 +163,7 @@ export function getEffectivePlan(
     status?: string | null;
     max_campaigns?: number | null;
     max_sends_per_month?: number | null;
+    max_ig_accounts?: number | null;
     custom_plan_name?: string | null;
   } | null | undefined,
   config?: PlanConfigRecord | null
@@ -162,6 +189,11 @@ export function getEffectivePlan(
       ? sub.max_sends_per_month
       : undefined;
 
+  const customIgAccounts =
+    typeof sub?.max_ig_accounts === "number" && sub.max_ig_accounts > 0
+      ? sub.max_ig_accounts
+      : undefined;
+
   const customName = (sub?.custom_plan_name || "").trim() || baseLimits.name;
 
   return {
@@ -169,6 +201,9 @@ export function getEffectivePlan(
     name: customName,
     maxCampaigns: customCampaigns !== undefined ? customCampaigns : baseLimits.maxCampaigns,
     maxSendsPerMonth: customSends !== undefined ? customSends : baseLimits.maxSendsPerMonth,
+    maxIgAccounts: customIgAccounts !== undefined ? customIgAccounts : baseLimits.maxIgAccounts,
+    hasBranding: baseLimits.hasBranding,
+    brandingText: baseLimits.brandingText,
   };
 }
 

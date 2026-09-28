@@ -10,9 +10,11 @@ describe("Shared Package Tests", () => {
       expect(freePlan.id).toBe("free");
       expect(freePlan.maxCampaigns).toBe(5);
       expect(freePlan.maxSendsPerMonth).toBe(1500);
+      expect(freePlan.maxIgAccounts).toBe(1);
 
       const pastDue = getEffectivePlan({ plan: "pro", status: "past_due" });
       expect(pastDue.id).toBe("free");
+      expect(pastDue.maxIgAccounts).toBe(1);
     });
 
     it("returns pro plan when active", () => {
@@ -20,6 +22,7 @@ describe("Shared Package Tests", () => {
       expect(proPlan.id).toBe("pro");
       expect(proPlan.maxCampaigns).toBe(12);
       expect(proPlan.maxSendsPerMonth).toBe(100005);
+      expect(proPlan.maxIgAccounts).toBe(3);
     });
 
     it("returns max plan when active", () => {
@@ -28,6 +31,7 @@ describe("Shared Package Tests", () => {
       expect(maxPlan.name).toBe("Max");
       expect(maxPlan.maxCampaigns).toBeNull();
       expect(maxPlan.maxSendsPerMonth).toBeNull();
+      expect(maxPlan.maxIgAccounts).toBe(10);
     });
 
     it("returns enterprise plan when active", () => {
@@ -36,6 +40,15 @@ describe("Shared Package Tests", () => {
       expect(enterprisePlan.name).toBe("Enterprise");
       expect(enterprisePlan.maxCampaigns).toBeNull();
       expect(enterprisePlan.maxSendsPerMonth).toBeNull();
+      expect(enterprisePlan.maxIgAccounts).toBeNull();
+    });
+
+    it("respects dynamic plan config max_ig_accounts overrides", () => {
+      const proWithCustomConfig = getEffectivePlan(
+        { plan: "pro", status: "active" },
+        { id: "pro", name: "Pro Custom", max_campaigns: 20, max_sends_per_month: 50000, max_ig_accounts: 5, price_inr: 99, price_usd: 5, discount_percent: 20, features: [], is_active: true }
+      );
+      expect(proWithCustomConfig.maxIgAccounts).toBe(5);
     });
 
     it("respects custom database quota overrides and custom plan names", () => {
@@ -45,11 +58,13 @@ describe("Shared Package Tests", () => {
         custom_plan_name: "Agency VIP Scale Plan",
         max_campaigns: 10000,
         max_sends_per_month: 1000000,
+        max_ig_accounts: 50,
       });
       expect(customVipPlan.id).toBe("enterprise");
       expect(customVipPlan.name).toBe("Agency VIP Scale Plan");
       expect(customVipPlan.maxCampaigns).toBe(10000);
       expect(customVipPlan.maxSendsPerMonth).toBe(1000000);
+      expect(customVipPlan.maxIgAccounts).toBe(50);
     });
   });
 

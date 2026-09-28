@@ -11,10 +11,22 @@ const DEFAULT_PLAN_CONFIGS: PlanConfigRecord[] = [
     name: 'Free',
     max_campaigns: 5,
     max_sends_per_month: 1500,
+    max_ig_accounts: 1,
+    has_branding: true,
+    branding_text: '⚡ Sent via Drop Autopilot',
     price_inr: 0,
     price_usd: 0,
     discount_percent: 0,
-    features: ['5 active campaigns', '1,500 combined DMs/month', 'Official Meta API delivery'],
+    features: [
+      '1 connected Instagram account',
+      '5 active campaigns',
+      '1,500 combined DMs / month',
+      'Follow-to-Unlock Gate (auto-verify followers)',
+      'Conversational Lead Capture (Email & Phone in DM)',
+      'Built-in Leads Hub + 1-Click CSV Export',
+      'Instagram Story Automation (Replies & Mentions)',
+      'Post & Reel Comment-to-DM (Keywords or Any Comment)',
+    ],
     is_active: true,
   },
   {
@@ -22,10 +34,24 @@ const DEFAULT_PLAN_CONFIGS: PlanConfigRecord[] = [
     name: 'Pro',
     max_campaigns: null,
     max_sends_per_month: null,
+    max_ig_accounts: 3,
+    has_branding: true,
+    branding_text: '⚡ Sent via Drop Autopilot',
     price_inr: 99,
     price_usd: 5,
     discount_percent: 20,
-    features: ['Unlimited campaigns', 'Unlimited combined DMs', 'Priority < 1.5s Meta delivery', 'Full logs + priority support'],
+    features: [
+      'Connect up to 3 Instagram accounts',
+      'Unlimited active campaigns',
+      'Unlimited combined DMs / month',
+      'All features unlocked with zero caps',
+      'Follow-to-Unlock Gate (grow real followers)',
+      'Conversational Lead Capture (Email & Phone)',
+      'Built-in Leads Hub + 1-Click CSV Export',
+      'Instagram Story & Post Automations',
+      'Priority Meta delivery queue',
+      'Priority creator support',
+    ],
     is_active: true,
   },
   {
@@ -33,10 +59,20 @@ const DEFAULT_PLAN_CONFIGS: PlanConfigRecord[] = [
     name: 'Max',
     max_campaigns: null,
     max_sends_per_month: null,
+    max_ig_accounts: 10,
+    has_branding: false,
+    branding_text: '',
     price_inr: 199,
     price_usd: 9,
     discount_percent: 20,
-    features: ['Everything in Pro', 'Up to 10 Instagram accounts', 'Ultra-priority < 1.0s delivery', '24/7 VIP support'],
+    features: [
+      'Connect up to 10 Instagram accounts',
+      'Unlimited active campaigns & DMs',
+      'Everything in Pro with zero limits',
+      '100% White-label (zero AutoDM branding)',
+      'Dedicated Ultra-fast Meta delivery queue',
+      'VIP Priority Support',
+    ],
     is_active: true,
   },
 ];
@@ -103,6 +139,7 @@ export async function getDynamicPlanConfigs(): Promise<PlanConfigRecord[]> {
         name: d.name,
         max_campaigns: d.max_campaigns,
         max_sends_per_month: d.max_sends_per_month,
+        max_ig_accounts: d.max_ig_accounts !== undefined ? d.max_ig_accounts : (d.id === 'max' ? 10 : d.id === 'pro' ? 3 : 1),
         price_inr: Number(d.price_inr),
         price_usd: Number(d.price_usd),
         discount_percent: Number(d.discount_percent || 20),
@@ -121,6 +158,8 @@ export async function getDynamicPlanConfigs(): Promise<PlanConfigRecord[]> {
 
   return DEFAULT_PLAN_CONFIGS;
 }
+
+export const getPlanConfigs = getDynamicPlanConfigs;
 
 /**
  * Invalidates the Redis plan_configs cache.

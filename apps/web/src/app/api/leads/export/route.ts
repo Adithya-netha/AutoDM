@@ -30,13 +30,20 @@ export async function GET(request: NextRequest) {
 
     const { searchParams } = new URL(request.url);
     const campaignId = searchParams.get('campaign_id');
+    const igAccountId = searchParams.get('ig_account_id');
 
     let query = supabase
       .from('leads')
-      .select('first_name, email, phone, ig_username, recipient_ig_scoped_id, captured_at, campaign_name, campaigns(name, trigger_keyword)')
+      .select('first_name, email, phone, ig_username, recipient_ig_scoped_id, captured_at, campaign_name, campaigns(name, trigger_keyword), instagram_accounts(username)')
       .eq('user_id', user.id)
       .order('captured_at', { ascending: false })
       .limit(5000); // 5k leads batch
+
+    if (igAccountId && igAccountId !== 'all') {
+      if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(igAccountId)) {
+        query = query.eq('ig_account_id', igAccountId);
+      }
+    }
 
     if (campaignId && campaignId !== 'all') {
       if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(campaignId)) {
@@ -60,17 +67,20 @@ export async function GET(request: NextRequest) {
       captured_at: string;
       campaign_name?: string | null;
       campaigns?: { name: string; trigger_keyword: string } | null;
+      instagram_accounts?: { username: string | null } | null;
     }
 
-    const header = 'First Name,Email,Phone,Instagram Username,Instagram Scoped ID,Campaign Name,Campaign Keyword,Captured At\r\n';
+    const header = 'First Name,Email,Phone,Instagram Username,Target Instagram Account,Instagram Scoped ID,Campaign Name,Campaign Keyword,Captured At\r\n';
     const rows = ((leads as unknown as ExportLeadRecord[]) || []).map((lead) => {
       const campaignName = lead.campaigns?.name || lead.campaign_name || '';
       const keyword = lead.campaigns?.trigger_keyword || '';
+      const targetAccount = lead.instagram_accounts?.username ? `@${lead.instagram_accounts.username}` : '';
       return [
         escapeCsvField(lead.first_name),
         escapeCsvField(lead.email),
         escapeCsvField(lead.phone),
         escapeCsvField(lead.ig_username),
+        escapeCsvField(targetAccount),
         escapeCsvField(lead.recipient_ig_scoped_id),
         escapeCsvField(campaignName),
         escapeCsvField(keyword),

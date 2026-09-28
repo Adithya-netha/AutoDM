@@ -8,6 +8,7 @@ import {
   getDashboardUser,
   getDashboardSubscription,
   getDashboardIgAccount,
+  getDashboardIgAccounts,
   getDashboardCampaignCount,
   getDashboardCampaigns,
 } from '@/lib/dashboard-queries';
@@ -36,12 +37,13 @@ export default async function NewCampaignPage() {
   const cookieStore = await cookies();
   const regionalPlan = resolveRegionalPricing(reqHeaders, cookieStore);
 
-  const [subscription, igAccount, currentCount, planConfigs, userCampaigns] = await Promise.all([
+  const [subscription, igAccount, currentCount, planConfigs, userCampaigns, allAccounts] = await Promise.all([
     getDashboardSubscription(user.id),
     getDashboardIgAccount(user.id),
     getDashboardCampaignCount(user.id),
     getDynamicPlanConfigs(),
     getDashboardCampaigns(user.id, 200),
+    getDashboardIgAccounts(user.id),
   ]);
 
   const isPro = isProActive(subscription);
@@ -164,6 +166,8 @@ export default async function NewCampaignPage() {
       <CampaignBuilder
         initialMedia={initialMedia}
         existingCampaignsByPostId={existingCampaignsByPostId}
+        accounts={allAccounts.map((a) => ({ id: a.id, username: a.username }))}
+        activeAccountId={igAccount.id}
       />
     </div>
   );

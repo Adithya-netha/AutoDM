@@ -4,13 +4,19 @@ import { useState } from 'react';
 import { useFormStatus } from 'react-dom';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { InstagramIcon, PlusIcon, ZapIcon, SpinnerIcon, UsersIcon } from '@/components/icons';
+import { PlusIcon, ZapIcon, SpinnerIcon, UsersIcon } from '@/components/icons';
 import BrandLogo from '@/components/BrandLogo';
+
+import AccountSwitcher, { type AccountItem } from './AccountSwitcher';
 
 interface DashboardNavbarProps {
   userEmail?: string | null;
   isPro?: boolean;
   isIgConnected?: boolean;
+  accounts?: AccountItem[];
+  activeAccountId?: string;
+  maxIgAccounts?: number | null;
+  planName?: string;
 }
 
 /** Sign-out button with instant pending feedback (form POST would otherwise go silent). */
@@ -36,7 +42,11 @@ function SignOutButton({ variant = 'default' }: { variant?: 'default' | 'danger'
 export default function DashboardNavbar({
   userEmail,
   isPro = false,
-  isIgConnected = false,
+  isIgConnected: _isIgConnected = false,
+  accounts = [],
+  activeAccountId,
+  maxIgAccounts = 1,
+  planName = 'Free',
 }: DashboardNavbarProps) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -91,22 +101,14 @@ export default function DashboardNavbar({
         {/* Right: Actions */}
         <div className="flex items-center gap-3 shrink-0">
 
-          {/* IG connection status */}
-          <div
-            className={`hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-full border text-xs font-semibold transition-all ${
-              isIgConnected
-                ? 'bg-emerald-50/80 border-emerald-200 text-emerald-700'
-                : 'bg-surface-100/80 border-surface-200 text-surface-500'
-            }`}
-          >
-            <span className="relative flex h-2 w-2">
-              {isIgConnected && (
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-              )}
-              <span className={`relative inline-flex rounded-full h-2 w-2 ${isIgConnected ? 'bg-emerald-500' : 'bg-surface-400'}`} />
-            </span>
-            <InstagramIcon className="w-3.5 h-3.5" />
-            <span>{isIgConnected ? 'Instagram Connected' : 'Instagram Disconnected'}</span>
+          {/* IG Multi-Account Switcher */}
+          <div className="hidden sm:block">
+            <AccountSwitcher
+              accounts={accounts}
+              activeAccountId={activeAccountId}
+              maxIgAccounts={maxIgAccounts}
+              planName={planName}
+            />
           </div>
 
           {/* Plan badge / upgrade */}

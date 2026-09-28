@@ -16,6 +16,9 @@ interface EditablePlanConfig {
   name: string;
   max_campaigns: number | string | null;
   max_sends_per_month: number | string | null;
+  max_ig_accounts?: number | string | null;
+  has_branding?: boolean;
+  branding_text?: string | null;
   price_inr: number | string;
   price_usd: number | string;
   discount_percent: number | string;
@@ -52,6 +55,11 @@ export default function PlanEditorClient({ initialConfigs }: PlanEditorClientPro
           ? null
           : Math.max(1, parseInt(String(target.max_sends_per_month), 10) || 1);
 
+      const maxIgAccounts =
+        target.max_ig_accounts === null || target.max_ig_accounts === ''
+          ? null
+          : Math.max(1, parseInt(String(target.max_ig_accounts), 10) || 1);
+
       const priceInr =
         target.price_inr === '' || target.price_inr === null || target.price_inr === undefined
           ? 0
@@ -67,9 +75,15 @@ export default function PlanEditorClient({ initialConfigs }: PlanEditorClientPro
           ? 20
           : Math.max(0, Math.min(80, parseInt(String(target.discount_percent), 10) || 0));
 
+      const hasBranding = target.has_branding !== undefined ? Boolean(target.has_branding) : target.id !== 'max';
+      const brandingText = target.branding_text !== undefined ? target.branding_text : (hasBranding ? '⚡ Sent via Drop Autopilot' : '');
+
       const payload = {
         max_campaigns: maxCampaigns,
         max_sends_per_month: maxSends,
+        max_ig_accounts: maxIgAccounts,
+        has_branding: hasBranding,
+        branding_text: brandingText,
         price_inr: priceInr,
         price_usd: priceUsd,
         discount_percent: discountPercent,
@@ -118,6 +132,9 @@ export default function PlanEditorClient({ initialConfigs }: PlanEditorClientPro
                   ...c,
                   max_campaigns: maxCampaigns,
                   max_sends_per_month: maxSends,
+                  max_ig_accounts: maxIgAccounts,
+                  has_branding: hasBranding,
+                  branding_text: brandingText,
                   price_inr: priceInr,
                   price_usd: priceUsd,
                   discount_percent: discountPercent,
@@ -171,6 +188,7 @@ export default function PlanEditorClient({ initialConfigs }: PlanEditorClientPro
 
           const defaultCampaigns = isFree ? 5 : isPro ? 12 : 50;
           const defaultSends = isFree ? 1500 : isPro ? 100000 : 500000;
+          const defaultIgAccounts = isFree ? 1 : isPro ? 3 : 10;
 
           return (
             <div
@@ -281,6 +299,41 @@ export default function PlanEditorClient({ initialConfigs }: PlanEditorClientPro
                     )}
                   </div>
 
+                  {/* Connected Instagram Accounts Limit */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="font-bold text-surface-700">Max Instagram Accounts</label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleUpdate(
+                            plan.id,
+                            'max_ig_accounts',
+                            plan.max_ig_accounts === null ? defaultIgAccounts : null
+                          )
+                        }
+                        className={`text-[10px] font-bold hover:underline cursor-pointer ${accentColorClass}`}
+                      >
+                        {plan.max_ig_accounts === null ? 'Switch to Number' : 'Set Unlimited'}
+                      </button>
+                    </div>
+                    {plan.max_ig_accounts === null ? (
+                      <div className={`p-2.5 rounded-xl border font-bold text-center ${badgeClass}`}>
+                        ∞ Unlimited Accounts
+                      </div>
+                    ) : (
+                      <input
+                        type="number"
+                        min="1"
+                        max="100"
+                        value={plan.max_ig_accounts ?? defaultIgAccounts}
+                        onChange={(e) => handleUpdate(plan.id, 'max_ig_accounts', e.target.value)}
+                        placeholder={`e.g. ${defaultIgAccounts}`}
+                        className="input-field text-xs font-mono font-bold"
+                      />
+                    )}
+                  </div>
+
                   {/* Monthly Price (INR) */}
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
@@ -343,6 +396,67 @@ export default function PlanEditorClient({ initialConfigs }: PlanEditorClientPro
                       />
                       <span className="absolute right-3 top-2.5 text-surface-400 font-bold">%</span>
                     </div>
+                  </div>
+
+                  {/* DM Branding Configuration */}
+                  <div className="pt-4 border-t border-surface-100 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <label className="font-bold text-surface-700 text-xs flex items-center gap-1.5">
+                          <span>DM Branding Footer</span>
+                          {(plan.has_branding ?? (plan.id !== 'max')) ? (
+                            <span className="badge bg-amber-50 text-amber-700 border border-amber-200 text-[9px] font-extrabold px-1.5 py-0.2">
+                              Active
+                            </span>
+                          ) : (
+                            <span className="badge bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-extrabold px-1.5 py-0.2">
+                              100% White-Label
+                            </span>
+                          )}
+                        </label>
+                        <p className="text-[10px] text-surface-400 mt-0.5">
+                          Append brand watermark to outgoing DMs
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleUpdate(
+                            plan.id,
+                            'has_branding',
+                            !(plan.has_branding ?? (plan.id !== 'max'))
+                          )
+                        }
+                        className={`text-[10px] font-bold px-2 py-1 rounded-lg border transition-all cursor-pointer ${
+                          (plan.has_branding ?? (plan.id !== 'max'))
+                            ? 'bg-surface-100 hover:bg-surface-200 text-surface-700 border-surface-200'
+                            : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                        }`}
+                      >
+                        {(plan.has_branding ?? (plan.id !== 'max')) ? 'Disable (White-Label)' : 'Enable Branding'}
+                      </button>
+                    </div>
+
+                    {(plan.has_branding ?? (plan.id !== 'max')) && (
+                      <div>
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="text-[11px] font-semibold text-surface-600">
+                            Branding Message
+                          </label>
+                          <span className="text-[10px] font-mono text-surface-400">
+                            {String(plan.branding_text ?? '⚡ Sent via Drop Autopilot').length} / 100
+                          </span>
+                        </div>
+                        <input
+                          type="text"
+                          maxLength={100}
+                          value={plan.branding_text ?? '⚡ Sent via Drop Autopilot'}
+                          onChange={(e) => handleUpdate(plan.id, 'branding_text', e.target.value)}
+                          placeholder="e.g. ⚡ Sent via Drop Autopilot"
+                          className="input-field text-xs font-medium"
+                        />
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

@@ -78,6 +78,13 @@ export interface SendQueueMessage {
   comment_text?: string;
   /** Quick reply payload if this is a button click (e.g. CHECK_FOLLOW) */
   quick_reply_payload?: string;
+  /**
+   * Commenter's Instagram username as delivered by the Meta webhook
+   * (from.username). Optional — absent for some private/restricted senders.
+   * Used ONLY to @mention them in the public acknowledgement reply.
+   * Never trusted blindly: validated against the username alphabet at use.
+   */
+  commenter_username?: string;
   /** Enqueued timestamp ISO */
   enqueued_at: string;
 }
@@ -106,5 +113,7 @@ export interface CreateCampaignInput {
   lead_prompt_message?: string;
   lead_success_message?: string;
   match_all_comments?: boolean;
+  public_reply_enabled?: boolean;
+  ig_account_id?: string;
 }
 

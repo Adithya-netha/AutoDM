@@ -77,6 +77,14 @@ export interface UserFollowsResult {
   follows: boolean;
   name?: string;
   username?: string;
+  /**
+   * True when the follow status could not be determined (e.g. Meta Code 230
+   * "User consent required" for strangers who never messaged the business).
+   * Callers MUST NOT treat unknown as "not following" — an unknown status
+   * means "no information", and gating on it false-accuses real followers.
+   */
+  unknown?: boolean;
+  error?: string;
 }
 
 export interface InstagramClient {
@@ -94,6 +102,12 @@ export interface InstagramClient {
   getActiveStories(accessToken: string, igBusinessAccountId: string): Promise<MediaItem[]>;
   sendPrivateReply(params: { accessToken: string; commentId: string; message: string }): Promise<SendPrivateReplyResult>;
   sendMessage(params: SendMessageParams): Promise<SendPrivateReplyResult>;
+  /**
+   * Posts a public reply to a comment (visible to everyone under the post).
+   * Used for delivery acknowledgements ("Sent! Check your DM").
+   * Non-fatal by design — callers should warn-and-continue on failure.
+   */
+  replyToCommentPublicly(params: { accessToken: string; commentId: string; message: string }): Promise<SendPrivateReplyResult>;
   checkUserFollowsBusiness(accessToken: string, userScopedId: string): Promise<UserFollowsResult>;
   subscribeAppToWebhooks(accessToken: string, igBusinessAccountId: string): Promise<{ success: boolean }>;
 }
@@ -296,8 +310,12 @@ export function createInstagramClient(env: InstagramClientEnv): InstagramClient 
           username: res?.username
         };
       } catch (err) {
-        log.warn("Failed to check user follow status from Meta Graph API", { err, userScopedId });
-        return { follows: false };
+        // Error means UNKNOWN — never false. Meta throws Code 230 ("User
+        // consent required") for any stranger who never messaged the business,
+        // which is the common case at comment time, not proof of non-follow.
+        const rawMessage = err instanceof Error ? err.message : String(err);
+        log.warn("Could not determine user follow status from Meta Graph API (treating as unknown, NOT as non-follower)", { err, userScopedId });
+        return { follows: false, unknown: true, error: rawMessage };
       }
     },
 
@@ -332,7 +350,7 @@ export function createInstagramClient(env: InstagramClientEnv): InstagramClient 
         };
       } else {
         messageBody = {
-          text: message
+          text: safeText
         };
         if (quickReplies && quickReplies.length > 0) {
           messageBody.quick_replies = quickReplies.map(qr => ({
@@ -371,9 +389,12 @@ export function createInstagramClient(env: InstagramClientEnv): InstagramClient 
            code = isNaN(parsedCode) ? match[2] : parsedCode;
         }
 
-        // If Meta says the comment already has a reply, treat as idempotent success
-        if (errorMsg?.includes('already has a reply') || code === -1) {
-          return { ok: true, id: 'already_replied' };
+        // A comment can only receive ONE private reply. A retry/redelivery that
+        // hits "already has a reply" sent nothing new — report it as a terminal
+        // failure (code ALREADY_REPLIED) so callers drop the job with a truthful
+        // log line instead of a fake "DM sent". Never treat this as success.
+        if (errorMsg?.includes('already has a reply')) {
+          return { ok: false, error: errorMsg, code: 'ALREADY_REPLIED' };
         }
 
         // Fast-path: Never burn retries on invalid tokens or rate-limiting headers
@@ -395,7 +416,7 @@ export function createInstagramClient(env: InstagramClientEnv): InstagramClient 
         if (messageBody.attachment) {
           log.warn("Meta rejected button template on recipient — retrying with quick_replies or text-only delivery", { errorMsg, recipient });
           try {
-            const fallbackBody: Record<string, unknown> = { text: message };
+            const fallbackBody: Record<string, unknown> = { text: safeText };
             if (quickReplies && quickReplies.length > 0) {
               fallbackBody.quick_replies = quickReplies.map(qr => ({
                 content_type: qr.content_type || "text",
@@ -435,7 +456,7 @@ export function createInstagramClient(env: InstagramClientEnv): InstagramClient 
                   },
                   body: JSON.stringify({
                     recipient,
-                    message: { text: message }
+                    message: { text: safeText }
                   })
                 }
               );
@@ -489,6 +510,34 @@ export function createInstagramClient(env: InstagramClientEnv): InstagramClient 
         recipient: { comment_id: commentId },
         message
       });
+    },
+
+    async replyToCommentPublicly({ accessToken, commentId, message }): Promise<SendPrivateReplyResult> {
+      const safeText = String(message || "").slice(0, 1000);
+      if (!safeText.trim()) {
+        return { ok: false, error: "Empty public reply text" };
+      }
+      try {
+        const res = await fetchApi<{ id?: string }>(
+          `${graphBaseUrl}/${commentId}/replies`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${accessToken}`
+            },
+            body: JSON.stringify({ message: safeText })
+          }
+        );
+        return { ok: true, id: res.id };
+      } catch (error: unknown) {
+        const rawMessage = error instanceof Error ? error.message : String(error);
+        const match = rawMessage.match(/Graph API (?:Error|App Limit Warning|Page Limit Warning): (.*) \(Code: (.*)\)/);
+        const errorMsg = match ? match[1] : rawMessage;
+        const parsedCode = match ? parseInt(match[2], 10) : NaN;
+        const code = match ? (isNaN(parsedCode) ? match[2] : parsedCode) : undefined;
+        return { ok: false, error: errorMsg, code };
+      }
     },
 
     async subscribeAppToWebhooks(accessToken: string, igBusinessAccountId: string): Promise<{ success: boolean }> {

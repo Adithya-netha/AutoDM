@@ -175,8 +175,8 @@ export default function UsersManagerClient({ initialUsers }: UsersManagerClientP
                             onChange={(e) => handlePlanChange(u.id, e.target.value as PlanKey)}
                             className="text-[11px] font-semibold bg-white border border-surface-200 rounded-xl px-2 py-1.5 cursor-pointer hover:border-surface-300 focus:outline-none focus:ring-4 focus:ring-brand-500/10 focus:border-brand-600 disabled:opacity-50 transition-all"
                           >
-                            <option value="free">Free (2 aut.)</option>
-                            <option value="pro">Pro (12 aut.)</option>
+                            <option value="free">Free (Starter)</option>
+                            <option value="pro">Pro (High Scale)</option>
                             <option value="max">Max (Unlimited)</option>
                           </select>
                           {isUpdating && <SpinnerIcon className="w-3.5 h-3.5 text-brand-600 ml-1" />}

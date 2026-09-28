@@ -90,6 +90,21 @@ export default function PricingSection({
   const proConfigRecord = planConfigs?.find((c) => c.id === 'pro');
   const maxConfigRecord = planConfigs?.find((c) => c.id === 'max');
 
+  const freeAccountsText =
+    freeConfig?.max_ig_accounts === null
+      ? 'Unlimited connected Instagram accounts'
+      : `${freeConfig?.max_ig_accounts ?? 1} connected Instagram account`;
+
+  const proAccountsText =
+    proConfigRecord?.max_ig_accounts === null
+      ? 'Unlimited connected Instagram accounts'
+      : `Connect up to ${proConfigRecord?.max_ig_accounts ?? 3} Instagram accounts`;
+
+  const maxAccountsText =
+    maxConfigRecord?.max_ig_accounts === null
+      ? 'Unlimited connected Instagram accounts'
+      : `Connect up to ${maxConfigRecord?.max_ig_accounts ?? 10} Instagram accounts`;
+
   const freeCampaignsText =
     freeConfig?.max_campaigns === null
       ? 'Unlimited active campaigns'
@@ -117,8 +132,46 @@ export default function PricingSection({
 
   const maxDmsText =
     maxConfigRecord?.max_sends_per_month === null
-      ? 'Unlimited combined DMs'
-      : `${(maxConfigRecord?.max_sends_per_month ?? 500000).toLocaleString()} combined DMs`;
+      ? 'Unlimited combined DMs / month'
+      : `${(maxConfigRecord?.max_sends_per_month ?? 500000).toLocaleString()} combined DMs / month`;
+
+  const freeFeatures = [
+    freeAccountsText,
+    freeCampaignsText,
+    freeDmsText,
+    'Follow-to-Unlock Gate (auto-verify followers)',
+    'Conversational Lead Capture (Email & Phone in DM)',
+    'Built-in Leads Hub + 1-Click CSV Export',
+    'Instagram Story Automation (Replies & Mentions)',
+    'Post & Reel Comment-to-DM (Keywords or Any Comment)',
+  ];
+
+  const proFeatures = [
+    proAccountsText,
+    proCampaignsText,
+    proDmsText,
+    'All features unlocked with zero caps',
+    'Follow-to-Unlock Gate (grow real followers)',
+    'Conversational Lead Capture (Email & Phone)',
+    'Built-in Leads Hub + 1-Click CSV Export',
+    'Instagram Story & Post Automations',
+    'Priority Meta delivery queue',
+    'Priority creator support',
+  ];
+
+  const maxFeatures = [
+    maxAccountsText,
+    maxCampaignsText === 'Unlimited active campaigns' && maxDmsText === 'Unlimited combined DMs / month'
+      ? 'Unlimited active campaigns & DMs'
+      : maxCampaignsText,
+    ...(maxCampaignsText === 'Unlimited active campaigns' && maxDmsText === 'Unlimited combined DMs / month'
+      ? []
+      : [maxDmsText]),
+    'Everything in Pro with zero limits',
+    '100% White-label (zero AutoDM branding)',
+    'Dedicated Ultra-fast Meta delivery queue',
+    'VIP Priority Support',
+  ];
 
   return (
     <section id="pricing" className="scroll-mt-20 py-12 sm:py-16 lg:py-20 bg-white border-y border-surface-200">
@@ -132,7 +185,7 @@ export default function PricingSection({
             Start free. Scale when you grow.
           </h2>
           <p className="text-xs sm:text-sm md:text-base text-surface-600">
-            Prove it on your posts first. Upgrade to Pro or Max when comment volume turns into real customer sales.
+            Every single feature unlocked on day one. Upgrade to Pro or Max for uncapped volume and multi-account scale.
           </p>
 
           <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-surface-100 border border-surface-200 shadow-card">
@@ -175,15 +228,9 @@ export default function PricingSection({
                   <span className="font-display text-3xl sm:text-4xl text-surface-900">{symbol}0</span>
                   <span className="text-xs text-surface-500 font-semibold">forever</span>
                 </div>
-                <p className="text-xs text-surface-600 mt-2">Test automations on your best post first.</p>
               </div>
-              <ul className="space-y-3 text-xs sm:text-sm text-surface-700">
-                {[
-                  freeCampaignsText,
-                  freeDmsText,
-                  'Official Meta Graph API delivery',
-                  'DM preview & live logs',
-                ].map((f) => (
+              <ul className="space-y-2.5 sm:space-y-3 text-xs sm:text-sm text-surface-700">
+                {freeFeatures.map((f) => (
                   <li key={f} className="flex items-center gap-2.5">
                     <CheckCircle2Icon className="w-4 h-4 text-surface-400 shrink-0" />
                     <span>{f}</span>
@@ -219,15 +266,9 @@ export default function PricingSection({
                     {annualBilling ? `/ mo · ${symbol}${formatPrice(proYearly)}/yr` : '/ mo'}
                   </span>
                 </div>
-                <p className="text-xs text-white/85 mt-2">Scale automations across multiple product drops.</p>
               </div>
               <ul className="space-y-2.5 sm:space-y-3 text-xs sm:text-sm text-white/85">
-                {[
-                  proCampaignsText,
-                  proDmsText,
-                  'Priority < 1.5s Meta delivery',
-                  'Full logs + priority support',
-                ].map((f) => (
+                {proFeatures.map((f) => (
                   <li key={f} className="flex items-center gap-2.5">
                     <CheckCircle2Icon className="w-4 h-4 text-emerald-400 shrink-0" />
                     <span>{f}</span>
@@ -272,15 +313,9 @@ export default function PricingSection({
                     {annualBilling ? `/ mo · ${symbol}${formatPrice(maxYearly)}/yr` : '/ mo'}
                   </span>
                 </div>
-                <p className="text-xs text-surface-400 mt-2">Zero limits. Automate every single post & reel.</p>
               </div>
               <ul className="space-y-2.5 sm:space-y-3 text-xs sm:text-sm text-surface-300">
-                {[
-                  maxCampaignsText,
-                  maxDmsText,
-                  'Ultra-fast < 1.0s Meta delivery',
-                  '24/7 VIP support + conversion analytics',
-                ].map((f) => (
+                {maxFeatures.map((f) => (
                   <li key={f} className="flex items-center gap-2.5">
                     <CheckCircle2Icon className="w-4 h-4 text-violet-400 shrink-0" />
                     <span>{f}</span>
@@ -304,7 +339,12 @@ export default function PricingSection({
         </div>
 
         <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 pt-2 text-[13px] font-semibold text-surface-700">
-          {['Free to start', 'No lock-in contracts', 'Meta-approved'].map((g) => (
+          {[
+            'Free to start',
+            'No lock-in contracts',
+            'Meta-approved API',
+            '100% Cloud-based (No phone needed)',
+          ].map((g) => (
             <span key={g} className="inline-flex items-center gap-1.5">
               <CheckCircle2Icon className="w-4 h-4 text-emerald-700" />
               {g}

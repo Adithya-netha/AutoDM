@@ -3,9 +3,13 @@ import {
   DEFAULT_LEAD_PROMPTS,
   DEFAULT_CAMPAIGN_MESSAGES,
   PROMPT_LIMITS,
+  PUBLIC_REPLY_ROTATION,
+  PUBLIC_REPLY_MENTION_ROTATION,
   serializeLeadPrompts,
   parseLeadPrompts,
   formatNameFollowupPrompt,
+  toSafeMention,
+  pickPublicReply,
 } from "../prompts.js";
 
 describe("prompts helpers", () => {
@@ -102,6 +106,46 @@ describe("prompts helpers", () => {
 
     const defaultPhoneFollowup = formatNameFollowupPrompt("Aarav", "phone");
     expect(defaultPhoneFollowup).toBe("Thanks Aarav! What's the best phone number to send this to?");
+  });
+});
+
+describe("public reply rotation + mentions", () => {
+  it("has 4+ neutral templates and matching mention variants", () => {
+    expect(PUBLIC_REPLY_ROTATION.length).toBeGreaterThanOrEqual(4);
+    expect(PUBLIC_REPLY_MENTION_ROTATION.length).toBe(PUBLIC_REPLY_ROTATION.length);
+  });
+
+  it("accepts valid Instagram usernames for mentions", () => {
+    expect(toSafeMention("cool.fan_99")).toBe("@cool.fan_99");
+    expect(toSafeMention("  fan1  ")).toBe("@fan1");
+  });
+
+  it("rejects missing or malicious usernames (mention injection guard)", () => {
+    expect(toSafeMention(null)).toBeNull();
+    expect(toSafeMention(undefined)).toBeNull();
+    expect(toSafeMention("")).toBeNull();
+    expect(toSafeMention("   ")).toBeNull();
+    expect(toSafeMention("evil @victim")).toBeNull();
+    expect(toSafeMention("a".repeat(31))).toBeNull();
+    expect(toSafeMention("name\n@victim")).toBeNull();
+    expect(toSafeMention("x<script>")).toBeNull();
+  });
+
+  it("mentions when the username is known, neutral rotation otherwise", () => {
+    const mentioned = pickPublicReply(0, "cool.fan_99");
+    expect(mentioned).toContain("@cool.fan_99");
+
+    const neutral = pickPublicReply(0, undefined);
+    expect(neutral).not.toContain("@");
+    expect(PUBLIC_REPLY_ROTATION).toContain(neutral);
+
+    const fallback = pickPublicReply(2, "not a user!!");
+    expect(fallback).not.toContain("@");
+  });
+
+  it("rotates across consecutive indexes", () => {
+    const seen = new Set([0, 1, 2, 3, 4].map((i) => pickPublicReply(i, "fan1")));
+    expect(seen.size).toBe(5);
   });
 });
 

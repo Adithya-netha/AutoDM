@@ -1,5 +1,6 @@
 import { createNextServerClient, createServiceClient } from '@AutoDM/db';
-import { createInstagramClient, createLogger } from '@AutoDM/shared';
+import { createInstagramClient, createLogger, getEffectivePlan } from '@AutoDM/shared';
+import { getPlanConfigs } from '@/lib/admin';
 import { getSafeCanonicalUrl, getStaticAppOrigin } from '@/lib/safe-url';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
@@ -117,13 +118,14 @@ export async function GET(request: Request) {
 
     const supabaseService = createServiceClient();
 
-    // 7. Upsert into instagram_accounts (metadata only — the access token
+    // 7. Upsert into instagram_accounts (metadata with cached username — the access token
     //    lives exclusively in the service-role-only instagram_tokens table)
     const { data: accountRow, error: dbError } = await supabaseService
       .from('instagram_accounts')
       .upsert({
         user_id: user.id,
         ig_business_account_id: profile.igBusinessAccountId,
+        username: profile.username || null,
         token_expires_at: expiresAt?.toISOString() || null,
         connection_status: 'connected',
         connected_at: new Date().toISOString(),
@@ -155,22 +157,63 @@ export async function GET(request: Request) {
       return safeRedirect('/dashboard?error=db_save_failed');
     }
 
-    // 9. Mark any previously connected accounts for this user as disconnected
-    //    ('disconnected' must be allowed by the connection_status CHECK constraint)
-    const { error: disconnectError } = await supabaseService
-      .from('instagram_accounts')
-      .update({ connection_status: 'disconnected', updated_at: new Date().toISOString() })
-      .eq('user_id', user.id)
-      .neq('ig_business_account_id', profile.igBusinessAccountId);
+    // 9. Enforce dynamic plan account limits
+    const [{ data: subData }, planConfigs] = await Promise.all([
+      supabaseService
+        .from('subscriptions')
+        .select('plan, status, max_campaigns, max_sends_per_month')
+        .eq('user_id', user.id)
+        .maybeSingle(),
+      getPlanConfigs(),
+    ]);
 
-    if (disconnectError) {
-      // Non-fatal: the new connection is already live; log for triage.
-      log.warn('Failed to mark previous accounts as disconnected', { err: disconnectError });
+    const effectivePlan = getEffectivePlan(subData, planConfigs.find((c) => c.id === (subData?.plan || 'free')));
+    const isUnlimited = effectivePlan.maxIgAccounts === null;
+    const maxAllowed = isUnlimited ? Infinity : (effectivePlan.maxIgAccounts ?? 1);
+
+    // Fetch all currently connected accounts for this user
+    const { data: connectedAccounts } = await supabaseService
+      .from('instagram_accounts')
+      .select('id, ig_business_account_id, connection_status, connected_at')
+      .eq('user_id', user.id)
+      .eq('connection_status', 'connected')
+      .order('connected_at', { ascending: false });
+
+    const allConnected = connectedAccounts || [];
+    if (!isUnlimited && allConnected.length > maxAllowed) {
+      // Keep this newly connected account, and disconnect the oldest accounts exceeding maxAllowed
+      const olderAccounts = allConnected.filter((a) => a.id !== accountRow.id);
+      const excessCount = allConnected.length - maxAllowed;
+      const toDisconnectIds = olderAccounts.slice(-excessCount).map((a) => a.id);
+
+      if (toDisconnectIds.length > 0) {
+        await supabaseService
+          .from('instagram_accounts')
+          .update({ connection_status: 'disconnected', updated_at: new Date().toISOString() })
+          .in('id', toDisconnectIds);
+
+        // Also pause campaigns for those disconnected accounts
+        await supabaseService
+          .from('campaigns')
+          .update({ status: 'paused', updated_at: new Date().toISOString() })
+          .in('ig_account_id', toDisconnectIds);
+      }
     }
 
-    log.info('Instagram account connected', { userId: user.id });
+    log.info('Instagram account connected', { userId: user.id, username: profile.username });
     revalidatePath('/dashboard');
-    return safeRedirect('/dashboard?success=instagram_connected');
+    revalidatePath('/dashboard/leads');
+    revalidatePath('/dashboard/new');
+
+    const redirectRes = safeRedirect('/dashboard?success=instagram_connected');
+    redirectRes.cookies.set('active_ig_account_id', accountRow.id, {
+      path: '/',
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      maxAge: 30 * 24 * 60 * 60,
+    });
+    return redirectRes;
 
   } catch (err: unknown) {
     log.error('Instagram OAuth flow failed', { err });

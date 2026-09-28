@@ -15,6 +15,10 @@ export interface LeadWithCampaign extends LeadRow {
     trigger_post_thumbnail_url: string | null;
     match_all_comments?: boolean | null;
   } | null;
+  instagram_accounts?: {
+    id: string;
+    username: string | null;
+  } | null;
 }
 
 export interface GetLeadsResult {
@@ -28,6 +32,7 @@ export interface GetLeadsResult {
  */
 export async function getLeads(options?: {
   campaignId?: string;
+  igAccountId?: string;
   search?: string;
   limit?: number;
   offset?: number;
@@ -49,10 +54,16 @@ export async function getLeads(options?: {
 
     let query = supabase
       .from('leads')
-      .select('*, campaigns(id, name, trigger_keyword, trigger_post_thumbnail_url, match_all_comments)', { count: 'exact' })
+      .select('*, campaigns(id, name, trigger_keyword, trigger_post_thumbnail_url, match_all_comments), instagram_accounts(id, username)', { count: 'exact' })
       .eq('user_id', user.id)
       .order('captured_at', { ascending: false })
       .range(offset, offset + limit - 1);
+
+    if (options?.igAccountId && options.igAccountId !== 'all') {
+      if (UUID_REGEX.test(options.igAccountId)) {
+        query = query.eq('ig_account_id', options.igAccountId);
+      }
+    }
 
     if (options?.campaignId && options.campaignId !== 'all') {
       if (UUID_REGEX.test(options.campaignId)) {
@@ -88,7 +99,7 @@ export async function getLeads(options?: {
 /**
  * Aggregates high-level lead capture metrics for the user dashboard.
  */
-export async function getLeadStats(campaignId?: string): Promise<{
+export async function getLeadStats(campaignId?: string, igAccountId?: string): Promise<{
   totalLeads: number;
   todayLeads: number;
   error?: string;
@@ -114,6 +125,13 @@ export async function getLeadStats(campaignId?: string): Promise<{
       .select('id', { count: 'exact', head: true })
       .eq('user_id', user.id)
       .gte('captured_at', todayStart.toISOString());
+
+    if (igAccountId && igAccountId !== 'all') {
+      if (UUID_REGEX.test(igAccountId)) {
+        totalQuery = totalQuery.eq('ig_account_id', igAccountId);
+        todayQuery = todayQuery.eq('ig_account_id', igAccountId);
+      }
+    }
 
     if (campaignId && campaignId !== 'all') {
       if (UUID_REGEX.test(campaignId)) {

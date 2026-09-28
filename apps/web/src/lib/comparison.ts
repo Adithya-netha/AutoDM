@@ -31,7 +31,7 @@ export const COMPARISON_ROWS: CompareRow[] = [
   },
   {
     feature: 'Free plan',
-    drop: { tone: 'yes', text: '1,005 DMs/mo' },
+    drop: { tone: 'yes', text: '1,500 DMs/mo' },
     many: { tone: 'yes', text: '1,000 contacts' },
     others: { tone: 'partial', text: 'Varies' },
   },

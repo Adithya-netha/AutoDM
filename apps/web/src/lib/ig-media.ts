@@ -13,6 +13,7 @@
 //     hammering the Meta Graph API when many creators open the dashboard.
 
 import { cache } from 'react';
+import { cookies } from 'next/headers';
 import { createServiceClient } from '@AutoDM/db';
 import { createLogger, createInstagramClient, type MediaItem } from '@AutoDM/shared';
 import { getWebRedis, ensureConnected } from './redis';
@@ -29,8 +30,8 @@ export interface InstagramProfileData {
  * Loads the user's connected Instagram profile details (username, name, avatar).
  * Deduplicated with React cache() per request and backed by Redis cache (10 min TTL).
  */
-export const getInstagramProfile = cache(async (userId: string): Promise<InstagramProfileData | null> => {
-  const context = await getIgAccountContext(userId);
+export const getInstagramProfile = cache(async (userId: string, targetAccountId?: string): Promise<InstagramProfileData | null> => {
+  const context = await getIgAccountContext(userId, targetAccountId);
   if (!context || !context.accessToken) {
     return null;
   }
@@ -78,6 +79,19 @@ export const getInstagramProfile = cache(async (userId: string): Promise<Instagr
       }
     }
 
+    if (profile.username && context.accountId) {
+      // Auto-backfill username in instagram_accounts if missing or changed
+      try {
+        const serviceClient = createServiceClient();
+        await serviceClient
+          .from('instagram_accounts')
+          .update({ username: profile.username })
+          .eq('id', context.accountId);
+      } catch (backfillErr) {
+        log.warn('Failed to auto-backfill username in instagram_accounts', { err: backfillErr });
+      }
+    }
+
     return profile;
   } catch (err) {
     log.error('Exception fetching Instagram profile', { err, userId });
@@ -103,20 +117,49 @@ export interface IgAccountContext {
 }
 
 /**
- * Loads the user's most recently connected Instagram account plus its access
- * token (server-side only). Returns null when no connected account exists.
+ * Loads the user's connected Instagram account plus its access token (server-side only).
+ * Resolves targetAccountId if provided, else reads the active_ig_account_id cookie,
+ * and falls back to the most recently connected account.
  */
-export async function getIgAccountContext(userId: string): Promise<IgAccountContext | null> {
+export async function getIgAccountContext(userId: string, targetAccountId?: string): Promise<IgAccountContext | null> {
   const serviceClient = createServiceClient();
 
-  const { data: account } = await serviceClient
+  let resolvedAccountId = targetAccountId;
+  if (!resolvedAccountId) {
+    try {
+      const cookieStore = await cookies();
+      resolvedAccountId = cookieStore.get('active_ig_account_id')?.value;
+    } catch {
+      // Out of request cookie context (e.g. background job), continue to fallback
+    }
+  }
+
+  let query = serviceClient
     .from('instagram_accounts')
     .select('id, ig_business_account_id, connection_status, instagram_tokens(access_token)')
     .eq('user_id', userId)
-    .eq('connection_status', 'connected')
-    .order('connected_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    .eq('connection_status', 'connected');
+
+  if (resolvedAccountId) {
+    query = query.eq('id', resolvedAccountId);
+  } else {
+    query = query.order('connected_at', { ascending: false }).limit(1);
+  }
+
+  let { data: account } = await query.maybeSingle();
+
+  // If a specified active account wasn't found or disconnected, fall back to any active connected
+  if (!account && resolvedAccountId) {
+    const fallbackRes = await serviceClient
+      .from('instagram_accounts')
+      .select('id, ig_business_account_id, connection_status, instagram_tokens(access_token)')
+      .eq('user_id', userId)
+      .eq('connection_status', 'connected')
+      .order('connected_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    account = fallbackRes.data;
+  }
 
   if (!account || account.connection_status !== 'connected') {
     return null;
@@ -165,9 +208,10 @@ function getInstagramClient() {
 export async function fetchRecentMedia(
   userId: string,
   limit: number = 24,
-  after?: string
+  after?: string,
+  accountId?: string
 ): Promise<{ media?: MediaItem[]; nextCursor?: string; error?: string }> {
-  const context = await getIgAccountContext(userId);
+  const context = await getIgAccountContext(userId, accountId);
   if (!context) {
     return { error: 'No connected Instagram account found. Please connect your account first.' };
   }
@@ -215,11 +259,12 @@ export async function fetchRecentMedia(
  */
 export async function fetchRecentMediaDeep(
   userId: string,
-  maxItems: number
+  maxItems: number,
+  accountId?: string
 ): Promise<{ media?: MediaItem[]; error?: string }> {
   const collected: MediaItem[] = [];
 
-  const first = await fetchRecentMedia(userId, Math.min(maxItems, 24));
+  const first = await fetchRecentMedia(userId, Math.min(maxItems, 24), undefined, accountId);
   if (first.error || !first.media) {
     return { error: first.error };
   }
@@ -228,7 +273,7 @@ export async function fetchRecentMediaDeep(
   let cursor = first.nextCursor;
   while (cursor && collected.length < maxItems) {
     const pageSize = Math.min(maxItems - collected.length, 50);
-    const page = await fetchRecentMedia(userId, pageSize, cursor);
+    const page = await fetchRecentMedia(userId, pageSize, cursor, accountId);
     if (page.error || !page.media || page.media.length === 0) break;
     collected.push(...page.media);
     cursor = page.nextCursor;
@@ -242,9 +287,10 @@ export async function fetchRecentMediaDeep(
  * Stories are cached in Redis with a short 60s TTL to prevent staleness.
  */
 export async function fetchActiveStories(
-  userId: string
+  userId: string,
+  accountId?: string
 ): Promise<{ stories?: MediaItem[]; error?: string }> {
-  const context = await getIgAccountContext(userId);
+  const context = await getIgAccountContext(userId, accountId);
   if (!context || !context.accessToken) {
     return { error: 'Instagram account not connected or access token expired.' };
   }

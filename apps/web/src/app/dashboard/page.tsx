@@ -16,6 +16,7 @@ import {
   getDashboardUser,
   getDashboardSubscription,
   getDashboardIgAccount,
+  getDashboardIgAccounts,
   getDashboardCampaigns,
 } from '@/lib/dashboard-queries';
 import {
@@ -28,7 +29,6 @@ import {
 } from '@/components/icons';
 
 const MAX_CAMPAIGNS_PER_LOAD = 100;
-const FREE_PLAN_SUMMARY = '2 automations · 1,005 DMs/month';
 
 const log = createLogger("Dashboard.PaymentReturn");
 
@@ -132,12 +132,13 @@ export default async function DashboardPage({
   const reqHeaders = await headers();
   const cookieStore = await cookies();
 
-  const [account, subscription, campaigns, igProfile, planConfigs] = await Promise.all([
+  const [account, subscription, campaigns, igProfile, planConfigs, allAccounts] = await Promise.all([
     getDashboardIgAccount(user.id),
     getDashboardSubscription(user.id),
     getDashboardCampaigns(user.id, MAX_CAMPAIGNS_PER_LOAD),
     getInstagramProfile(user.id),
     getDynamicPlanConfigs(),
+    getDashboardIgAccounts(user.id),
   ]);
 
   const proConfig = planConfigs.find((c) => c.id === 'pro') || null;
@@ -276,8 +277,8 @@ export default async function DashboardPage({
                 : effectivePlan.id === 'enterprise'
                 ? 'Custom Enterprise Quotas · Active'
                 : isPro
-                ? `${PRO_PRICE_MONTHLY} · 12 Automations & 100,005 DMs`
-                : FREE_PLAN_SUMMARY}
+                ? `${PRO_PRICE_MONTHLY} · Unlimited Automations & DMs`
+                : `${effectivePlan.maxCampaigns ? `${effectivePlan.maxCampaigns} Automations` : 'Unlimited Automations'} · ${effectivePlan.maxSendsPerMonth ? `${effectivePlan.maxSendsPerMonth.toLocaleString()} DMs/mo` : 'Unlimited DMs'}`}
             </p>
           </div>
         </div>
@@ -407,6 +408,15 @@ export default async function DashboardPage({
         initialStatus={initialStatus}
         expiresAt={expiresAt}
         profile={igProfile}
+        accounts={allAccounts.map((a) => ({
+          id: a.id,
+          username: a.username,
+          connection_status: a.connection_status,
+          token_expires_at: a.token_expires_at,
+        }))}
+        activeAccountId={account?.id}
+        maxIgAccounts={effectivePlan.maxIgAccounts}
+        planName={effectivePlan.name}
       />
 
       {/* ── Automations List ─────────────────────────────────────── */}

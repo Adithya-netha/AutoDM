@@ -173,16 +173,19 @@ export default function CheckoutModal({
 
   const features = isMax
     ? [
-        { title: "Unlimited Automations", desc: "run automations on every post & reel" },
-        { title: "Unlimited Automated DMs", desc: "never worry about hitting monthly caps" },
-        { title: "Ultra-Fast Meta Delivery", desc: "instant <1.0s private replies" },
-        { title: "VIP Support & Deep Analytics", desc: "priority queue & conversion logs" },
+        { title: "Connect Up to 10 Accounts", desc: "manage multiple client & creator brands" },
+        { title: "Unlimited Automations & DMs", desc: "automate every post, reel & story without caps" },
+        { title: "100% White-Label", desc: "zero AutoDM branding on your automated messages" },
+        { title: "Ultra-Fast Dedicated Queue", desc: "dedicated priority Graph API delivery" },
+        { title: "VIP Priority Support", desc: "fast assistance and priority queue routing" },
       ]
     : [
-        { title: "12 Active Automations", desc: "run simultaneous product drops & promos" },
-        { title: "100,005 Automated DMs / mo", desc: "scale your comment sales" },
-        { title: "Priority Meta Delivery", desc: "fast <1.5s private replies" },
-        { title: "Real-Time Conversion Logs", desc: "track delivery and engagement" },
+        { title: "Connect Up to 3 Accounts", desc: "manage multiple Instagram profiles seamlessly" },
+        { title: "Unlimited Automations & DMs", desc: "scale comment & story automations without limits" },
+        { title: "Follow-to-Unlock Gate", desc: "verify follow status before delivering links" },
+        { title: "Conversational Lead Capture", desc: "collect verified emails & phone in DM thread" },
+        { title: "Story & Reel Automation", desc: "auto-reply to story mentions, replies & comments" },
+        { title: "Leads Hub with CSV Export", desc: "export captured leads in 1 click" },
       ];
 
   const modalContent = (
@@ -241,7 +244,7 @@ export default function CheckoutModal({
               }`}
             >
               <ZapIcon className="w-3.5 h-3.5 text-brand-600" />
-              <span>Pro (12 automations)</span>
+              <span>Pro (High Scale)</span>
             </button>
             <button
               type="button"
@@ -323,7 +326,7 @@ export default function CheckoutModal({
             </div>
             <div className="text-right">
               <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold bg-brand-100 text-brand-800 border border-brand-200">
-                {isMax ? "Unlimited All" : "12 Automations"}
+                {isMax ? "Unlimited All" : "High Scale"}
               </span>
             </div>
           </div>

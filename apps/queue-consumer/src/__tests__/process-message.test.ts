@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { processMessage, clearTokenMemoryCache } from "../process-message";
+import { processMessage, clearTokenMemoryCache, formatOutgoingMessage } from "../process-message";
 import { DEFAULT_CAMPAIGN_MESSAGES } from "@AutoDM/shared";
 import { DelayedError } from "bullmq";
 
 const mockSendPrivateReply = vi.fn().mockResolvedValue({ ok: true, id: "msg_123" });
 const mockSendMessage = vi.fn().mockResolvedValue({ ok: true, id: "msg_123" });
+const mockReplyPublic = vi.fn().mockResolvedValue({ ok: true, id: "reply_123" });
 const mockCheckUserFollowsBusiness = vi.fn().mockResolvedValue({ follows: false });
 
 vi.mock("@AutoDM/shared", async (importOriginal) => {
@@ -14,6 +15,7 @@ vi.mock("@AutoDM/shared", async (importOriginal) => {
     createInstagramClient: vi.fn(() => ({
       sendPrivateReply: mockSendPrivateReply,
       sendMessage: mockSendMessage,
+      replyToCommentPublicly: mockReplyPublic,
       checkUserFollowsBusiness: mockCheckUserFollowsBusiness,
     })),
   };
@@ -37,6 +39,8 @@ describe("processMessage - Meta Rate Limiting & Error Handling", () => {
     mockSendPrivateReply.mockResolvedValue({ ok: true, id: "msg_123" });
     mockSendMessage.mockReset();
     mockSendMessage.mockResolvedValue({ ok: true, id: "msg_123" });
+    mockReplyPublic.mockReset();
+    mockReplyPublic.mockResolvedValue({ ok: true, id: "reply_123" });
     mockCheckUserFollowsBusiness.mockReset();
     mockCheckUserFollowsBusiness.mockResolvedValue({ follows: false });
 
@@ -182,7 +186,7 @@ describe("processMessage - Meta Rate Limiting & Error Handling", () => {
     expect(mockSendPrivateReply).toHaveBeenCalledWith({
       accessToken: "tok_secure",
       commentId: "comment_1",
-      message: "Hi there!",
+      message: expect.stringContaining("Hi there!"),
     });
 
     // Campaign DM counter incremented
@@ -280,7 +284,9 @@ describe("processMessage - Meta Rate Limiting & Error Handling", () => {
     await runProcess();
 
     // Must roll back pre-increment
-    expect(mockRedis.decr).toHaveBeenCalledWith(expect.stringContaining("stats:user_month_dms:usr_1:"));
+    expect(mockRedis.decr).toHaveBeenCalledWith(expect.stringContaining("stats:user_month_dms:usr_1"));
+    // Cooldown drops stay DB-free (no extra write load): log line only.
+    expect(mockInsert).not.toHaveBeenCalled();
     // Meta API must NOT be called
     expect(mockSendPrivateReply).not.toHaveBeenCalled();
   });
@@ -524,7 +530,7 @@ describe("processMessage - Meta Rate Limiting & Error Handling", () => {
     expect(mockSendMessage).toHaveBeenCalledWith(
       expect.objectContaining({
         recipient: { comment_id: "comment_1" },
-        message: "Please follow us first!",
+        message: expect.stringContaining("Please follow us first!"),
         quickReplies: [
           expect.objectContaining({
             title: DEFAULT_CAMPAIGN_MESSAGES.followGateButton,
@@ -541,12 +547,85 @@ describe("processMessage - Meta Rate Limiting & Error Handling", () => {
       })
     );
 
-    // Interaction session stored in Redis
+    // Interaction session stored in Redis under the per-(campaign, recipient) key
     expect(mockRedis.set).toHaveBeenCalledWith(
-      "session:interaction:user_1",
+      "session:interaction:camp_1:user_1",
       expect.stringContaining("follow_gate_pending"),
       "EX",
       86400
+    );
+  });
+
+  it("never looks up follow status on the comment job (no 230 burn, no false gate)", async () => {
+    mockSupabase.from = vi.fn((table: string) => {
+      if (table === "campaigns") {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: {
+                  id: "camp_1",
+                  user_id: "usr_1",
+                  ig_account_id: "ig_1",
+                  reply_message: "Here is your link!",
+                  reply_link: "https://example.com",
+                  status: "active",
+                  follow_gate_enabled: true,
+                  follow_gate_message: "Please follow us first!",
+                },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === "instagram_accounts") {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: { id: "ig_1", user_id: "usr_1", connection_status: "connected" },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === "instagram_tokens") {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({ data: { access_token: "tok_secure" }, error: null }),
+            }),
+          }),
+        };
+      }
+      if (table === "subscriptions") {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({ data: { plan: "pro", status: "active" }, error: null }),
+            }),
+          }),
+        };
+      }
+      return {
+        insert: mockInsert,
+        upsert: mockUpsert,
+        select: vi.fn().mockReturnValue({
+          eq: vi.fn().mockReturnValue({ maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }) }),
+        }),
+      };
+    });
+
+    await runProcess();
+
+    expect(mockCheckUserFollowsBusiness).not.toHaveBeenCalled();
+    expect(mockSendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipient: { comment_id: "comment_1" },
+        message: expect.stringContaining("Please follow us first!"),
+      })
     );
   });
 
@@ -651,7 +730,7 @@ describe("processMessage - Meta Rate Limiting & Error Handling", () => {
     expect(mockSendMessage).toHaveBeenCalledWith(
       expect.objectContaining({
         recipient: { id: "user_1" },
-        message: "Hi there!",
+        message: expect.stringContaining("Hi there!"),
       })
     );
     // Verify private reply by comment was NOT called
@@ -659,6 +738,287 @@ describe("processMessage - Meta Rate Limiting & Error Handling", () => {
 
     // Verify campaign stats updated
     expect(mockRedis.incr).toHaveBeenCalledWith("stats:campaign_dms:camp_1");
+  });
+
+  it("posts a rotating public reply after a direct DM send", async () => {
+    await runProcess();
+
+    expect(mockReplyPublic).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accessToken: "tok_secure",
+        commentId: "comment_1",
+      })
+    );
+    const sentText = mockReplyPublic.mock.calls[0][0].message as string;
+    expect(typeof sentText).toBe("string");
+    expect(sentText.length).toBeGreaterThan(0);
+  });
+
+  it("@mentions the commenter in the public reply when the username is known", async () => {
+    mockJob.data.commenter_username = "cool.fan_99";
+
+    await runProcess();
+
+    expect(mockReplyPublic).toHaveBeenCalledWith(
+      expect.objectContaining({ commentId: "comment_1" })
+    );
+    const sentText = mockReplyPublic.mock.calls[0][0].message as string;
+    expect(sentText).toContain("@cool.fan_99");
+
+    delete mockJob.data.commenter_username;
+  });
+
+  it("skips the public reply when the campaign toggled it off", async () => {
+    const origFrom = mockSupabase.from;
+    mockSupabase.from = vi.fn((table: string) => {
+      if (table === "campaigns") {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: {
+                  id: "camp_1",
+                  user_id: "usr_1",
+                  ig_account_id: "ig_1",
+                  reply_message: "Hi there!",
+                  reply_link: null,
+                  status: "active",
+                  public_reply_enabled: false,
+                },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      return origFrom(table);
+    });
+
+    await runProcess();
+
+    // DM still sent…
+    expect(mockSendPrivateReply).toHaveBeenCalled();
+    // …but no public reply
+    expect(mockReplyPublic).not.toHaveBeenCalled();
+  });
+
+  it("drops retries terminally on ALREADY_REPLIED without a fake success", async () => {
+    mockSendPrivateReply.mockResolvedValue({ ok: false, code: "ALREADY_REPLIED", error: "This comment already has a reply" });
+
+    await runProcess();
+
+    expect(mockInsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: "failed",
+        meta_error: "already_replied",
+      })
+    );
+    // No retry scheduled for an already-replied comment
+    expect(mockJob.moveToDelayed).not.toHaveBeenCalled();
+  });
+
+  it("asks for a text reply (no strike) when follow status is unknown (230)", async () => {
+    mockJob.data.type = "dm_interaction";
+    mockJob.data.comment_text = "I Followed!";
+    mockJob.data.quick_reply_payload = "CHECK_FOLLOW";
+    delete mockJob.data.comment_id;
+
+    mockRedis.get = vi.fn().mockImplementation(async (key: string) => {
+      if (key === "session:interaction:camp_1:user_1") {
+        return JSON.stringify({
+          id: "sess_1",
+          campaign_id: "camp_1",
+          user_id: "usr_1",
+          recipient_ig_scoped_id: "user_1",
+          session_type: "follow_gate",
+          current_step: "follow_gate_pending",
+          collected_data: {},
+          retry_count: 0,
+          expires_at: new Date(Date.now() + 86400000).toISOString(),
+        });
+      }
+      return null;
+    });
+
+    // Meta 230-style: lookup failed => unknown, NOT non-follower
+    mockCheckUserFollowsBusiness.mockResolvedValue({ follows: false, unknown: true, error: "User consent is required (Code: 230)" });
+
+    await runProcess();
+
+    // Consent prompt sent (asks for YES text), asset NOT delivered yet
+    expect(mockSendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipient: { id: "user_1" },
+        message: expect.stringContaining("YES"),
+      })
+    );
+    // Unknown status must not consume a strike
+    expect(mockRedis.incr).not.toHaveBeenCalledWith("session:retries:camp_1:user_1");
+  });
+
+  it("soft-delivers the asset on repeat unknown status instead of nagging", async () => {
+    mockJob.data.type = "dm_interaction";
+    mockJob.data.comment_text = "YES";
+    delete mockJob.data.comment_id;
+    delete mockJob.data.quick_reply_payload;
+
+    mockRedis.get = vi.fn().mockImplementation(async (key: string) => {
+      if (key === "session:interaction:camp_1:user_1") {
+        return JSON.stringify({
+          id: "sess_1",
+          campaign_id: "camp_1",
+          user_id: "usr_1",
+          recipient_ig_scoped_id: "user_1",
+          session_type: "follow_gate",
+          current_step: "follow_gate_pending",
+          collected_data: { consent_asked: true },
+          retry_count: 0,
+          expires_at: new Date(Date.now() + 86400000).toISOString(),
+        });
+      }
+      return null;
+    });
+
+    mockCheckUserFollowsBusiness.mockResolvedValue({ follows: false, unknown: true });
+
+    await runProcess();
+
+    expect(mockSendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipient: { id: "user_1" },
+        message: expect.stringContaining("Hi there!"),
+      })
+    );
+    expect(mockRedis.incr).toHaveBeenCalledWith("stats:campaign_dms:camp_1");
+  });
+
+  it("nags (with visible strike) on affirmative non-follower, delivers on 3rd", async () => {
+    mockJob.data.type = "dm_interaction";
+    mockJob.data.comment_text = "I Followed!";
+    mockJob.data.quick_reply_payload = "CHECK_FOLLOW";
+    delete mockJob.data.comment_id;
+
+    const sessionJson = JSON.stringify({
+      id: "sess_1",
+      campaign_id: "camp_1",
+      user_id: "usr_1",
+      recipient_ig_scoped_id: "user_1",
+      session_type: "follow_gate",
+      current_step: "follow_gate_pending",
+      collected_data: {},
+      retry_count: 0,
+      expires_at: new Date(Date.now() + 86400000).toISOString(),
+    });
+    mockRedis.get = vi.fn().mockImplementation(async (key: string) => {
+      if (key === "session:interaction:camp_1:user_1" || key === "session:interaction:user_1") {
+        return sessionJson;
+      }
+      return null;
+    });
+
+    // Affirmative answer from Meta: verified non-follower
+    mockCheckUserFollowsBusiness.mockResolvedValue({ follows: false });
+
+    await runProcess();
+
+    // First strike: nag sent, asset NOT delivered
+    expect(mockSendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipient: { id: "user_1" },
+      })
+    );
+    expect(mockRedis.incr).toHaveBeenCalledWith("session:retries:camp_1:user_1");
+    expect(mockRedis.incr).not.toHaveBeenCalledWith("stats:campaign_dms:camp_1");
+  });
+
+  it("adopts another campaign's session rather than dropping on stale routing", async () => {
+    mockJob.data.type = "dm_interaction";
+    mockJob.data.comment_text = "YES";
+    delete mockJob.data.comment_id;
+    mockRedis.get = vi.fn().mockResolvedValue(null);
+    mockCheckUserFollowsBusiness.mockResolvedValue({ follows: false, unknown: true });
+
+    const adoptedSession = {
+      id: "sess_x",
+      user_id: "usr_1",
+      campaign_id: "camp_1",
+      recipient_ig_scoped_id: "user_1",
+      session_type: "follow_gate",
+      current_step: "follow_gate_pending",
+      collected_data: { consent_asked: true },
+      retry_count: 0,
+      expires_at: new Date(Date.now() + 86400000).toISOString(),
+    };
+    let maybeCalls = 0;
+    const maybeSingle = vi.fn(async () => {
+      maybeCalls++;
+      return maybeCalls === 1
+        ? { data: null, error: null }
+        : { data: adoptedSession, error: null };
+    });
+    const chain: any = {};
+    chain.eq = vi.fn().mockReturnValue(chain);
+    chain.gt = vi.fn().mockReturnValue(chain);
+    chain.neq = vi.fn().mockReturnValue(chain);
+    chain.order = vi.fn().mockReturnValue(chain);
+    chain.limit = vi.fn().mockReturnValue({ maybeSingle });
+
+    const origFrom = mockSupabase.from;
+    mockSupabase.from = vi.fn((table: string) => {
+      if (table === "interaction_sessions") {
+        return {
+          select: vi.fn().mockReturnValue(chain),
+          update: vi.fn().mockReturnValue({ eq: vi.fn().mockResolvedValue({ error: null }) }),
+        };
+      }
+      return origFrom(table);
+    });
+
+    await runProcess();
+
+    // Adopted + soft-delivered instead of "no active session" drop
+    expect(mockSendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipient: { id: "user_1" },
+        message: expect.stringContaining("Hi there!"),
+      })
+    );
+  });
+});
+
+describe("formatOutgoingMessage - Dynamic DM Branding Formatter", () => {
+  it("appends default branding footer when hasBranding is true", () => {
+    const raw = "Hey! Here is your download link: https://example.com";
+    const result = formatOutgoingMessage(raw, true, "⚡ Sent via Drop Autopilot");
+    expect(result).toBe("Hey! Here is your download link: https://example.com\n\n—\n⚡ Sent via Drop Autopilot");
+  });
+
+  it("returns raw message untouched when hasBranding is false (100% White-Label)", () => {
+    const raw = "Hey! Here is your download link: https://example.com";
+    const result = formatOutgoingMessage(raw, false, "⚡ Sent via Drop Autopilot");
+    expect(result).toBe(raw);
+  });
+
+  it("appends custom configured branding text when provided", () => {
+    const raw = "Here is your coupon code: SAVE50";
+    const result = formatOutgoingMessage(raw, true, "🚀 Automated by MyAgency");
+    expect(result).toBe("Here is your coupon code: SAVE50\n\n—\n🚀 Automated by MyAgency");
+  });
+
+  it("returns raw message if brandingText is empty or whitespace only", () => {
+    const raw = "Here is your coupon code: SAVE50";
+    expect(formatOutgoingMessage(raw, true, "")).toBe(raw);
+    expect(formatOutgoingMessage(raw, true, "   ")).toBe(raw);
+    expect(formatOutgoingMessage(raw, true, null)).toBe(raw);
+  });
+
+  it("truncates body safely to prevent exceeding Meta Graph API 640-character limit", () => {
+    const longMessage = "A".repeat(700);
+    const branding = "⚡ Sent via Drop Autopilot";
+    const result = formatOutgoingMessage(longMessage, true, branding);
+
+    expect(result.length).toBeLessThanOrEqual(640);
+    expect(result.endsWith(`\n\n—\n${branding}`)).toBe(true);
   });
 });
 

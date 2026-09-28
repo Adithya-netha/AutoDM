@@ -37,44 +37,64 @@ export const getDashboardSubscription = cache(async (userId: string) => {
 });
 
 /**
- * Primary (most recently connected) Instagram account metadata.
- * Never exposes access_token. Deduplicated per request.
- *
- * Single roundtrip: fetch the most recent accounts and prefer the connected
- * one in JS. Users realistically hold a handful of linked accounts, so a
- * small limit covers the old two-query (connected → fallback) behavior.
+ * All connected or linked Instagram accounts for the user with cached username.
+ * Deduplicated per request.
  */
-export const getDashboardIgAccount = cache(async (userId: string) => {
+export const getDashboardIgAccounts = cache(async (userId: string) => {
   const cookieStore = await cookies();
   const supabase = createNextServerClient(cookieStore);
 
   const { data: accounts } = await supabase
     .from('instagram_accounts')
-    .select('id, ig_business_account_id, connection_status, token_expires_at')
+    .select('id, ig_business_account_id, username, connection_status, token_expires_at, connected_at')
     .eq('user_id', userId)
-    .order('connected_at', { ascending: false })
-    .limit(10);
+    .order('connected_at', { ascending: false });
+
+  return accounts ?? [];
+});
+
+/**
+ * Primary or active Instagram account metadata.
+ * Prefers the account specified by the active_ig_account_id cookie,
+ * then falls back to the most recently connected account.
+ * Never exposes access_token. Deduplicated per request.
+ */
+export const getDashboardIgAccount = cache(async (userId: string) => {
+  const cookieStore = await cookies();
+  const activeAccountId = cookieStore.get('active_ig_account_id')?.value;
+  const accounts = await getDashboardIgAccounts(userId);
 
   if (!accounts || accounts.length === 0) {
     return null;
   }
 
+  if (activeAccountId) {
+    const active = accounts.find((a) => a.id === activeAccountId && a.connection_status === 'connected');
+    if (active) return active;
+  }
+
   return accounts.find((a) => a.connection_status === 'connected') ?? accounts[0];
 });
 
-/** Recent campaigns for the dashboard list. Deduplicated per request. */
-export const getDashboardCampaigns = cache(async (userId: string, limit: number) => {
+/** Recent campaigns for the dashboard list, optionally filtered by ig_account_id. Deduplicated per request. */
+export const getDashboardCampaigns = cache(async (userId: string, limit: number, igAccountId?: string) => {
   const cookieStore = await cookies();
   const supabase = createNextServerClient(cookieStore);
   // Narrow projection matching exactly what dashboard/page.tsx maps into
   // CampaignWithStats — avoids shipping reply bodies wider than needed and
   // any provider/internal columns on every dashboard load.
-  const { data } = await supabase
+  let query = supabase
     .from('campaigns')
-    .select('id, name, trigger_type, trigger_post_id, trigger_post_permalink, trigger_post_thumbnail_url, trigger_keyword, match_all_comments, reply_message, reply_link, status, created_at, updated_at, dms_sent_count, lead_capture_enabled, leads_count')
+    .select('id, name, trigger_type, trigger_post_id, trigger_post_permalink, trigger_post_thumbnail_url, trigger_keyword, match_all_comments, reply_message, reply_link, status, created_at, updated_at, dms_sent_count, lead_capture_enabled, leads_count, ig_account_id')
     .eq('user_id', userId)
     .order('created_at', { ascending: false })
     .limit(limit);
+
+  if (igAccountId && igAccountId !== 'all') {
+    query = query.eq('ig_account_id', igAccountId);
+  }
+
+  const { data } = await query;
   return data ?? [];
 });
 

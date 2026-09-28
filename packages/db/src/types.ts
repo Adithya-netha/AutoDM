@@ -30,6 +30,7 @@ export type Database = {
           leads_count: number
           match_all_comments: boolean
           name: string
+          public_reply_enabled: boolean
           reply_link: string | null
           reply_message: string
           status: string
@@ -56,6 +57,7 @@ export type Database = {
           leads_count?: number
           match_all_comments?: boolean
           name: string
+          public_reply_enabled?: boolean
           reply_link?: string | null
           reply_message: string
           status?: string
@@ -82,6 +84,7 @@ export type Database = {
           leads_count?: number
           match_all_comments?: boolean
           name?: string
+          public_reply_enabled?: boolean
           reply_link?: string | null
           reply_message?: string
           status?: string
@@ -173,6 +176,7 @@ export type Database = {
           token_expires_at: string | null
           updated_at: string
           user_id: string
+          username: string | null
         }
         Insert: {
           connected_at?: string
@@ -182,6 +186,7 @@ export type Database = {
           token_expires_at?: string | null
           updated_at?: string
           user_id: string
+          username?: string | null
         }
         Update: {
           connected_at?: string
@@ -191,6 +196,7 @@ export type Database = {
           token_expires_at?: string | null
           updated_at?: string
           user_id?: string
+          username?: string | null
         }
         Relationships: [
           {
@@ -294,7 +300,7 @@ export type Database = {
           email: string | null
           first_name: string | null
           id: string
-          ig_account_id: string
+          ig_account_id: string | null
           ig_username: string | null
           metadata: Json | null
           phone: string | null
@@ -310,7 +316,7 @@ export type Database = {
           email?: string | null
           first_name?: string | null
           id?: string
-          ig_account_id: string
+          ig_account_id?: string | null
           ig_username?: string | null
           metadata?: Json | null
           phone?: string | null
@@ -326,7 +332,7 @@ export type Database = {
           email?: string | null
           first_name?: string | null
           id?: string
-          ig_account_id?: string
+          ig_account_id?: string | null
           ig_username?: string | null
           metadata?: Json | null
           phone?: string | null
@@ -458,11 +464,14 @@ export type Database = {
       }
       plan_configs: {
         Row: {
+          branding_text: string | null
           discount_percent: number
           features: Json
+          has_branding: boolean
           id: string
           is_active: boolean
           max_campaigns: number | null
+          max_ig_accounts: number | null
           max_sends_per_month: number | null
           name: string
           price_inr: number
@@ -470,11 +479,14 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          branding_text?: string | null
           discount_percent?: number
           features?: Json
+          has_branding?: boolean
           id: string
           is_active?: boolean
           max_campaigns?: number | null
+          max_ig_accounts?: number | null
           max_sends_per_month?: number | null
           name: string
           price_inr?: number
@@ -482,11 +494,14 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          branding_text?: string | null
           discount_percent?: number
           features?: Json
+          has_branding?: boolean
           id?: string
           is_active?: boolean
           max_campaigns?: number | null
+          max_ig_accounts?: number | null
           max_sends_per_month?: number | null
           name?: string
           price_inr?: number
@@ -658,6 +673,7 @@ export type Database = {
           p_lead_success_message?: string | null
           p_match_all_comments?: boolean | null
           p_name: string
+          p_public_reply_enabled?: boolean | null
           p_reply_link?: string | null
           p_reply_message?: string | null
           p_trigger_keyword?: string | null

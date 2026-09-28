@@ -16,6 +16,7 @@ import {
   CheckIcon,
   RefreshCwIcon,
   ZapIcon,
+  InstagramIcon,
 } from '@/components/icons';
 import { deleteLead, type LeadWithCampaign } from '@/actions/leads';
 
@@ -33,17 +34,24 @@ interface LeadsHubClientProps {
     lead_capture_enabled?: boolean | null;
     match_all_comments?: boolean | null;
   }>;
+  accounts?: Array<{
+    id: string;
+    username: string | null;
+    ig_business_account_id: string;
+  }>;
 }
 
 export default function LeadsHubClient({
   initialLeads,
   initialStats,
   campaigns,
+  accounts = [],
 }: LeadsHubClientProps) {
   const [leads, setLeads] = useState<LeadWithCampaign[]>(initialLeads);
   const [stats, setStats] = useState(initialStats);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCampaign, setSelectedCampaign] = useState('all');
+  const [selectedAccount, setSelectedAccount] = useState('all');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
@@ -53,6 +61,9 @@ export default function LeadsHubClient({
 
   const filteredLeads = useMemo(() => {
     return leads.filter((lead) => {
+      if (selectedAccount !== 'all' && lead.ig_account_id !== selectedAccount) {
+        return false;
+      }
       if (selectedCampaign !== 'all' && lead.campaign_id !== selectedCampaign) {
         return false;
       }
@@ -63,15 +74,16 @@ export default function LeadsHubClient({
       const matchEmail = lead.email?.toLowerCase().includes(q);
       const matchPhone = lead.phone?.toLowerCase().includes(q);
       const matchIg = lead.ig_username?.toLowerCase().includes(q);
+      const matchTargetAccount = lead.instagram_accounts?.username?.toLowerCase().includes(q);
       const campaignName = lead.campaigns?.name || lead.campaign_name;
       const matchCampaignName = campaignName?.toLowerCase().includes(q);
       const matchKeyword = lead.campaigns?.match_all_comments
         ? 'any comment'.includes(q)
         : lead.campaigns?.trigger_keyword?.toLowerCase().includes(q);
 
-      return Boolean(matchName || matchEmail || matchPhone || matchIg || matchCampaignName || matchKeyword);
+      return Boolean(matchName || matchEmail || matchPhone || matchIg || matchTargetAccount || matchCampaignName || matchKeyword);
     });
-  }, [leads, selectedCampaign, searchQuery]);
+  }, [leads, selectedAccount, selectedCampaign, searchQuery]);
 
   const handleCopy = (text: string, id: string) => {
     navigator.clipboard.writeText(text);
@@ -107,11 +119,12 @@ export default function LeadsHubClient({
   };
 
   const exportUrl = useMemo(() => {
-    if (selectedCampaign !== 'all') {
-      return `/api/leads/export?campaign_id=${encodeURIComponent(selectedCampaign)}`;
-    }
-    return '/api/leads/export';
-  }, [selectedCampaign]);
+    const params = new URLSearchParams();
+    if (selectedCampaign !== 'all') params.set('campaign_id', selectedCampaign);
+    if (selectedAccount !== 'all') params.set('ig_account_id', selectedAccount);
+    const qs = params.toString();
+    return qs ? `/api/leads/export?${qs}` : '/api/leads/export';
+  }, [selectedCampaign, selectedAccount]);
 
   return (
     <div className="space-y-8 animate-fade-in">
@@ -230,8 +243,31 @@ export default function LeadsHubClient({
           />
         </div>
 
-        {/* Campaign Filter */}
-        <div className="flex items-center gap-2">
+        {/* Filters */}
+        <div className="flex items-center gap-2 flex-wrap">
+          {/* Instagram Account Filter */}
+          {accounts.length > 1 && (
+            <div className="flex items-center gap-1.5">
+              <InstagramIcon className="w-3.5 h-3.5 text-surface-400 shrink-0" />
+              <select
+                value={selectedAccount}
+                onChange={(e) => setSelectedAccount(e.target.value)}
+                className="px-3 py-2 bg-surface-50 border border-surface-200 rounded-xl text-xs font-semibold text-surface-700 focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 transition-all cursor-pointer"
+              >
+                <option value="all">All Accounts ({leads.length})</option>
+                {accounts.map((acc) => {
+                  const count = leads.filter((l) => l.ig_account_id === acc.id).length;
+                  return (
+                    <option key={acc.id} value={acc.id}>
+                      @{acc.username || (acc.id ? `creator_${acc.id.slice(0, 5)}` : 'creator')} ({count})
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+          )}
+
+          {/* Campaign Filter */}
           <select
             value={selectedCampaign}
             onChange={(e) => setSelectedCampaign(e.target.value)}
@@ -298,6 +334,9 @@ export default function LeadsHubClient({
               <thead className="bg-surface-50/75 border-b border-surface-200 text-[11px] font-bold text-surface-500 uppercase tracking-wider">
                 <tr>
                   <th className="px-6 py-3.5">Lead / Contact</th>
+                  {accounts.length > 1 && (
+                    <th className="px-6 py-3.5">Target Account</th>
+                  )}
                   <th className="px-6 py-3.5">Email</th>
                   <th className="px-6 py-3.5">Phone</th>
                   <th className="px-6 py-3.5">Automation Trigger</th>
@@ -347,6 +386,20 @@ export default function LeadsHubClient({
                           </div>
                         </div>
                       </td>
+
+                      {/* Target Account (if user has multiple accounts) */}
+                      {accounts.length > 1 && (
+                        <td className="px-6 py-4">
+                          {lead.instagram_accounts?.username ? (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-violet-50 text-violet-700 border border-violet-200 text-[11px] font-bold">
+                              <InstagramIcon className="w-3 h-3 text-violet-600" />
+                              <span>@{lead.instagram_accounts.username}</span>
+                            </span>
+                          ) : (
+                            <span className="text-surface-400 text-[11px]">—</span>
+                          )}
+                        </td>
+                      )}
 
                       {/* Email */}
                       <td className="px-6 py-4">

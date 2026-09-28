@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation';
-import { getDashboardUser, getDashboardCampaigns } from '@/lib/dashboard-queries';
+import { getDashboardUser, getDashboardCampaigns, getDashboardIgAccounts } from '@/lib/dashboard-queries';
 import { getLeads, getLeadStats } from '@/actions/leads';
 import LeadsHubClient from './components/LeadsHubClient';
 import type { Metadata } from 'next';
@@ -16,10 +16,11 @@ export default async function LeadsPage() {
     redirect('/login');
   }
 
-  const [leadsRes, statsRes, rawCampaigns] = await Promise.all([
+  const [leadsRes, statsRes, rawCampaigns, rawAccounts] = await Promise.all([
     getLeads({ limit: 100 }),
     getLeadStats(),
     getDashboardCampaigns(user.id, 100),
+    getDashboardIgAccounts(user.id),
   ]);
 
   const campaigns = (rawCampaigns || []).map((c) => ({
@@ -31,6 +32,14 @@ export default async function LeadsPage() {
     match_all_comments: Boolean(c.match_all_comments),
   }));
 
+  const accounts = (rawAccounts || [])
+    .filter((a) => a.connection_status === 'connected')
+    .map((a) => ({
+      id: a.id,
+      username: a.username,
+      ig_business_account_id: a.ig_business_account_id,
+    }));
+
   return (
     <LeadsHubClient
       initialLeads={leadsRes.leads || []}
@@ -39,6 +48,7 @@ export default async function LeadsPage() {
         todayLeads: statsRes.todayLeads ?? 0,
       }}
       campaigns={campaigns}
+      accounts={accounts}
     />
   );
 }

@@ -37,7 +37,8 @@ async function invalidateCampaignCache(campaignId: string, mediaId?: string, igB
  * Tokens are resolved server-side only (isolated tokens table); first page is Redis-cached.
  */
 export async function getRecentMedia(
-  limit: number = 24
+  limit: number = 24,
+  accountId?: string
 ): Promise<{ media?: MediaItem[]; nextCursor?: string; error?: string }> {
   try {
     const cookieStore = await cookies();
@@ -56,7 +57,7 @@ export async function getRecentMedia(
       return { error: rateLimit.error };
     }
 
-    const res = await fetchRecentMedia(user.id, limit);
+    const res = await fetchRecentMedia(user.id, limit, undefined, accountId);
     if (res.error) {
       return { error: sanitizeUserFacingError(res.error, 'Failed to load posts from Instagram.') };
     }
@@ -74,7 +75,8 @@ export async function getRecentMedia(
  */
 export async function getRecentMediaPage(
   limit: number = 24,
-  cursor?: string
+  cursor?: string,
+  accountId?: string
 ): Promise<{ media?: MediaItem[]; nextCursor?: string; error?: string }> {
   try {
     const cookieStore = await cookies();
@@ -93,7 +95,7 @@ export async function getRecentMediaPage(
       return { error: rateLimit.error };
     }
 
-    const res = await fetchRecentMedia(user.id, limit, cursor || undefined);
+    const res = await fetchRecentMedia(user.id, limit, cursor || undefined, accountId);
     if (res.error) {
       return { error: sanitizeUserFacingError(res.error, 'Failed to load posts from Instagram.') };
     }
@@ -107,7 +109,7 @@ export async function getRecentMediaPage(
 /**
  * Loads currently active 24-hour Stories from Instagram for the authenticated user's connected account.
  */
-export async function getActiveStories(): Promise<{ stories?: MediaItem[]; error?: string }> {
+export async function getActiveStories(accountId?: string): Promise<{ stories?: MediaItem[]; error?: string }> {
   try {
     const cookieStore = await cookies();
     const supabase = createNextServerClient(cookieStore);
@@ -125,7 +127,7 @@ export async function getActiveStories(): Promise<{ stories?: MediaItem[]; error
       return { error: rateLimit.error };
     }
 
-    const res = await fetchActiveStories(user.id);
+    const res = await fetchActiveStories(user.id, accountId);
     if (res.error) {
       return { error: sanitizeUserFacingError(res.error, 'Failed to load active stories from Instagram.') };
     }
@@ -317,20 +319,52 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
 
   const resolvedKeyword = matchAllComments ? (triggerKeyword || 'ALL') : triggerKeyword!;
 
-  // 1b. Check for duplicate automations before database RPC
+  // 2. Resolve Instagram account context (target account or active cookie)
+  const activeAccountId = input.ig_account_id || cookieStore.get('active_ig_account_id')?.value;
+  let igAccountQuery = supabase
+    .from('instagram_accounts')
+    .select('id, ig_business_account_id, connection_status')
+    .eq('user_id', user.id)
+    .eq('connection_status', 'connected');
+
+  if (activeAccountId) {
+    igAccountQuery = igAccountQuery.eq('id', activeAccountId);
+  } else {
+    igAccountQuery = igAccountQuery.order('connected_at', { ascending: false }).limit(1);
+  }
+
+  let { data: igAccount } = await igAccountQuery.maybeSingle();
+  if (!igAccount && activeAccountId) {
+    const fallbackRes = await supabase
+      .from('instagram_accounts')
+      .select('id, ig_business_account_id, connection_status')
+      .eq('user_id', user.id)
+      .eq('connection_status', 'connected')
+      .order('connected_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    igAccount = fallbackRes.data;
+  }
+
+  if (!igAccount || igAccount.connection_status !== 'connected') {
+    return { error: 'Please connect an Instagram Professional account before creating campaigns.' };
+  }
+
+  // 1b. Check for duplicate automations on this specific Instagram account
   if (triggerType === 'all_stories') {
     if (matchAllComments) {
       const { data: existingCatchall } = await supabase
         .from('campaigns')
         .select('name')
         .eq('user_id', user.id)
+        .eq('ig_account_id', igAccount.id)
         .eq('trigger_post_id', 'ALL_STORIES')
         .eq('match_all_comments', true)
         .maybeSingle();
 
       if (existingCatchall) {
         return {
-          error: `You already have an active catch-all Story automation ("${existingCatchall.name}"). Please pause or edit it first.`,
+          error: `You already have an active catch-all Story automation ("${existingCatchall.name}") on this account. Please pause or edit it first.`,
         };
       }
     } else {
@@ -338,13 +372,14 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
         .from('campaigns')
         .select('name')
         .eq('user_id', user.id)
+        .eq('ig_account_id', igAccount.id)
         .eq('trigger_post_id', 'ALL_STORIES')
         .ilike('trigger_keyword', resolvedKeyword)
         .maybeSingle();
 
       if (existingKeyword) {
         return {
-          error: `You already have a Story automation ("${existingKeyword.name}") triggered by "${resolvedKeyword}". Each Story keyword must be unique.`,
+          error: `You already have a Story automation ("${existingKeyword.name}") triggered by "${resolvedKeyword}" on this account. Each Story keyword must be unique.`,
         };
       }
     }
@@ -353,12 +388,13 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
       .from('campaigns')
       .select('name')
       .eq('user_id', user.id)
+      .eq('ig_account_id', igAccount.id)
       .eq('trigger_type', 'story_mention')
       .maybeSingle();
 
     if (existingMention) {
       return {
-        error: `You already have a Story Mention automation ("${existingMention.name}").`,
+        error: `You already have a Story Mention automation ("${existingMention.name}") on this account.`,
       };
     }
   } else {
@@ -367,6 +403,7 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
       .from('campaigns')
       .select('name')
       .eq('user_id', user.id)
+      .eq('ig_account_id', igAccount.id)
       .eq('trigger_post_id', triggerPostId)
       .maybeSingle();
 
@@ -377,27 +414,14 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
     }
   }
 
-  // 2. Fetch user's subscription & active campaigns count for plan cap enforcement
+  // 3. Fetch user's subscription & active campaigns count for plan cap enforcement
   const subPromise = supabase.from('subscriptions').select('plan, status, max_campaigns, max_sends_per_month, custom_plan_name').eq('user_id', user.id).maybeSingle();
   const campaignsCountPromise = supabase.from('campaigns').select('id', { count: 'exact', head: true }).eq('user_id', user.id);
-  const igAccountPromise = supabase
-    .from('instagram_accounts')
-    .select('id, ig_business_account_id, connection_status')
-    .eq('user_id', user.id)
-    .eq('connection_status', 'connected')
-    .order('connected_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
 
-  const [subRes, campaignsCountRes, igAccountRes] = await Promise.all([
+  const [subRes, campaignsCountRes] = await Promise.all([
     subPromise,
     campaignsCountPromise,
-    igAccountPromise,
   ]);
-
-  if (!igAccountRes.data || igAccountRes.data.connection_status !== 'connected') {
-    return { error: 'Please connect an Instagram Professional account before creating campaigns.' };
-  }
 
   const effectivePlan = getEffectivePlan(subRes.data);
   const currentCount = campaignsCountRes.count || 0;
@@ -410,6 +434,8 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
 
   const followGateEnabled = Boolean(input.follow_gate_enabled);
   const followGateMessage = input.follow_gate_message?.trim() || null;
+  // Public acknowledgement reply — ON unless the creator explicitly opts out.
+  const publicReplyEnabled = input.public_reply_enabled !== false;
   const leadCaptureEnabled = Boolean(input.lead_capture_enabled);
   const leadCaptureField = input.lead_capture_field === 'phone' || input.lead_capture_field === 'both' ? input.lead_capture_field : 'email';
   const leadAskName = Boolean(input.lead_ask_name);
@@ -450,7 +476,7 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
   // 3. Atomically insert the campaign via RPC (prevents race condition / TOCTOU bypass)
   const { data: campaignId, error: rpcError } = await supabase.rpc('create_campaign_atomic', {
     p_user_id: user.id,
-    p_ig_account_id: igAccountRes.data.id,
+    p_ig_account_id: igAccount.id,
     p_name: name,
     p_trigger_post_id: triggerPostId,
     p_trigger_post_permalink: input.trigger_post_permalink || null,
@@ -467,6 +493,7 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
     p_lead_success_message: leadSuccessMessage || null,
     p_match_all_comments: matchAllComments,
     p_trigger_type: triggerType,
+    p_public_reply_enabled: publicReplyEnabled,
   });
 
   if (rpcError) {
@@ -504,7 +531,7 @@ export async function createCampaign(input: CreateCampaignInput): Promise<{ succ
     return { error: 'Failed to create campaign in database. Please try again.' };
   }
 
-  await invalidateCampaignCache(campaignId, triggerPostId, igAccountRes.data.ig_business_account_id);
+  await invalidateCampaignCache(campaignId, triggerPostId, igAccount.ig_business_account_id);
   revalidatePath('/dashboard');
   return { success: true, campaignId };
   } catch (err: unknown) {

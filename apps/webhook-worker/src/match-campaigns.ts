@@ -206,6 +206,9 @@ export async function matchAndEnqueueComments(
             comment_id: comment.comment_id,
             media_id: comment.media_id,
             comment_text: comment.text,
+            // Webhook-provided username for the @mention public reply.
+            // Optional — absent for some private/restricted senders.
+            commenter_username: comment.commenter_username,
             enqueued_at: new Date().toISOString(),
           };
 
@@ -259,7 +262,9 @@ export async function handleAndEnqueueInteractions(
       const sessionKey = `session:interaction:${interaction.sender_ig_scoped_id}`;
       let campaignId: string | null = null;
 
-      // 1. Fast path: Redis session check (~0.5ms)
+      // 1. Fast path: Redis pointer check (~0.5ms). The pointer holds
+      // { campaign_id } (written by the consumer on every persist); legacy
+      // full-session JSON also parses since it carries campaign_id.
       const cachedSessionStr = await redis.get(sessionKey);
       if (cachedSessionStr) {
         try {
@@ -289,7 +294,7 @@ export async function handleAndEnqueueInteractions(
             60,
             Math.floor((new Date(dbSession.expires_at).getTime() - Date.now()) / 1000)
           );
-          await redis.set(sessionKey, JSON.stringify(dbSession), "EX", remainingSec);
+          await redis.set(sessionKey, JSON.stringify({ campaign_id: dbSession.campaign_id }), "EX", remainingSec);
         }
       }
 

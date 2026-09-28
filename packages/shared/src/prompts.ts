@@ -30,7 +30,75 @@ export const DEFAULT_CAMPAIGN_MESSAGES = {
   // Validation retry errors (India-native 10-digit mobile format)
   invalidEmail: "Oops, that doesn't look like a valid email. Please reply with your email address (e.g. name@example.com):",
   invalidPhone: "Please reply with a valid 10-digit mobile number (e.g. 9876543210):",
+
+  /**
+   * Sent when the follow status cannot be verified (Meta Code 230 — the
+   * stranger has never messaged the business, so no lookup is possible yet).
+   * A TEXT reply grants profile consent, making the next lookup succeed for
+   * real. Never framed as an accusation — unknown is not non-follower.
+   */
+  consentAsk: "Almost there! Just reply YES (any text works) and I'll send it right over 👇",
+
+  /** Soft nudge appended when delivering after unverifiable status. */
+  followNudge: "\n\nP.S. Following us helps make sure you never miss a drop 🙌",
 } as const;
+
+/**
+ * Neutral public comment replies ("acknowledgements") posted under the
+ * follower's comment after the DM goes out. Rotated round-robin per campaign
+ * so Instagram never sees the same automated text twice in a row.
+ * Deliberately neutral: no follow mention, no link, no keyword.
+ */
+export const PUBLIC_REPLY_ROTATION = [
+  "Sent! Please check your DM 📩",
+  "Just sent it — check your DMs 🙌",
+  "It's on its way! Please check your inbox 📬",
+  "Done! Your DM is waiting ✅",
+  "Check your DMs — just sent it over 🚀",
+] as const;
+
+/**
+ * Mention variants of the public acknowledgement, used when the commenter's
+ * username is known (delivered free inside the Meta webhook payload).
+ * {user} is replaced with a validated @username mention.
+ */
+export const PUBLIC_REPLY_MENTION_ROTATION = [
+  "@{user} sent! Please check your DM 📩",
+  "@{user} just sent it — check your DMs 🙌",
+  "@{user} it's on its way! Please check your inbox 📬",
+  "@{user} done! Your DM is waiting ✅",
+  "@{user} check your DMs — just sent it over 🚀",
+] as const;
+
+/** Instagram username alphabet — anything else is never @mentioned. */
+const IG_USERNAME_PATTERN = /^[A-Za-z0-9._]{1,30}$/;
+
+/**
+ * Returns a validated "@username" mention, or null when the value is missing
+ * or fails the username alphabet (webhook values are untrusted input — a
+ * crafted value must never become an arbitrary mention).
+ */
+export function toSafeMention(username: string | null | undefined): string | null {
+  const clean = (username || "").trim();
+  if (!IG_USERNAME_PATTERN.test(clean)) return null;
+  return `@${clean}`;
+}
+
+/**
+ * Picks the public acknowledgement text: @mention rotation when the username
+ * is known and valid, neutral rotation otherwise. Index is the per-campaign
+ * round-robin counter so consecutive replies always differ.
+ */
+export function pickPublicReply(index: number, username?: string | null): string {
+  const templates = PUBLIC_REPLY_ROTATION;
+  const mention = toSafeMention(username);
+  if (mention) {
+    const mentionTemplates = PUBLIC_REPLY_MENTION_ROTATION;
+    const text = mentionTemplates[index % mentionTemplates.length] ?? mentionTemplates[0];
+    return text.replace("{user}", mention.slice(1));
+  }
+  return templates[index % templates.length] ?? templates[0];
+}
 
 export const PROMPT_LIMITS = {
   maxIndividualPromptChars: 250,

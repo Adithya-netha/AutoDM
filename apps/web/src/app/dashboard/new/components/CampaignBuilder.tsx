@@ -29,9 +29,16 @@ import {
 } from '@AutoDM/shared';
 import InstagramDmMockup from '@/components/InstagramDmMockup';
 
+interface BuilderAccountOption {
+  id: string;
+  username: string | null;
+}
+
 interface CampaignBuilderProps {
   initialMedia?: MediaItem[];
   existingCampaignsByPostId?: Record<string, { id: string; name: string }>;
+  accounts?: BuilderAccountOption[];
+  activeAccountId?: string;
 }
 
 function isSafeWebUrl(url: string): boolean {
@@ -47,8 +54,18 @@ function isSafeWebUrl(url: string): boolean {
 export default function CampaignBuilder({
   initialMedia = [],
   existingCampaignsByPostId = {},
+  accounts = [],
+  activeAccountId,
 }: CampaignBuilderProps) {
   const router = useRouter();
+
+  const [selectedAccountId, setSelectedAccountId] = useState<string>(
+    activeAccountId || accounts[0]?.id || ''
+  );
+
+  const selectedAccount = useMemo(() => {
+    return accounts.find((a) => a.id === selectedAccountId) || accounts[0] || null;
+  }, [accounts, selectedAccountId]);
 
   // Content Type: 'post' (Posts & Reels) vs 'story' (Instagram Stories)
   const [contentType, setContentType] = useState<'post' | 'story'>('post');
@@ -95,6 +112,8 @@ export default function CampaignBuilder({
   const [followGateMessage, setFollowGateMessage] = useState<string>(
     DEFAULT_CAMPAIGN_MESSAGES.followGatePrompt
   );
+  // Public acknowledgement reply under the comment — ON by default.
+  const [publicReplyEnabled, setPublicReplyEnabled] = useState(true);
   const [leadCaptureEnabled, setLeadCaptureEnabled] = useState(false);
   const [leadCaptureField, setLeadCaptureField] = useState<'email' | 'phone' | 'both'>('email');
   const [leadAskName, setLeadAskName] = useState(false);
@@ -111,11 +130,12 @@ export default function CampaignBuilder({
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [hasLoadedRemotely, setHasLoadedRemotely] = useState(false);
 
-  const loadStories = useCallback(async () => {
+  const loadStories = useCallback(async (targetAccountId?: string) => {
+    const accId = targetAccountId ?? selectedAccountId;
     setIsLoadingStories(true);
     setStoryError(null);
     try {
-      const res = await getActiveStories();
+      const res = await getActiveStories(accId || undefined);
       if (res.error) {
         setStoryError(sanitizeUserFacingError(res.error, 'Failed to load stories from Instagram.'));
       } else if (res.stories) {
@@ -130,13 +150,14 @@ export default function CampaignBuilder({
     } finally {
       setIsLoadingStories(false);
     }
-  }, []);
+  }, [selectedAccountId]);
 
-  const loadInitialMedia = useCallback(async () => {
+  const loadInitialMedia = useCallback(async (targetAccountId?: string) => {
+    const accId = targetAccountId ?? selectedAccountId;
     setIsLoadingMedia(true);
     setMediaError(null);
     try {
-      const res = await getRecentMedia(24);
+      const res = await getRecentMedia(24, accId || undefined);
       if (res.error) {
         setMediaError(sanitizeUserFacingError(res.error, 'Failed to load posts from Instagram.'));
       } else if (res.media) {
@@ -152,13 +173,64 @@ export default function CampaignBuilder({
     } finally {
       setIsLoadingMedia(false);
     }
-  }, []);
+  }, [selectedAccountId]);
 
   useEffect(() => {
     if (initialMedia.length === 0) {
       loadInitialMedia();
     }
   }, [initialMedia.length, loadInitialMedia]);
+
+  const handleAccountChange = async (newAccountId: string) => {
+    if (newAccountId === selectedAccountId) return;
+    setSelectedAccountId(newAccountId);
+    setSelectedMedia(null);
+    setSelectedStory(null);
+    setMediaList([]);
+    setStoryList([]);
+    setNextCursor(null);
+    setHasLoadedRemotely(false);
+    setHasLoadedStories(false);
+
+    setIsLoadingMedia(true);
+    setMediaError(null);
+    try {
+      const res = await getRecentMedia(24, newAccountId);
+      if (res.error) {
+        setMediaError(sanitizeUserFacingError(res.error, 'Failed to load posts from Instagram.'));
+      } else if (res.media) {
+        setMediaList(res.media);
+        setNextCursor(res.nextCursor ?? null);
+        setHasLoadedRemotely(true);
+        if (res.media.length > 0) {
+          setSelectedMedia(res.media[0]);
+        }
+      }
+    } catch (err: unknown) {
+      setMediaError(sanitizeUserFacingError(err, 'Failed to load posts from Instagram.'));
+    } finally {
+      setIsLoadingMedia(false);
+    }
+
+    if (contentType === 'story') {
+      setIsLoadingStories(true);
+      setStoryError(null);
+      try {
+        const sRes = await getActiveStories(newAccountId);
+        if (sRes.stories) {
+          setStoryList(sRes.stories);
+          setHasLoadedStories(true);
+          if (sRes.stories.length > 0) {
+            setSelectedStory(sRes.stories[0]);
+          }
+        }
+      } catch {
+        // quiet
+      } finally {
+        setIsLoadingStories(false);
+      }
+    }
+  };
 
   const handleLoadMore = async () => {
     setIsLoadingMore(true);
@@ -172,14 +244,14 @@ export default function CampaignBuilder({
       };
 
       if (!nextCursor && !hasLoadedRemotely) {
-        const res = await getRecentMedia(24);
+        const res = await getRecentMedia(24, selectedAccountId || undefined);
         if (res.media) {
           mergeInto(res.media);
           setNextCursor(res.nextCursor ?? null);
         }
         setHasLoadedRemotely(true);
       } else {
-        const res = await getRecentMediaPage(24, nextCursor || undefined);
+        const res = await getRecentMediaPage(24, nextCursor || undefined, selectedAccountId || undefined);
         if (res.media) {
           mergeInto(res.media);
         }
@@ -328,10 +400,12 @@ export default function CampaignBuilder({
         reply_link: replyLink.trim() || undefined,
         follow_gate_enabled: followGateEnabled,
         follow_gate_message: followGateEnabled ? followGateMessage.trim() : undefined,
+        public_reply_enabled: publicReplyEnabled,
         lead_capture_enabled: leadCaptureEnabled,
         lead_capture_field: leadCaptureEnabled ? leadCaptureField : undefined,
         lead_ask_name: leadCaptureEnabled ? leadAskName : undefined,
         lead_prompt_message: leadCaptureEnabled ? resolvedPromptMessage : undefined,
+        ig_account_id: selectedAccountId || undefined,
       });
 
       if (result.error) {
@@ -449,6 +523,51 @@ export default function CampaignBuilder({
               </div>
             )}
           </div>
+
+          {/* Target Instagram Account Selector */}
+          {accounts && accounts.length > 1 ? (
+            <div className="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-surface-50 to-brand-50/20 border border-surface-200/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-amber-500 via-rose-500 to-fuchsia-600 p-[1.5px] shrink-0 shadow-xs">
+                  <div className="w-full h-full bg-white rounded-[10px] flex items-center justify-center">
+                    <InstagramIcon className="w-4 h-4 text-surface-800" />
+                  </div>
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-surface-900">Target Instagram Account</span>
+                    <span className="badge bg-brand-50 text-brand-700 border border-brand-200 text-[10px] font-bold">
+                      {accounts.length} connected
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-surface-500">
+                    This automation will listen for comments and reply from this account.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <label htmlFor="target-account-select" className="sr-only">Target Instagram Account</label>
+                <select
+                  id="target-account-select"
+                  value={selectedAccountId}
+                  onChange={(e) => handleAccountChange(e.target.value)}
+                  className="px-3 py-2 rounded-xl bg-white border border-surface-300 text-xs font-bold text-surface-900 shadow-xs focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 transition-all cursor-pointer"
+                >
+                  {accounts.map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      @{acc.username || acc.id.slice(0, 8)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          ) : accounts && accounts.length === 1 && accounts[0].username ? (
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-surface-50 border border-surface-200 text-xs text-surface-600 self-start">
+              <InstagramIcon className="w-3.5 h-3.5 text-rose-500" />
+              <span>Target Account: <strong className="text-surface-900 font-semibold">@{accounts[0].username}</strong></span>
+            </div>
+          ) : null}
 
           {/* Segmented Switcher: Posts & Reels vs Instagram Stories */}
           <div className="grid grid-cols-2 p-1 rounded-2xl bg-surface-100 border border-surface-200">
@@ -592,7 +711,7 @@ export default function CampaignBuilder({
                       </span>
                       <button
                         type="button"
-                        onClick={loadStories}
+                        onClick={() => loadStories()}
                         disabled={isLoadingStories}
                         className="inline-flex items-center gap-1 text-xs text-brand-600 hover:text-brand-700 font-semibold cursor-pointer"
                       >
@@ -822,7 +941,7 @@ export default function CampaignBuilder({
 
                 <button
                   type="button"
-                  onClick={loadInitialMedia}
+                  onClick={() => loadInitialMedia()}
                   disabled={isLoadingMedia}
                   className="p-2 rounded-xl bg-white hover:bg-surface-50 text-surface-600 hover:text-surface-900 transition-colors shrink-0 border border-surface-200 cursor-pointer shadow-xs"
                   title="Refresh Posts"
@@ -1244,7 +1363,41 @@ export default function CampaignBuilder({
               )}
             </div>
 
-            {/* Feature 2: Conversational Lead Capture */}
+            {/* Feature 2: Public Reply Acknowledgement */}
+            <div className={`p-4 sm:p-5 rounded-2xl border transition-all ${
+              publicReplyEnabled
+                ? 'bg-sky-50/50 border-sky-300/80 shadow-xs'
+                : 'bg-surface-50/50 border-surface-200 hover:border-surface-300'
+            }`}>
+              <div className="flex items-start justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs font-bold text-surface-900">
+                      Public Reply Acknowledgement
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100/80 text-sky-800 border border-sky-300/80">
+                      Recommended
+                    </span>
+                  </div>
+                  <p className="text-xs text-surface-600 leading-relaxed">
+                    Post a public reply under the commenter&apos;s comment after the DM is sent (e.g. <strong className="text-surface-800">@fan Sent! Please check your DM 📩</strong>). Rotates automatically so it never looks automated, and helps followers find DMs in Requests.
+                  </p>
+                </div>
+
+                {/* iOS-style toggle */}
+                <label className="relative inline-flex items-center cursor-pointer shrink-0 mt-0.5">
+                  <input
+                    type="checkbox"
+                    checked={publicReplyEnabled}
+                    onChange={(e) => setPublicReplyEnabled(e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-surface-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-surface-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-sky-600 shadow-xs" />
+                </label>
+              </div>
+            </div>
+
+            {/* Feature 3: Conversational Lead Capture */}
             <div className={`p-4 sm:p-5 rounded-2xl border transition-all ${
               leadCaptureEnabled
                 ? 'bg-rose-50/50 border-rose-300/80 shadow-xs'
@@ -1481,6 +1634,7 @@ export default function CampaignBuilder({
 
           {/* Authentic Instagram Mobile DM Simulator */}
           <InstagramDmMockup
+            creatorHandle={selectedAccount?.username ? `@${selectedAccount.username}` : undefined}
             triggerType={contentType === 'story' ? (storyMode === 'all_stories' ? 'all_stories' : 'story') : 'post'}
             triggerKeyword={keyword}
             matchAllComments={matchAllComments}
